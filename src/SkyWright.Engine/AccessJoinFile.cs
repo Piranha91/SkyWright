@@ -74,7 +74,11 @@ public static class AccessJoinFile
 
     /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for. A sentence that already says that nothing was compared, the NPC check's own among them, is shown as it is.</summary>
     public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, OtherVersion => EarlierOtherVersion,
-        AccessCheckResult.ComparisonContradictsItself => AccessCheckResult.ComparisonContradictsItself, { } said when said.Contains("othing was compared with", StringComparison.Ordinal) => said, _ => EarlierUnread };
+        AccessCheckResult.ComparisonContradictsItself => AccessCheckResult.ComparisonContradictsItself, { } said when said.Contains("othing was compared with", StringComparison.Ordinal) || said.Contains(NoneCompared, StringComparison.Ordinal) => said, _ => EarlierUnread };
+
+    const string NoneCompared = "No NPC warnings were compared or marked fixed.";
+    /// <summary>What is said when the earlier scan's folder holds other results than the ones that were opened and chosen.</summary>
+    public static string EarlierChanged(string folder) => $"The earlier scan in {folder} changed after you opened it. {NoneCompared} Open those results again, then start a new scan.";
 
     const string NoneCalledFixed = "so nothing was compared with that scan and none of its warnings is called fixed; ";
     public const string EarlierNoNpcCheck = "The NPC check did not finish in the earlier scan, " + NoneCalledFixed + "scan that earlier setup again with the check on, then compare with the new scan.",

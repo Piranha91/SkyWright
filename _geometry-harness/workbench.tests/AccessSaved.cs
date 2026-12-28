@@ -173,13 +173,15 @@ static class AccessSaved
         return f;
     }
 
-    /// <summary>What the verifier says of the joined file and the recheck that lie in the bundle where this version wrote both: the two files with their bytes.</summary>
+    /// <summary>What the verifier says of the joined file and the recheck that lie in the bundle where this version wrote both: the two files with their bytes, and the manifest where the bundle has one.</summary>
     public static JsonObject SameWriter(FindingsBundle f)
     {
         var files = new JsonObject();
         foreach (var (key, rel) in new[] { ("join", AccessJoinFile.BundleFile), ("recheck", AccessJoinFile.BundleRecheckFile) })
             if (System.IO.File.Exists(Path.Combine(f.Dir, rel)))
                 files[key] = new JsonObject { ["path"] = rel, ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(Path.Combine(f.Dir, rel)))) };
+        if (Path.Combine(f.Dir, "manifest.json") is var manifest && System.IO.File.Exists(manifest))
+            files["manifest"] = new JsonObject { ["path"] = "manifest.json", ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(manifest))), ["createdUtc"] = JsonNode.Parse(System.IO.File.ReadAllText(manifest))!["createdUtc"]?.DeepClone() };
         return new JsonObject { ["writer"] = "same", ["files"] = files };
     }
 

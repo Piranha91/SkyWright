@@ -328,6 +328,9 @@ internal sealed class BundleConflicts
     internal required IReadOnlyList<string> Targets { get; init; }
     /// <summary>The checked mod's scope the rows were stamped with; null on a bundle made by hand.</summary>
     internal ScanScope? Scope { get; init; }
+    /// <summary>When these results were made, and the digest of their manifest, as the verdict they were opened with says: other results put in the same folder later are not these. Null: not recorded.</summary>
+    internal DateTimeOffset? CreatedUtc { get; init; }
+    internal string? Manifest { get; init; }
     internal required string VerifyPath { get; init; }
     internal required string VerifySummary { get; init; }
     internal required IReadOnlyList<ConflictRow> Rows { get; init; }
@@ -386,7 +389,7 @@ internal sealed class BundleConflicts
         }).ToList();
         return new BundleConflicts
         {
-            Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
+            Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, CreatedUtc = whole.CreatedUtc, Manifest = whole.Manifest, VerifyPath = whole.VerifyPath,
             VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Access = whole.Access, Checks = checks, OcclusionPending = whole.OcclusionPending,
             PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore, PlacedBefore = whole.PlacedBefore,
             PlacementHistory = whole.PlacementHistory, Coverage = whole.Coverage,
@@ -655,6 +658,7 @@ internal sealed class BundleConflicts
         // the NPC and player access checks: one joined file for both, whichever of them ran
         var accessFile = SkyWright.Engine.AccessJoinFile.PathIn(dir);
         System.Text.Json.JsonElement? accessSaid = v.TryGetProperty("accessChecks", out var ac) ? ac : null;
+        var opened = AccessRows.Opened(accessSaid);
         bool accessPlanned = File.Exists(accessFile) || AccessRows.NamesJoin(accessSaid)
             || Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Any(f => AccessRows.IsAccessCheck(Path.GetFileNameWithoutExtension(f).Split("__")[0]));
         var access = accessPlanned ? AccessRows.ReadBundle(dir, accessSaid) : null;
@@ -834,7 +838,7 @@ internal sealed class BundleConflicts
             Scope = scope, PlacementHistory = history, Coverage = coverage,
             NotAgain = WhyNotAgain(dir, arm), Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             PlacedBefore = placedBefore,
-            Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
+            Dir = dir, PlanId = planId, Arm = arm, Targets = targets, CreatedUtc = opened.Made, Manifest = opened.Manifest, VerifyPath = verifyPath, VerifySummary = verifySummary,
             Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Access = access, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
         };
     }

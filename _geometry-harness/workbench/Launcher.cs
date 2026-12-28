@@ -1160,6 +1160,18 @@ internal sealed class Launcher : IAsyncDisposable
     internal const string ContinueSaid = "continuing the original scan after checking its saved inputs; earlier results are retained";
     internal const string ContinuingLine = "Continuing the saved scan for one further allowance";
 
+    /// <summary>The earlier scan, as it was when it was opened, whose NPC warnings the next one is compared with, or null: no comparison. Chosen for one scan, never saved.</summary>
+    internal EarlierScan? CompareWith { get; set; }
+
+    /// <summary>The scan's evaluation with the earlier scan it asks to be compared with; without one it is as it was.</summary>
+    internal static object Compared(object evaluation, EarlierScan? earlier)
+    {
+        if (earlier is null) return evaluation;
+        var asked = JsonSerializer.SerializeToNode(evaluation)!.AsObject();
+        asked["accessEarlier"] = new System.Text.Json.Nodes.JsonObject { ["results"] = Path.GetFullPath(earlier.Dir), ["manifestSha256"] = earlier.Manifest };
+        return asked;
+    }
+
     // Both checks that use the measured file receive it even in a relocated installation.
     // The controller freezes it with the plan. Resume continues to use that original copy.
     internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth, string directory)
@@ -1469,6 +1481,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (only is null && Probes.Count == 0) throw new InvalidOperationException("no check is switched on; switch on the checks to run.");
         var (checks, depth) = only is null ? (Probes.ToList(), Depth) : Expand(only);
         if (checks.Count == 0) throw new InvalidOperationException("run needs at least one check.");
+        if (CompareWith is not null && !checks.Contains(SkyWright.Engine.AccessKinds.NpcCheckId)) throw new InvalidOperationException(EarlierNpcScan.CheckOff);
         if (Output is null) throw new SettingsRefusal("choose an Output Folder first.");
         if (WorkFolder is null) throw new SettingsRefusal("with the Output Folder at the instance's mods folder there is no default Work Folder; choose one outside the instance and the game folder.");
         if (WorkFolderRule.Check(WorkFolder, Instance, Profile!, Game!) is { } bad) throw new SettingsRefusal(bad);
@@ -1483,7 +1496,7 @@ internal sealed class Launcher : IAsyncDisposable
         {
             schema = 1, id = "wb-" + stamp, inPlace = new { instance = Instance, profile = Profile, game = Game },
             selection = PluginChoice() is { Count: > 0 } choice ? (object)new { mods = sel, plugins = choice } : new { mods = sel },
-            evaluation = EvaluationSelection(checks, depth, dir),
+            evaluation = Compared(EvaluationSelection(checks, depth, dir), CompareWith),
         }, new JsonSerializerOptions { WriteIndented = true }));
         // the machine file: WB_MACHINE's (heavy-stage prefix and the rest); with no readerCmd in it, the run reads the names
         // with houseCARL's code compiled into runcontrol, starting no reader program
@@ -1512,6 +1525,7 @@ internal sealed class Launcher : IAsyncDisposable
                 _first[exe] = ProbeRuns.First(histories, exe, DateTimeOffset.UtcNow);
             _prepGuess = ProbeRuns.PreparationGuess(histories);
         }
+        CompareWith = null;                                             // for one scan: the next asks again
         StartCommands(dir, checks, new[] { (psi, new[] { 0 }) }, Path.Combine(run, "bundle", "evidence"), Path.Combine(dir, "pipeline.log"), compressed);
         return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} checks")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
     }

@@ -181,9 +181,13 @@ public static class PyJson
     public static object? ReadPipelineFile(string path) => Loads(Decode(File.ReadAllBytes(path), bom: true));
 
     /// <summary>evalrun.load_json: UTF-8 without a byte-order mark; null when unreadable or not JSON.</summary>
-    public static object? LoadEvalFile(string path)
+    public static object? LoadEvalFile(string path) => LoadEvalFile(path, out _);
+
+    /// <summary>The same, with the bytes it was read from; null when there were none.</summary>
+    public static object? LoadEvalFile(string path, out byte[]? read)
     {
-        try { return Loads(Decode(SkyWright.Core.ScanJson.Read(path), bom: false)); }
+        read = null;
+        try { return Loads(Decode(read = SkyWright.Core.ScanJson.Read(path), bom: false)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException
             or InvalidDataException or System.Text.Json.JsonException) { return null; }
     }

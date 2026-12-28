@@ -91,6 +91,9 @@ internal static class LauncherView
         Content = "Check again", FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
         Margin = new Thickness(10, 10, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed,
     };
+    // the comparison of the next scan's NPC warnings with the open scan's: off until the modder ticks it, for one scan
+    internal static readonly CheckBox CompareBox = new() { Content = EarlierNpcScan.Label, Margin = new Thickness(4, 6, 0, 0) };
+    internal static readonly TextBlock CompareLine = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(24, 2, 0, 0) };
     // at most two short lines under the button; everything else the page used to say is behind Details
     static readonly TextBlock Line1 = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 8, 0, 0) };
     internal static readonly TextBlock Line2 = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 4, 0, 0), Foreground = Theme.Brush(Theme.Dim) };
@@ -233,6 +236,7 @@ internal static class LauncherView
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start(CheckAgain);
+        CompareBox.Click += (_, _) => { L.CompareWith = CompareBox.IsChecked == true ? EarlierNow().Scan : null; Refresh(); };
         // a switch, before a scan or on a finished page for the next one (item 58); what it says beyond its own state (another
         // check switched with it) or a refusal is said at the switch
         PipelineView.Switched = (id, on, at) =>
@@ -345,6 +349,8 @@ internal static class LauncherView
         };
         ModsSection.Children.Add(report);
         ModsSection.Children.Add(mainButtons);
+        ModsSection.Children.Add(CompareBox);
+        ModsSection.Children.Add(CompareLine);
         ModsSection.Children.Add(FullCheckReason);
         ModsSection.Children.Add(BlockedNote);
         ModsSection.Children.Add(Line1);
@@ -735,6 +741,11 @@ internal static class LauncherView
             case "check again":
                 if (CheckAgain.Visibility != Visibility.Visible) throw new InvalidOperationException("\"Check again\" is not on the page now; it shows once a scan has finished with clashes.");
                 Start(CheckAgain); break;
+            case "compare npc warnings":
+                if ((text ?? "").Trim().ToLowerInvariant() is not ("on" or "off")) throw new InvalidOperationException("Choose on or off for the comparison of NPC warnings.");
+                if (!CompareBox.IsEnabled) throw new InvalidOperationException(L.RunTask is { IsCompleted: false } ? "Wait for the scan to finish before choosing a comparison." : CompareLine.Text);
+                L.CompareWith = text!.Trim().ToLowerInvariant() == "on" ? EarlierNow().Scan : null; Refresh();
+                return CompareBox.IsChecked == true ? $"\"{EarlierNpcScan.Label}\" is on. {CompareLine.Text}" : $"\"{EarlierNpcScan.Label}\" is off.";
             // the Settings tab's folder boxes: the text typed, then Enter (item 41)
             case "output" or "work folder":
                 var box = name!.Trim().ToLowerInvariant() == "output" ? Output : Work;
@@ -759,7 +770,7 @@ internal static class LauncherView
                 ReportBox.SelectedIndex = -1;      // cleared first (the handler passes it by), so picking the shown item still applies it to an open scan
                 ReportBox.SelectedIndex = want;
                 return Status.Text;
-            default: throw new InvalidOperationException($"'{name}' is not a button of the Start page or a folder box of the Settings tab; press takes scan, check again, output, work folder or report.");
+            default: throw new InvalidOperationException($"'{name}' is not a button of the Start page or a folder box of the Settings tab; press takes scan, check again, compare npc warnings, output, work folder or report.");
         }
         return Callout.Shown is { } c ? "refused, in a popup at the button: " + c : (FullCheck.Content as TextBlock)?.Text is { } t ? $"pressed; the main button now reads \"{t}\"" : "pressed";
     }
@@ -811,6 +822,18 @@ internal static class LauncherView
         return h;
     }
 
+    static EarlierNpcScan EarlierNow() => EarlierNpcScan.Of(Shell.Bundle, L.SwitchedOn().Contains(SkyWright.Engine.AccessKinds.NpcCheckId));
+
+    /// <summary>The comparison box and its line. A tick holds for the scan it was made for: with other results open, or none that can be compared, it is off again.</summary>
+    static void ShowCompare(bool running)
+    {
+        var earlier = EarlierNow();
+        if (L.CompareWith != earlier.Scan) L.CompareWith = null;
+        CompareBox.IsChecked = L.CompareWith is not null;
+        CompareBox.IsEnabled = earlier.Can && !running;
+        if (CompareLine.Text != earlier.Line) CompareLine.Text = earlier.Line;
+    }
+
     /// <summary>The scan's part of the page: the main button's words, the two short lines, Details, the channel and the top
     /// strip. Lines are rebuilt only when their words change, so a link is not replaced under the pointer.</summary>
     static void ShowScan(bool running, bool one)
@@ -844,6 +867,7 @@ internal static class LauncherView
         if (b.Tip is not null) FullCheck.ToolTip = b.Tip;
         else if (done && (clashes?.Total > 0 || own > 0)) FullCheck.ToolTip = "Open the results in Conflicts.";
         CheckAgain.Visibility = b.CheckAgain ? Visibility.Visible : Visibility.Collapsed;
+        ShowCompare(running);
         BlockedNote.Text = b.Note ?? "";
         BlockedNote.Visibility = b.Note is null ? Visibility.Collapsed : Visibility.Visible;
         // the lines: before, while scanning, finished, stopped, failed

@@ -260,6 +260,13 @@ internal static class AccessRows
     }
 
     /// <summary>Whether the verdict names a joined file that it checked.</summary>
+    /// <summary>Which scan the verdict was given of, from the manifest it read: its digest and when the scan was made; null for what the verdict does not say.</summary>
+    internal static (string? Manifest, DateTimeOffset? Made) Opened(JsonElement? said)
+    {
+        var manifest = Part(Part(said, "files"), "manifest");
+        return (Text(manifest, "sha256"), DateTimeOffset.TryParse(Text(manifest, "createdUtc"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null);
+    }
+
     internal static bool NamesJoin(JsonElement? said) => Part(Part(said, "files"), "join") is not null;
 
     static JsonElement? Part(JsonElement? of, string name) => of is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Object ? p : null;

@@ -73,7 +73,7 @@ public static partial class SelfTestFinalize
 
     /// <summary>Makes that bundle and hands its folder on. <paramref name="earlier"/>: an earlier scan's results folder to answer; <paramref name="ran"/> false: the run's one access check had nothing to
     /// check, so its joined file is made for that answer and is empty. <paramref name="plan"/>: a change to this scan's plan.</summary>
-    static string? AccessBundle(PyDict ka, Func<string, string?> then, string? earlier = null, bool ran = true, Action<PyDict>? plan = null, Func<string, string>? npc = null)
+    static string? AccessBundle(PyDict ka, Func<string, string?> then, string? earlier = null, bool ran = true, Action<PyDict>? plan = null, Func<string, string>? npc = null, Action? ready = null)
     {
         const string from = "s.switch";
         var c = L(ka["cases"]).Select(D).Single(c => S(c["name"]) == "names: every object and base read (enriched)");
@@ -104,6 +104,7 @@ public static partial class SelfTestFinalize
         PyJson.WriteEvalFile(t.At(receipt), r);
         if (plan != null) { var changed = D(PyJson.LoadEvalFile(t.At("plan.json"))); In(t.Root, () => { plan(changed); return 0; }); PyJson.WriteEvalFile(t.At("plan.json"), changed); }
         WritePlanSha(t);
+        if (ready != null) In(t.Root, () => { ready(); return 0; });
         return Bundled();
 
         string? Bundled()

@@ -31,8 +31,9 @@ public sealed class AccessEarlier
     /// <summary>Verifies the earlier results folder and takes its files. Nothing is written into that folder: the answer goes to <paramref name="record"/>.
     /// Whether that scan settled every use (evaluation.complete) is not asked: a whole folder with uses left open still answers its warnings. Never throws
     /// for what the earlier folder holds, so a bad one costs the comparison and not this scan. <paramref name="plan"/>: this scan's own plan.
-    /// <paramref name="meanwhile"/>: the self-tests' own, run once the folder's files have been hashed.</summary>
-    public static AccessEarlier Take(string results, string record, PyDict plan, Action? meanwhile = null)
+    /// <paramref name="meanwhile"/>: the self-tests' own, run once the folder's files have been hashed.
+    /// <paramref name="opened"/>: the digest of the manifest of the scan that was chosen; another scan in its folder is not compared with. Null: whichever scan the folder holds, as for a caller that names a folder and no scan.</summary>
+    public static AccessEarlier Take(string results, string record, PyDict plan, Action? meanwhile = null, string? opened = null)
     {
         if (!Directory.Exists(results)) return new() { Refusal = File.Exists(results) ? AccessJoinFile.EarlierContradicts : AccessJoinFile.EarlierUnread };
         Directory.CreateDirectory(Path.GetDirectoryName(record)!);
@@ -43,6 +44,7 @@ public sealed class AccessEarlier
             // each file is read once and held to the digest the manifest records and the verifier found, should the folder have changed since; only these bytes are used
             byte[]? Bytes(string? rel) => rel != null && File.ReadAllBytes(PyPath.Join(results, rel)) is var bytes && Hashing.Sha256Bytes(bytes) == held.GetValueOrDefault(rel) ? bytes : null;
             AccessEarlier Refused(string why) => new() { Refusal = why, Record = record };
+            if (opened is not null && held.GetValueOrDefault("manifest.json") != opened) return Refused(AccessJoinFile.EarlierChanged(results));
             var said = PyValue.Dict(PyJson.LoadEvalFile(record));
             var bundle = Ev.OrEmpty(said.Get("bundle"));
             if (exit != Exit.Ok || !Ev.Eq(bundle.Get("complete"), true))
@@ -107,8 +109,8 @@ public sealed class AccessEarlier
     internal static AccessEarlier ForSelfTest(string joinedFile) => new() { Join = File.ReadAllBytes(joinedFile) };
 }
 
-/// <summary>The comparison a scan's entry asks for (<c>evaluation.accessEarlier</c>: "results", the earlier scan's results folder, and optionally "fixPlugins",
-/// the plugins the modder counts as added). The earlier folder is settled once, when this scan's checks are planned: what is used of it is copied into
+/// <summary>The comparison a scan's entry asks for (<c>evaluation.accessEarlier</c>: "results", the earlier scan's results folder, and optionally "manifestSha256", the digest its manifest had when that scan was opened, without which the scan
+/// found in the folder is taken, and "fixPlugins", the plugins the modder counts as added). The earlier folder is settled once, when this scan's checks are planned: what is used of it is copied into
 /// that evaluation's own folder, bound to its plan, and only the copies are read from then on, by the check and by the bundle, also when the scan is resumed.</summary>
 internal static class AccessEarlierRun
 {
@@ -120,12 +122,12 @@ internal static class AccessEarlierRun
 
     static string PlanSha(string run) => Hashing.Sha256File(PyPath.Join(run, "plan.json"));
 
-    internal static (string Results, List<string> Named)? Asked(PyDict evaluation)
+    internal static (string Results, List<string> Named, string? Opened)? Asked(PyDict evaluation)
     {
         if (!evaluation.ContainsKey(Key)) return null;
-        if (evaluation[Key] is not PyDict asked || asked.Get("results") is not string { Length: > 0 } results || asked.Get("fixPlugins") is { } p && (p is not List<object?> l || l.Any(x => x is not string)))
+        if (evaluation[Key] is not PyDict asked || asked.Get("results") is not string { Length: > 0 } results || asked.ContainsKey("manifestSha256") && asked["manifestSha256"] is not string { Length: > 0 } || asked.Get("fixPlugins") is { } p && (p is not List<object?> l || l.Any(x => x is not string)))
             throw new Refusal("The scan was asked to compare its NPC warnings with an earlier scan, but not which one; choose the earlier scan again and start this one again.");
-        return (results, Ev.Items(asked.Get("fixPlugins")).OfType<string>().ToList());
+        return (results, Ev.Items(asked.Get("fixPlugins")).OfType<string>().ToList(), asked.Get("manifestSha256") as string);
     }
 
     /// <summary>Refuses, before anything is planned, a named plugin that this scan's load order does not hold: a misspelt name would cost a whole scan.</summary>
@@ -137,11 +139,11 @@ internal static class AccessEarlierRun
     }
 
     /// <summary>Settles the comparison for the evaluation at <paramref name="run"/> and returns the files it wrote.</summary>
-    internal static List<string> Settle(string results, IReadOnlyList<string> named, PyDict plan, string run)
+    internal static List<string> Settle(string results, IReadOnlyList<string> named, PyDict plan, string run, string? opened = null)
     {
         string folder = FolderOf(run); string At(string f) => PyPath.Join(folder, f);
         Directory.CreateDirectory(folder);
-        var e = AccessEarlier.Take(results, At(VerifyFile), plan);
+        var e = AccessEarlier.Take(results, At(VerifyFile), plan, opened: opened);
         var note = new PyDict { ["planSha256"] = PlanSha(run), ["results"] = results, ["refusal"] = e.Refusal, ["addedPlugins"] = Names(e.Added), ["changedPlugins"] = Names(e.Changed), ["files"] = new PyDict() };
         var written = new List<string>();
         void Noted(string file, string sha) { PyValue.Dict(note["files"])[file] = sha; written.Add(At(file)); }

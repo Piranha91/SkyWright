@@ -35,7 +35,7 @@ public static class VerifyBundle
 
     /// <summary>Verifies the bundle and writes the result. quiet: nothing is printed (bundle's own in-process checks).</summary>
     /// <remarks><paramref name="accessJoinPending"/>: the bundle is still being assembled and its access join step has not run,
-    /// so its joined file is not missing yet. <paramref name="hashed"/>: called once every listed file has been hashed, with the digest of each whose bytes were the recorded ones.</remarks>
+    /// so its joined file is not missing yet. <paramref name="hashed"/>: called once every listed file has been hashed, with the digest of each whose bytes were the recorded ones and that of the manifest as it was read.</remarks>
     public static int Run(string dir, string? outFile = null, bool quiet = false, bool accessJoinPending = false, Action<IReadOnlyDictionary<string, string>>? hashed = null)
     {
         string d = PyPath.Str(dir);
@@ -56,13 +56,14 @@ public static class VerifyBundle
 
         // (1) the manifest itself
         bool schemaSupported = false;
-        if (PyJson.LoadEvalFile(At("manifest.json")) is not PyDict manifest)
+        if (PyJson.LoadEvalFile(At("manifest.json"), out var manifestBytes) is not PyDict manifest)
         {
             manifest = new PyDict();
             Defect("manifest-missing", "manifest.json", $"{At("manifest.json")} is absent or not readable as JSON: this is not a bundle.");
         }
         else
         {
+            held["manifest.json"] = Hashing.Sha256Bytes(manifestBytes!);
             if (!Ev.Eq(manifest.Get("bundleSchema"), (long)EvalStore.BundleSchema))
                 Defect("schema-unsupported", "manifest.json",
                     $"bundleSchema {PyText.Repr(manifest.Get("bundleSchema"))} is not {EvalStore.BundleSchema}: this bundle "
@@ -321,7 +322,7 @@ public static class VerifyBundle
         {
             verify["accessChecks"] = access;
             // the results themselves only from a bundle that is whole
-            joined?.AddTo(access, complete, held);
+            joined?.AddTo(access, complete, held, manifest.Get("createdUtc"));
         }
         // only a bundle that has such rows says so: every other bundle's verify.json is as it was
         if (complete && recordExclusions.Count > 0) verify["recordExclusions"] = recordExclusions;

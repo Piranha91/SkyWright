@@ -262,6 +262,6 @@ public static class StageBodies
         var registry = Py.D(PyJson.ReadPipelineFile(Checkout.Registry));
         if (Py.ListOrEmpty(plan.Get("checks")).Count != Py.L(registry["checks"]).Count)
             throw new Refusal("the frozen plan does not carry the full check registry.");
-        return (new PyDict { ["scopes"] = Hashing.Sha256File(scopesFile) }, [planFile, .. earlier is { } asked ? AccessEarlierRun.Settle(asked.Results, asked.Named, plan, run) : []]);
+        return (new PyDict { ["scopes"] = Hashing.Sha256File(scopesFile) }, [planFile, .. earlier is { } asked ? AccessEarlierRun.Settle(asked.Results, asked.Named, plan, run, asked.Opened) : []]);
     }
 }

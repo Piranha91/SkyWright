@@ -147,6 +147,29 @@ public static partial class SelfTestFinalize
             File.WriteAllText(Path.Combine(beside, "plan.json"), "{}"); Captured(() => { AccessEarlierRun.Settle(first, [], plan, beside); return 0; });
         })));
 
+        // a new scan asked to compare with the scan that was opened in the folder "first"; what it says of the comparison, with its own findings beside it
+        string? AskedFor(string first, string opened, string? sentence) => AccessBundle(ka, dir =>
+        {
+            int exit = Captured(() => VerifyBundle.Run(dir, quiet: true)).exit; var said = Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks"));
+            var lines = Ev.Items(Ev.OrEmpty(said.Get("recheck")).Get("lines")).ToList();
+            return Same("the comparison", Not(dir), sentence ?? "it was compared") ?? Same("the exit", exit.ToString(), "0")
+                ?? Same("whether an earlier warning was answered", (lines.Count > 0).ToString(), (sentence == null).ToString())
+                ?? Same("whether an earlier scan's file was kept", File.Exists(Path.Combine(dir, AccessJoinBundle.EarlierRel)).ToString(), (sentence == null).ToString())
+                ?? Same("the new scan's lost chair", Ev.Items(Ev.OrEmpty(said.Get("results")).Get("found")).Count(x => Ev.Str(x).Contains(LostChair, StringComparison.Ordinal)).ToString(), "1");
+        }, ready: () => Captured(() => { AccessEarlierRun.Settle(first, [], D(PyJson.LoadEvalFile("plan.json")), Directory.GetCurrentDirectory(), opened); return 0; }));
+
+        Case("access earlier: a scan asked to compare with the scan that was opened answers its warnings while the folder still holds that scan", () => AccessBundle(ka, first =>
+            AskedFor(first, Hashing.Sha256File(Path.Combine(first, "manifest.json")), null)));
+
+        Case("access earlier: another whole scan put in the folder after the first was opened is not compared, nothing is marked fixed, and the new scan's findings stand", () => AccessBundle(ka, first =>
+        {
+            string manifest = Path.Combine(first, "manifest.json"), opened = Hashing.Sha256File(manifest);
+            var other = D(PyJson.LoadEvalFile(manifest)); other["createdUtc"] = "2031-01-01T00:00:00Z"; PyJson.WriteEvalFile(manifest, other);
+            using var t = new Temp("access-other");
+            if (AccessEarlier.Take(first, PyPath.Join(t.Base, "taken.json"), D(PyJson.LoadEvalFile(Path.Combine(first, "plan.json")))) is not { Refusal: null }) return "the scan put in the folder cannot be compared by itself, so the case shows nothing";
+            return AskedFor(first, opened, $"The earlier scan in {first} changed after you opened it. No NPC warnings were compared or marked fixed. Open those results again, then start a new scan.");
+        }));
+
         Case("access earlier: an earlier folder that does not verify is settled as refused, and the check is handed nothing", () => AccessBundle(ka, first =>
         {
             using var t = new Temp("access-earlier-bad"); string run = Path.Combine(t.Root, "evaluation"); Directory.CreateDirectory(run); File.WriteAllText(Path.Combine(run, "plan.json"), "{ \"planId\": \"one\" }");
