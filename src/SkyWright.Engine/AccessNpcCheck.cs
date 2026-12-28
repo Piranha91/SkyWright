@@ -85,6 +85,8 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
     public IReadOnlyList<string> Notes { get; init; } = [];
     /// <summary>A second reason the use is not settled, found at the same step beside <see cref="Why"/>.</summary>
     public NotAssessedReason? Beside { get; init; }
+    /// <summary>That the target stands off the navmesh, whatever this walk stops at: said beside any other reason the use is not settled for.</summary>
+    public NotAssessedReason? OffNavmesh { get; init; }
     /// <summary>For a use the strict body gets to: each place it is credited at, with the samples it is walked to there.</summary>
     public IReadOnlyList<(Vector3 At, IReadOnlyList<int> Samples)> UsedAt { get; init; } = [];
     /// <summary>The starts at which no body has a place to stand (a solid stands there, or no navmesh lies under them): where the game
@@ -650,7 +652,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (NobodyToJudge(c) is { } apart) return Told(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, apart), null, []) with { ReachedFrom = [], Covers = CoverOf(c, []) };
         AccessUseResult Told(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
-            Outcome = nobody is { } said ? o with { TiedToNobody = said } : o, PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
+            Outcome = nobody is { } said ? AtTarget(o, comb.Strict) with { TiedToNobody = said } : AtTarget(o, comb.Strict), PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
             Covers = CoverOf(c, comb.Strict?.ReachedFrom ?? []),
             Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : [],
             Assessment = o.Kind switch
@@ -689,7 +691,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var said = MastersAlone(c, cmp, prev, cs, cg, Done) ?? Done(Earlier(cg.Failed.Value, cmp), prev, cmp);
         // a named NPC who never came into the room, now or before: no walk to the target was measured, so nothing says it was cut before
         return cs.NeverCameIn is { } never && said.Outcome.Kind is (AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone)
-            ? said with { Outcome = said.Outcome with { Kind = AccessOutcomeKind.NotAssessed, Step = AccessStep.Start, Reason = never, Mod = null }, Assessment = AccessAssessment.Unassessed } : said;
+            ? said with { Outcome = AtTarget(said.Outcome with { Kind = AccessOutcomeKind.NotAssessed, Step = AccessStep.Start, Reason = never, Mod = null }, cs), Assessment = AccessAssessment.Unassessed } : said;
     }
 
     /// <summary>What a use is not settled for, where the head room its NPCs need was not measured, or not at the height that stops them. Without any
@@ -715,6 +717,17 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         (AccessStep, NotAssessedReason)[] beyond = further.Beside is { } second ? [(at, why), (at, second)] : [(at, why)];
         var both = NotAssessedOrder.Outcome(ActorClass.Npc, [.. beyond, (at, first), .. Own(at)]);
         return both.Reason!.Code == first.Code || both.Reason.Equals(cs.Beside) ? NotAssessedOrder.Outcome(ActorClass.Npc, [(plain.Step, first), .. Own(plain.Step), .. beyond]) : both;
+    }
+
+    /// <summary>The outcome with what is open at the target itself, where no reason in it says so: a way outdoors, a gap or a start that is not settled does not hide that no navmesh lies under the target. Where nobody is there to walk to it, nothing is said of where it stands.</summary>
+    static AccessOutcome AtTarget(AccessOutcome o, NpcStepResult? walked)
+    {
+        if (o is not { Kind: AccessOutcomeKind.NotAssessed, Reason: { } first } || walked?.OffNavmesh is not { } off
+            || first.Code is NotAssessedCode.NpcListEmpty or NotAssessedCode.NpcOnlyCreatures or NotAssessedCode.NpcNoStart or NotAssessedCode.NpcNotThereAtLoad or NotAssessedCode.NpcStartsDead) return o;
+        (AccessStep, NotAssessedReason)[] said = [(o.Step, first), .. o.AlsoWithheldBy.Select(w => (w.Step, w.Reason))];
+        if (said.Any(x => x.Item2.Equals(off))) return o;
+        var both = NotAssessedOrder.Outcome(ActorClass.Npc, [.. said, (AccessStep.WalkingGroundAtUsePoint, off)]);
+        return o with { Step = both.Step, Reason = both.Reason, AlsoWithheldBy = both.AlsoWithheldBy };
     }
 
     static AccessOutcome NotSettled(NpcStepResult cs) => cs is { Why: { } why, Beside: { } second }
@@ -948,7 +961,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // why no way from a start is shown to lead to the use: where it is used from is not known, or no walk from there gets to it
         string? unplaced = point is null
             ? stands.Count > 0 ? null : IsBed(seat!) ? senseOpen ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkBedNoSide : senseOpen ? NotAssessedReason.LinkSideUnknown : NotAssessedReason.LinkNoSide
-            // the generous walk counts the navmesh nearest to a place that has none; that is no way to the place itself
+            // for a place that has no navmesh the generous walk counts any at its height, wherever in the room; that is no way to the place itself
             : !point.OnNavmesh ? NotAssessedReason.LinkOffNavmesh : point.Of(AccessPass.Generous).Any() ? null : NotAssessedReason.LinkNoRoom;
         string? LinkFrom(IReadOnlyList<int> from) => followStopped.Values.Any(s => s.Code == NotAssessedCode.OutdoorLegUnmeasured) ? NotAssessedReason.LinkOutdoors : unplaced
             ?? (from.Count == 0 ? NotAssessedReason.LinkNoStart : ground.Reach(from, AccessPass.Generous).Overlaps(UseAt(AccessPass.Generous)!) ? null : NotAssessedReason.LinkEnds);
@@ -1101,6 +1114,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var wide = One(AccessPass.Generous);
         return new(null, ClearOfUnsized(One(AccessPass.Strict)) with
         {
+            OffNavmesh = point is { OnNavmesh: false } ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", view.Name(target)), ("place", view.Place(ground.Scene.Cell.ToString()))) : null,
             NeverCameIn = neverCameIn, NoPlace = noPlace, NoPlaceWhy = wide.Failed is not null && noPlace.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), noPlace, LinkFrom)) : null,
             Covered = covered, CoveredWhy = wide.Failed is not null && covered.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), covered, LinkFrom)) : null,
         }, wide);
@@ -1612,7 +1626,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var to = point.To ?? point.At;
         var place = new SeatApproach("front", true, to, to, to);
         // the door's own triangle reached but no place from which the door itself is: what stands between them is named
-        var why = up.Count > 0 || point.Kind == AccessTargetKind.LoadDoor && atGround ? Evidence(() => WalkWhy(g, view, [place], point.Ref, targetName, reachWith, actor, seat: false, up.Count > 0 ? point : null))
+        var why = up.Count > 0 || point is { Kind: AccessTargetKind.LoadDoor, OnNavmesh: true } && atGround ? Evidence(() => WalkWhy(g, view, [place], point.Ref, targetName, reachWith, actor, seat: false, up.Count > 0 ? point : null))
             : !point.OnNavmesh ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", targetName), ("place", view.Place(g.Scene.Cell.ToString())))
             : Evidence(() => StartCovered(g, view, "an NPC at " + targetName, target, point.To ?? point.At, view.Place(g.Scene.Cell.ToString()), targetName, reach[AccessPass.Generous].Any(r => point.Generous.Any(r.Reach.Contains)), null,
                                           point.To is null ? null : point.Near));
