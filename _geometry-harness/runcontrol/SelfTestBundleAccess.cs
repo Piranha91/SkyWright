@@ -13,6 +13,7 @@ public static partial class SelfTestFinalize
         var ka = D(D(PyJson.Loads(r.ReadToEnd()))["commands"]);
         AccessBundleCase(ka);
         AccessAnswerCases(ka);
+        AccessEarlierCases(ka);
     }
 
     // The whole bundle command over a run whose NPC access check completed: the known answers' run, with its switch check made
@@ -34,8 +35,8 @@ public static partial class SelfTestFinalize
     const string LostChair = "NPCs' walk to Other thing in Cell One is blocked.";
 
     /// <summary>Makes that bundle and hands its folder on. <paramref name="earlier"/>: an earlier scan's results folder to answer; <paramref name="ran"/> false: the run's one access check had nothing to
-    /// check, so its joined file is made for that answer and is empty.</summary>
-    static string? AccessBundle(PyDict ka, Func<string, string?> then, string? earlier = null, bool ran = true)
+    /// check, so its joined file is made for that answer and is empty. <paramref name="plan"/>: a change to this scan's plan.</summary>
+    static string? AccessBundle(PyDict ka, Func<string, string?> then, string? earlier = null, bool ran = true, Action<PyDict>? plan = null)
     {
         const string from = "s.switch";
         var c = L(ka["cases"]).Select(D).Single(c => S(c["name"]) == "names: every object and base read (enriched)");
@@ -63,6 +64,7 @@ public static partial class SelfTestFinalize
         var o = D(L(r["outputs"])[0]);
         o["sha256"] = Hashing.Sha256File(t.At(output)); o["bytes"] = new FileInfo(t.At(output)).Length;
         PyJson.WriteEvalFile(t.At(receipt), r);
+        if (plan != null) { var changed = D(PyJson.LoadEvalFile(t.At("plan.json"))); In(t.Root, () => { plan(changed); return 0; }); PyJson.WriteEvalFile(t.At("plan.json"), changed); }
         WritePlanSha(t);
         return Bundled();
 

@@ -63,6 +63,7 @@ public sealed class Driver
         if (SetsRunLogFolder && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR")))
             Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", runlog);
         var ctx = MakeContext(a);
+        if (AccessEarlierRun.Asked(Py.DictOrEmpty(ctx.Entry.Get("evaluation"))) is { } asked && AccessEarlier.Overlap(asked.Results, outDir) is { } overlap) throw new Refusal(overlap);
         if (SetsRunLogFolder && ctx.InPlace != null)
             Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", runlog);   // a manual run's log stays in its work folder
         var ledger = new StageLedger(outDir);

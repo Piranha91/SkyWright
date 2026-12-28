@@ -238,7 +238,10 @@ public static class AccessJoinBundle
         PyDict? recheckStatus = null;
         if (earlier != null)
         {
-            if (earlier.Record is { } record) outputs.Add(EnrichCommit.Row(record, d, Kind, new PyDict { ["role"] = "earlier-verify", ["checkId"] = null, ["armId"] = null }));
+            string verified = PyPath.Join(d, EarlierVerifyRel);
+            // a scan that settled the comparison when it was planned holds the record in its run's folder
+            if (earlier.Record is { } record && !PyOrder.SamePath(record, verified)) File.Copy(record, verified, overwrite: true);
+            if (earlier.Record != null) outputs.Add(EnrichCommit.Row(EarlierVerifyRel, d, Kind, new PyDict { ["role"] = "earlier-verify", ["checkId"] = null, ["armId"] = null }));
             string kept = PyPath.Join(d, EarlierRel);
             if (earlier.Join is { } bytes) File.WriteAllBytes(kept, bytes);
             string? refusal = earlier.Join == null ? earlier.Refusal : AccessJoinFile.ReadFile(kept).Refusal;
@@ -437,7 +440,7 @@ public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
         if (Recheck is { } r)
         {
             files["recheck"] = Checked(r.Path);
-            var said = new PyDict { ["lines"] = r.Remade is { } made ? made.Recheck.Warnings.Select(w => (object?)w.Words).Concat(made.Recheck.Members.Select(m => (object?)m.Words)).ToList() : new List<object?>() };
+            var said = new PyDict { ["lines"] = r.Remade is { } made ? made.Recheck.Warnings.Select(w => (object?)w.Words).Concat(made.Recheck.Members.Select(m => (object?)m.Words)).Concat(new object?[] { AccessObjects.NothingToCompare(made.Recheck) }.Where(x => x != null)).ToList() : new List<object?>() };
             if (r.Remade == null) said["notChecked"] = r.Notice;
             else if (r.Notice != null) { said["notice"] = r.Notice; said["display"] = PyJson.Loads(AccessJoinFile.WriteRecheck(r.Remade)); }
             access["recheck"] = said;

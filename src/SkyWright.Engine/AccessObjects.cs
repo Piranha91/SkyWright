@@ -41,6 +41,10 @@ public static class AccessObjects
     public static string? WithoutIdentity(AccessRecheckResult r) => r.Members.Any(m => AccessIdentity.UseOf(m.Identity) is null)
         ? "This recheck was saved without a full record of which interaction some of its lines are about, so each of those has its own line here, and two of them may be about the same interaction." : null;
 
+    /// <summary>What a recheck says where the earlier scan had neither a warning nor a lost interaction, so that a comparison that was made is never silent. Null: it had one, or was not compared.</summary>
+    public static string? NothingToCompare(AccessRecheckResult r) => r is { Refusal: null, Warnings.Count: 0, Members.Count: 0 }
+        ? "This scan was compared with the earlier one, which had no NPC warnings, so there was nothing to check again." : null;
+
     /// <summary>What stands over the interactions of a recheck that are under none of its warnings: that they were in none, or that the recheck was saved before it kept which warning each belongs to. Null: there are none.</summary>
     public static string? WithoutWarning(AccessRecheckResult r) => Rechecked(r, null).Count switch
     {

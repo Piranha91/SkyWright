@@ -219,8 +219,11 @@ public static class StageBodies
         if (Directory.Exists(run) || File.Exists(run))
             throw new Refusal($"{PyOrder.Fwd(run)} exists from an earlier plan; move it aside to replan, never plan over it.");
         var ev = Py.DictOrEmpty(ctx.Entry.Get("evaluation"));
+        var earlier = AccessEarlierRun.Asked(ev);
         string budget = PyText.Str(ev.ContainsKey("budgetMinutes") ? ev["budgetMinutes"] : 90L);
         string candidates = PyOrder.Fwd(PyPath.Join(ctx.Out, "prepare", "candidates"));
+        string reviewed = PyPath.Join(ctx.Out, "prepare", "candidates", ctx.InPlace != null ? "candidate-01.json" : "candidate-00-baseline.json");
+        if (earlier is { Named.Count: > 0 } && File.Exists(reviewed)) AccessEarlierRun.HoldNamed(earlier.Value.Named, HarnessShared.CandidateFile.Read(reviewed).Plugins);
         string[] where = ["--instance", PyOrder.Fwd(ctx.Instance), "--profile", ctx.Profile, "--game", PyOrder.Fwd(ctx.Game)];
         // the placedMeshes trigger reads the combined arm's mesh reach, with or without a scope
         string reachFile = PyPath.Join(ctx.Out, "scope", MeshReachStage.FileName);
@@ -259,6 +262,6 @@ public static class StageBodies
         var registry = Py.D(PyJson.ReadPipelineFile(Checkout.Registry));
         if (Py.ListOrEmpty(plan.Get("checks")).Count != Py.L(registry["checks"]).Count)
             throw new Refusal("the frozen plan does not carry the full check registry.");
-        return (new PyDict { ["scopes"] = Hashing.Sha256File(scopesFile) }, [planFile]);
+        return (new PyDict { ["scopes"] = Hashing.Sha256File(scopesFile) }, [planFile, .. earlier is { } asked ? AccessEarlierRun.Settle(asked.Results, asked.Named, plan, run) : []]);
     }
 }

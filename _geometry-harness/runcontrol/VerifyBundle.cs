@@ -35,8 +35,8 @@ public static class VerifyBundle
 
     /// <summary>Verifies the bundle and writes the result. quiet: nothing is printed (bundle's own in-process checks).</summary>
     /// <remarks><paramref name="accessJoinPending"/>: the bundle is still being assembled and its access join step has not run,
-    /// so its joined file is not missing yet. <paramref name="hashed"/>: called once every listed file has been hashed, for a self-test that changes one after that.</remarks>
-    public static int Run(string dir, string? outFile = null, bool quiet = false, bool accessJoinPending = false, Action? hashed = null)
+    /// so its joined file is not missing yet. <paramref name="hashed"/>: called once every listed file has been hashed, with the digest of each whose bytes were the recorded ones.</remarks>
+    public static int Run(string dir, string? outFile = null, bool quiet = false, bool accessJoinPending = false, Action<IReadOnlyDictionary<string, string>>? hashed = null)
     {
         string d = PyPath.Str(dir);
         string At(object? rel) => PyPath.Join(d, Ev.Str(rel));
@@ -86,7 +86,7 @@ public static class VerifyBundle
                 if (!Ev.Eq(got, e["sha256"])) mismatched.Add(new PyDict { ["path"] = e["path"], ["recorded"] = e["sha256"], ["found"] = got });
                 else { ok++; held[Ev.Str(e["path"])] = got!; }
             }
-            hashed?.Invoke();
+            hashed?.Invoke(held);
 
             var plan = Loaded(At("plan.json"));
             // Older bundles did not copy this input. Do not reject them for lacking it.

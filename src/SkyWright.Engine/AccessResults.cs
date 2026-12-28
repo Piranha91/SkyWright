@@ -321,6 +321,9 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
         return same || now.Values.Sum() != open ? this : this with { Coverage = [line with { NotAssessed = now }] };
     }
 
+    /// <summary>Why the check compared nothing with the earlier result it was given, in one whole sentence; null when it was given none or used it. Read before <see cref="BaseAnswers"/>, which is empty beside it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NothingCompared { get; init; }
+
     /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
     public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
 

@@ -70,8 +70,21 @@ public static class AccessJoinFile
     public const string EarlierUnread = "SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.",
                         EarlierApart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
 
-    /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for.</summary>
-    public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, OtherVersion => EarlierOtherVersion, _ => EarlierUnread };
+    /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for. A sentence that already says that nothing was compared, the NPC check's own among them, is shown as it is.</summary>
+    public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, OtherVersion => EarlierOtherVersion, { } said when said.Contains("othing was compared with", StringComparison.Ordinal) => said, _ => EarlierUnread };
+
+    const string NoneCalledFixed = "so nothing was compared with that scan and none of its warnings is called fixed; ";
+    public const string EarlierNoNpcCheck = "The NPC check did not finish in the earlier scan, " + NoneCalledFixed + "scan that earlier setup again with the check on, then compare with the new scan.",
+                        EarlierNoLoadOrder = "The load order of one of the two scans was not recorded, " + NoneCalledFixed + "scan the earlier setup again, then compare with the new scan.",
+                        NothingAndAnswers = "The NPC check's result says that nothing was compared and also answers the earlier scan, " + NoneCalledFixed + "scan the same mods again.";
+
+    /// <summary>What is said when plugins of the earlier scan's load order are in this one no more: what their going means for its warnings is not guessed.</summary>
+    public static string EarlierPluginsGone(IReadOnlyList<string> gone) =>
+        $"The load orders differ: {string.Join(", ", gone)} {(gone.Count == 1 ? "was in the earlier scan and is" : "were in the earlier scan and are")} not in this one, {NoneCalledFixed}turn {(gone.Count == 1 ? "it" : "them")} back on and scan again.";
+
+    /// <summary>What is said when two plugins both scans hold have changed places.</summary>
+    public static string EarlierOrderChanged(string first, string second) =>
+        $"The load order has changed: {first} loaded before {second} in the earlier scan and loads after it now, {NoneCalledFixed}put them back in that order and scan again, or scan the earlier setup again in the new order.";
 
     public const string RefusedLabel = "no combined count: the two checks' results were not joined, so each check's findings are listed under its own label";
 
@@ -332,6 +345,9 @@ public static class AccessJoinStep
         if (before.CheckViews.Count > 0) return new(null, AccessJoinFile.EarlierNotJoined);
         // an answer rests on the rows of its warning, so a row that is gone or stands under none would be a repair nobody measured
         if (AccessJoinFile.TotalsDisagreement(earlier.Saved) is not null) return new(null, AccessJoinFile.EarlierContradicts);
+        // before any answer: a check that compared nothing answered nothing
+        foreach (var now in new[] { n.Result, p.Result })
+            if (now?.NothingCompared is { } nothing) return new(null, now.BaseAnswers.Count > 0 ? AccessJoinFile.NothingAndAnswers : nothing);
         // a result that names no configuration identity is not compared as if it were the same one (AccessRecheck.Refusal)
         AccessSentence? unnamed = null;
         AccessCheckResult? Named(AccessReceipt now, AccessConfigurationIdentity? then)

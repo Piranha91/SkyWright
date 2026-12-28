@@ -64,6 +64,7 @@ public static partial class SelfTestFinalize
         DefaultBundleCase(commands);
         AccessBundleCase(commands);
         AccessAnswerCases(commands);
+        AccessEarlierCases(commands);
         OrderChoiceCases(L(ka["order"]));
         OrderHeaderCases();
         FileVocabularyCases(D(ka["files"]));

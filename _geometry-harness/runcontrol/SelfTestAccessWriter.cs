@@ -395,6 +395,32 @@ internal static partial class SelfTestAccessJoin
                 ?? Require(AccessJoinBundle.Verify(b.D, b.Manifest, (_, _, _) => { })?.NotCompared == Apart, "the results do not say that nothing was compared") ?? Passes(b);
         });
 
+        const string Why = "Nothing was compared with the earlier scan: its result file is damaged or in another format.";
+        foreach (var (what, answers, want) in new[] { ("says why the check compared nothing", 0, Why), ("says so and answers the earlier scan as well", 1,
+            "The NPC check's result says that nothing was compared and also answers the earlier scan, so nothing was compared with that scan and none of its warnings is called fixed; scan the same mods again.") })
+            test($"access join R23: a later result that {what} costs the comparison, with that sentence, and not this scan", () =>
+            {
+                using var before = Joined(Repaired(("000A01", [Crate]))); string earlier = PyPath.Join(before.D, AccessJoinBundle.FileRel);
+                var npc = JsonNode.Parse(Repaired(("000A01", [])))!; npc["nothingCompared"] = Why;
+                if (answers > 0) npc["baseAnswers"] = JsonNode.Parse(File.ReadAllText(earlier))!["join"]!["rows"]!.DeepClone();
+                using var b = Joined(npc.ToJsonString(), earlier: earlier);
+                return Require(!File.Exists(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)), "the earlier warning is answered")
+                    ?? Require(AccessJoinBundle.Verify(b.D, b.Manifest, (_, _, _) => { })?.NotCompared is var said && said == want, "the results say: " + said) ?? Passes(b);
+            });
+
+        test("access join R24: a comparison with an earlier scan without warnings says that there was nothing to compare", () =>
+        {
+            const string None = "This scan was compared with the earlier one, which had no NPC warnings, so there was nothing to check again.";
+            string Lines(string first)
+            {
+                using var before = Joined(first); using var b = Joined(Repaired(("000A01", [])), earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel));
+                var access = new PyDict(); AccessJoinBundle.Verify(b.D, b.Manifest, (_, _, _) => { })!.AddTo(access, complete: true, new Dictionary<string, string>());
+                return string.Join("|", Ev.Items(Ev.OrEmpty(access.Get("recheck")).Get("lines")).Select(Ev.Str));
+            }
+            string without = Lines(Repaired(("000A01", []))), with = Lines(Repaired(("000A01", [Crate])));
+            return Require(without == None, "without warnings it says: " + without) ?? Require(with.Length > 0 && !with.Contains(None, StringComparison.Ordinal), "with a warning it says: " + with);
+        });
+
         // a later result that does not say which switches it could not read, as those saved before that was kept: Repaired says that it read them all, so this is held here
         test("access join R15: a later result's word that a chair works again is not taken where it does not say which switches were read", () =>
         {

@@ -14,7 +14,7 @@ public sealed class BundleArgs
     public bool CopyOnly;
     public List<string> ReaderEnv = [], ModName = [];
     /// <summary>An earlier scan's results folder (bundle --access-base), verified before it is used (<see cref="AccessEarlier"/>): the access join step also writes the recheck of every
-    /// earlier row and warning against this run's checks.</summary>
+    /// earlier row and warning against this run's checks. Left out, the comparison the scan itself settled is used, if it was asked for one (<see cref="AccessEarlierRun"/>).</summary>
     public string? AccessBase;
     /// <summary>The plugin files added or taken away as the fix since that earlier scan (bundle --access-fix, once each): the only
     /// difference between the two selections the recheck accepts.</summary>
@@ -257,14 +257,16 @@ public static class Bundle
                 record.Advance();
                 // the access join step: the NPC and player checks' results joined, or a view of one check only, stated
                 // a run that planned neither access check records no access-join stage
-                if (AccessJoinBundle.Planned(outDir) || a.AccessBase != null)
+                var earlier = a.AccessBase == null ? AccessEarlierRun.Held(run) : null;
+                if (AccessJoinBundle.Planned(outDir) || a.AccessBase != null || earlier != null)
                 {
                     record.Stage("access-join", total: 1, unit: "joins");
                     if (VerifyBundle.Run(outDir, quiet: true, accessJoinPending: true) != Exit.Ok)
                         access = new PyDict { ["status"] = "refused", ["sentence"] = "The access join was not run because the bundle does not verify (see its verify.json)." };
                     else
                     {
-                        access = AccessJoinBundle.Step(outDir, a.AccessBase is { } results ? AccessEarlier.Take(results, outDir, AccessJoinBundle.EarlierVerifyRel) : null, a.AccessFix, a.Registry is { } named ? Registry.Load(named) : null);
+                        access = AccessJoinBundle.Step(outDir, a.AccessBase is { } results ? AccessEarlier.Take(results, PyPath.Join(outDir, AccessJoinBundle.EarlierVerifyRel), plan) : earlier,
+                            a.AccessBase != null ? a.AccessFix : earlier?.Added, a.Registry is { } named ? Registry.Load(named) : null);
                         if (access != null && VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
                         {
                             const string msg = "the access join was written but the bundle no longer verifies; see its verify.json";
