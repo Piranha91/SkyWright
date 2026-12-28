@@ -648,7 +648,7 @@ public sealed record NotAssessedReason
                 return EarlierQuestions.TryGetValue(parts.GetValueOrDefault("part") ?? "", out var asked)
                     ? Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it could not answer " + asked), ("missing", "measured cause"), ("question", "whether this use was lost"))
                     : Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it did not settle this use"), ("missing", "reason for that"), ("question", "what on the way was open"));
-            // the 0 an earlier version saved here also stood for an object it had measured nothing of
+            // the 0 an earlier version saved here stood for an object with no navmesh under the line down its middle, and as well for one it had measured nothing of
             bool zero = c == NotAssessedCode.NpcWallUnmeasured && parts.GetValueOrDefault("width") == "0";
             // a solid saved before the result told on what ground it is named
             bool untold = c == NotAssessedCode.NpcWallUnmeasured && !parts.ContainsKey("met") && !parts.ContainsKey(AtUsePart);
@@ -658,7 +658,7 @@ public sealed record NotAssessedReason
             {
                 string Fill(string t) => Placeholder.Replace(t, m => parts.TryGetValue(m.Groups[1].Value, out var v) && !string.IsNullOrWhiteSpace(v) ? v
                                                                    : EarlierDefaults.GetValueOrDefault(m.Groups[1].Value, "it"));
-                return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", Fill(e.Recorded)), ("missing", Fill(e.Missing)), ("question", Fill(e.Question)));
+                return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", Fill(e.Recorded)), ("missing", (zero ? "established " : "") + Fill(e.Missing)), ("question", Fill(e.Question)));
             }
         }
         if (c == NotAssessedCode.EarlierScanWithoutValues)

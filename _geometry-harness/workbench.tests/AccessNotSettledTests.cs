@@ -68,6 +68,27 @@ public sealed class AccessNotSettledTests
         Assert.Contains(said, t => t.StartsWith("The approach was measured clear for 1 NPC interaction", StringComparison.Ordinal));
     }
 
+    /// <summary>An older file saved one reason for a chair and a bed in one room and a bench in another: the same shelf, with a width of 0, which that version also wrote where it had measured nothing. As it is read now each reason
+    /// names its own object, so they are three; no filter and each room list and count just those they keep.</summary>
+    [Theory]
+    [InlineData(null, "Bed, Bench, Chair", "3 NPC interactions could not be settled, for 3 reasons listed with them.")]
+    [InlineData(AccessSaved.TwoSeatsRoom, "Bed, Chair", "2 NPC interactions could not be settled, for 2 reasons listed with them.")]
+    [InlineData(AccessSaved.OneSeatRoom, "Bench", "1 NPC interaction could not be settled, for 1 reason listed with it.")]
+    public void Reasons_an_older_file_saved_as_one_are_listed_apart_when_each_names_its_own_object(string? room, string objects, string count)
+    {
+        static AccessUseResult Open(string id, string cell, string target) => new(ResultBuilder.Npc(id), cell, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
+            NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", "Shelf"), ("mod", "A.esp"), ("width", "3"), ("target", target))), [], [], [], null, "test", []);
+        var r = new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Accessible(ResultBuilder.Npc("000A04")).Use(Open("000A05", AccessSaved.TwoSeatsRoom, "Chair"))
+            .Use(Open("000A06", AccessSaved.TwoSeatsRoom, "Bed")).Use(Open("000A07", AccessSaved.OneSeatRoom, "Bench")).Build();
+        var file = System.Text.Json.Nodes.JsonNode.Parse(AccessJoinFile.Write(AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, r), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), [])))!;
+        Assert.Single(file["join"]!["notSettledGroups"]!.AsArray());
+        foreach (var u in file["join"]!["notSettled"]!.AsArray()) u!["outcome"]!["reason"]!["parts"]!["width"] = "0";
+        var v = AccessRows.Of(AccessJoinFile.Read(file.ToJsonString()).Saved!); (string? Words, IReadOnlyList<AccessNotSettledGroup> Groups) got = default;
+        Assert.Null(Record.Exception(() => got = AccessTally.NotSettled(v, new(room, null))));
+        Assert.Equal(objects.Split(", ").Select(o => $"The earlier scan recorded Shelf in the way to {o}. It saved no established width, so it cannot show how much of the navmesh it covers."), got.Groups.Select(g => g.Words.Text).Order(StringComparer.Ordinal));
+        Assert.All(got.Groups, g => Assert.Single(g.Uses)); Assert.StartsWith(count, got.Words);
+    }
+
     [Fact]
     public void A_name_the_scan_read_is_said_when_the_reason_is_said_of_part_of_the_objects()
     {

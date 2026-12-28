@@ -101,13 +101,53 @@ public static class AccessJoinFile
         if (Shape(text, JoinKind) is { } refused) return new(null, refused);
         try
         {
-            var saved = AccessJson.Read<AccessJoinSaved>(text);
-            return saved.Receipts is null || !Whole(saved.Join) || !HoldsLists(JsonNode.Parse(text)!["join"]) ? new(null, Damaged) : new(saved, null);
+            var saved = AccessJson.Read<AccessJoinSaved>(text); var join = JsonNode.Parse(text)!["join"];
+            return saved.Receipts is null || !Whole(saved.Join) || !HoldsLists(join) ? new(null, Damaged)
+                 : NotCountable(saved.Join) is { } why ? new(null, why)
+                 : Counted(saved.Join, join!, out string? wrong) is var counted && wrong is not null ? new(null, wrong) : new(saved with { Join = counted }, null);
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException)
+        // OverflowException: counts too large to add up, which no scan wrote
+        catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException or OverflowException)
         {
             return new(null, Damaged);
         }
+    }
+
+    /// <summary>What of the interactions not settled the file leaves out, so that they cannot be counted, in one sentence, or null.</summary>
+    static string? NotCountable(AccessJoinResult j)
+    {
+        const string Then = ", so nothing in the file is read; make the bundle again to write it.";
+        for (int i = 0; i < j.NotSettled.Count; i++)
+            if (j.NotSettled[i] switch { null => "is empty", { Use: null } => "does not say which object it is with", { Outcome: null } => "has no result", { Outcome.Reason: null } => "gives no reason", _ => null } is { } gap)
+                return $"Interaction {i + 1} of the {j.NotSettled.Count} not settled in the saved access findings file {gap}{Then}";
+        foreach (var (lines, check) in new[] { (j.NpcCoverage, "NPC"), (j.PlayerCoverage, "player") })
+            if (lines is null || lines.Any(l => l?.NotAssessed is null)) return $"The {check} check's counts of interactions not settled are missing from the saved access findings file{Then}";
+        return j.CheckViews.Select(NotCountable).FirstOrDefault(w => w is not null);
+    }
+
+    /// <summary>The join with its counts of reasons under the codes its uses are read with. An older reason can be read under another code, and which one depends on the values saved with it, so each such use moves its own count from the one to the
+    /// other and nothing else changes: counts that did not fit the saved uses are as far off as they were (<see cref="TotalsDisagreement"/>). <paramref name="wrong"/>: the file counts fewer of a reason than it lists, so nothing was moved.</summary>
+    static AccessJoinResult Counted(AccessJoinResult j, JsonNode saved, out string? wrong)
+    {
+        wrong = null; var counts = new Dictionary<NotAssessedCode, int>(j.Totals.NotAssessed); var from = new Dictionary<NotAssessedCode, int>(); var moved = new HashSet<AccessCheckKind>(); var uses = saved["notSettled"]!.AsArray();
+        for (int i = 0; i < j.NotSettled.Count; i++)
+        {
+            if (j.NotSettled[i].Outcome is not { Kind: AccessOutcomeKind.NotAssessed, Reason: { } read } || (string?)uses[i]?["outcome"]?["reason"]?["code"] is not { } code) continue;
+            var was = NotAssessedReason.CountedAs(code); if (was == read.Code) continue;
+            moved.Add(j.NotSettled[i].Use.Kind); from[was] = from.GetValueOrDefault(was) + 1; counts[was] = checked(counts.GetValueOrDefault(was) - 1); counts[read.Code] = checked(counts.GetValueOrDefault(read.Code) + 1);
+        }
+        foreach (var (code, n) in from)
+            if (counts[code] < 0) { wrong = $"The joined access file counts {j.Totals.NotAssessed.GetValueOrDefault(code)} interactions not settled for the reason {code} and lists at least {n}, so its counts are wrong; run the scan again."; return j; }
+            else if (counts[code] == 0) counts.Remove(code);
+        var views = new List<AccessJoinResult>();
+        for (int i = 0; i < j.CheckViews.Count; i++) { views.Add(Counted(j.CheckViews[i], saved["checkViews"]![i]!, out wrong)); if (wrong is not null) return j; }
+        // the line a check's own result kept, where it speaks for just these uses (AccessCheckResult.Counted): recounted from them, as the check's result is when it is read
+        IReadOnlyList<AccessCoverage> Line(IReadOnlyList<AccessCoverage> lines, AccessCheckKind kind)
+        {
+            var now = j.NotSettled.Where(u => u.Use.Kind == kind && u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
+            return from.Count == 0 || lines is not [var line] || !moved.Contains(kind) || line.NotAssessed.Values.Sum() != now.Values.Sum() ? lines : [line with { NotAssessed = now }];
+        }
+        return j with { CheckViews = views, NpcCoverage = Line(j.NpcCoverage, AccessCheckKind.NpcAccess), PlayerCoverage = Line(j.PlayerCoverage, AccessCheckKind.PlayerAccess), Totals = from.Count == 0 ? j.Totals : j.Totals with { NotAssessed = new SortedDictionary<NotAssessedCode, int>(counts) } };
     }
 
     // a list the text leaves out would read as empty, which is not what an earlier run found

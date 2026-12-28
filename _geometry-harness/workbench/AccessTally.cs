@@ -96,18 +96,22 @@ internal static class AccessTally
         if (v.Source is not { } r) return (v.Words?.NotSettled, v.NotSettled);
         var kept = r.NotSettled.Where(u => f.Keeps(u.Use, u.Cell)).ToList();
         var byUse = kept.GroupBy(u => AccessIdentity.Use(u.Use), AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First(), AccessIdentity.Same);
-        var groups = v.NotSettled.Select(g => Part(g, g.Uses.Where(byUse.ContainsKey).Select(k => byUse[k]).ToList(), v.Names)).OfType<AccessNotSettledGroup>().ToList();
-        return f.Any ? (AccessWords.View(r with { NotSettled = kept, NotSettledGroups = groups }).NotSettled, groups) : (v.Words?.NotSettled, groups);
+        var groups = v.NotSettled.SelectMany(g => Part(g, g.Uses.Where(byUse.ContainsKey).Select(k => byUse[k]).ToList(), v.Names)).ToList();
+        return f.Any || groups.Count != v.NotSettled.Count ? (AccessWords.View(r with { NotSettled = kept, NotSettledGroups = groups }).NotSettled, groups) : (v.Words?.NotSettled, groups);
     }
 
-    /// <summary>One reason said of <paramref name="kept"/>, the members of its group a filter keeps; null when it keeps none. The
+    /// <summary>One reason said of <paramref name="kept"/>, the members of its group a filter keeps; none when it keeps none, and several when
+    /// the reasons the file saved as one are not one as they are read now (each names its own object). The
     /// engine composes the sentence (<see cref="AccessWords.NotSettled"/>). It counts the interactions it is given as objects, so
     /// of several objects it is given one interaction each, and the group still lists every interaction.</summary>
-    static AccessNotSettledGroup? Part(AccessNotSettledGroup g, IReadOnlyList<AccessUseResult> kept, AccessNames names)
+    static IReadOnlyList<AccessNotSettledGroup> Part(AccessNotSettledGroup g, IReadOnlyList<AccessUseResult> kept, AccessNames names)
     {
-        if (kept.Count == 0) return null;
+        if (kept.Count == 0) return [];
         var byObject = kept.GroupBy(u => u.Use.Target, StringComparer.OrdinalIgnoreCase).Select(o => o.ToList()).ToList();
-        if (kept.Count == g.Uses.Count && (byObject.Count == 1 || byObject.Count == kept.Count)) return g;
+        // a reason that is read under another code now is said as it is read, and not as it was saved
+        if (kept.Count == g.Uses.Count && (byObject.Count == 1 || byObject.Count == kept.Count) && kept.All(u => u.Outcome.Reason?.Code == g.Code)) return [g];
+        if (AccessWords.NotSettled(kept, names) is { Count: > 1 } several)
+            return several.SelectMany(s => Part(s, kept.Where(u => s.Uses.Contains(AccessIdentity.Use(u.Use), StringComparer.Ordinal)).ToList(), names)).ToList();
         var each = kept;
         if (byObject.Count > 1)
         {
@@ -118,7 +122,7 @@ internal static class AccessTally
                 one[byObject.FindIndex(o => o.Contains(other))] = other;
             each = one;
         }
-        return AccessWords.NotSettled(each, names).Single() with { Uses = kept.Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList() };
+        return [AccessWords.NotSettled(each, names).Single() with { Uses = kept.Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList() }];
     }
 
     /// <summary>Each access check's line, NPC first. A warning with NPC and player interactions is on both lines; the engine's

@@ -98,6 +98,108 @@ public class AccessCountsTests
         Assert.Equal(AccessJoinFile.Damaged, AccessJoinFile.Read(node.ToJsonString()).Refusal);
     }
 
+    static JsonNode Older(string file, string code, params (string Name, string Value)[] parts)
+    {
+        var node = JsonNode.Parse(file)!; var held = new JsonObject(); foreach (var (name, value) in parts) held[name] = value;
+        foreach (var u in node["join"]!["notSettled"]!.AsArray()) u!["outcome"]!["reason"] = new JsonObject { ["code"] = code, ["parts"] = held.DeepClone() };
+        node["join"]!["totals"]!["notAssessed"] = new JsonObject { [code] = node["join"]!["notSettled"]!.AsArray().Count };
+        node["join"]!["npcCoverage"] = new JsonArray(new JsonObject { ["population"] = "hall", ["judged"] = 1, ["notAssessed"] = new JsonObject { [code] = 2 }, ["setAside"] = new JsonObject() }); return node;
+    }
+
+    static AccessJoinSaved TwoOpen()
+    {
+        var config = Cfg("aaaa") with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], [])) };
+        var npc = new ResultBuilder(AccessCheckKind.NpcAccess, config).NotAssessedAt(Npc("000A01"), AccessStep.WalkingGroundAtUsePoint).NotAssessedAt(Npc("000A02"), AccessStep.WalkingGroundAtUsePoint).Accessible(Npc("000A03")).Build();
+        AccessCheckFile File(AccessCheckResult r) => new(r.Kind, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ReceiptId = "r", Program = "p", ProgramSha256 = "11", ResultPath = "a.json", ResultSha256 = "aa", ResultText = AccessJson.Write(r) };
+        var saved = AccessJoinStep.Make(File(npc), File(new ResultBuilder(AccessCheckKind.PlayerAccess, config).Accessible(Player("000A01")).Build()), []);
+        Assert.Empty(saved.Join.Refusals); Assert.Equal(2, saved.Join.NotSettled.Count); return saved;
+    }
+
+    /// <summary>An older joined file with two interactions whose reason is read under another code now: a width of 0, which that version also wrote where it had measured nothing, and a gap whose width it did not save (a solid is named without a width too, so that one stays). The file's counts were those of
+    /// its uses, so they still are, and written again they are too. With a width that can be used the reason and the count stay. A file whose counts were wrong is off by as much as it was, in either direction.</summary>
+    [Theory]
+    [InlineData("NpcWallUnmeasured", "0", true)] [InlineData("NpcWallUnmeasured", null, false)] [InlineData("NpcWallUnmeasured", "3", false)] [InlineData("NpcGapUnmeasured", null, true)] [InlineData("NpcGapUnmeasured", "0", false)] [InlineData("EntryBandUnmeasured", "0", false)]
+    public void An_older_joined_files_counts_follow_its_uses_and_a_wrong_count_stays_wrong(string code, string? width, bool reread)
+    {
+        (string, string)[] parts = [("target", "Chair"), .. code switch { "NpcGapUnmeasured" => new[] { ("place", "Hall") }, "EntryBandUnmeasured" => [("side", "Front")], _ => [("object", "Shelf"), ("mod", "A.esp")] },
+                                   .. width is { } w ? new[] { (code == "EntryBandUnmeasured" ? "distance" : "width", w) } : []];
+        var file = Older(AccessJoinFile.Write(TwoOpen()), code, parts); var read = AccessJoinFile.Read(file.ToJsonString()).Saved!;
+        var now = reread ? NotAssessedCode.EarlierScanWithoutValues : Enum.Parse<NotAssessedCode>(code);
+        Assert.All(read.Join.NotSettled, u => Assert.Equal(now, u.Outcome.Reason!.Code));
+        Assert.Null(AccessJoinFile.TotalsDisagreement(read)); Assert.Equal([KeyValuePair.Create(now, 2)], read.Join.Totals.NotAssessed); Assert.Equal([KeyValuePair.Create(now, 2)], Assert.Single(read.Join.NpcCoverage).NotAssessed);
+        Assert.Null(AccessJoinFile.TotalsDisagreement(AccessJoinFile.Read(AccessJoinFile.Write(read)).Saved!));
+        if (width == "0" && !reread) Assert.All(read.Join.NotSettled, u => Assert.Contains(" 0 units", u.Outcome.Reason!.Sentence));
+        // counts that were wrong: one more than the uses, one less, and all of them under the code they are read with now, which no version saved; and a reason counted 0 times
+        string? Wrong(params (string Code, int N)[] counts)
+        {
+            var wrong = file.DeepClone(); var held = new JsonObject(); foreach (var (c, n) in counts) held[c] = n;
+            wrong["join"]!["totals"]!["notAssessed"] = held; var off = AccessJoinFile.Read(wrong.ToJsonString()); return off.Refusal ?? AccessJoinFile.TotalsDisagreement(off.Saved!);
+        }
+        Assert.StartsWith("The joined file counts [", Wrong((code, 3)));
+        string few = $"The joined access file counts 1 interactions not settled for the reason {code} and lists at least 2, so its counts are wrong; run the scan again.";
+        if (reread) Assert.Equal(few, Wrong((code, 1))); else Assert.StartsWith("The joined file counts [", Wrong((code, 1)));
+        if (reread) Assert.StartsWith("The joined access file counts 0 ", Wrong((nameof(NotAssessedCode.EarlierScanWithoutValues), 2)));
+        Assert.StartsWith("The joined file counts [", Wrong((code, 2), (nameof(NotAssessedCode.SearchLimit), 0)));
+    }
+
+    /// <summary>A joined file that leaves out what an interaction not settled is counted by is refused, each gap in its own sentence, and never read as a smaller count.</summary>
+    [Theory]
+    [InlineData("interaction", "Interaction 2 of the 2 not settled in the saved access findings file is empty")]
+    [InlineData("use", "Interaction 2 of the 2 not settled in the saved access findings file does not say which object it is with")]
+    [InlineData("outcome", "Interaction 2 of the 2 not settled in the saved access findings file has no result")]
+    [InlineData("reason", "Interaction 2 of the 2 not settled in the saved access findings file gives no reason")]
+    [InlineData("coverage", "The NPC check's counts of interactions not settled are missing from the saved access findings file")]
+    [InlineData("coverage line", "The NPC check's counts of interactions not settled are missing from the saved access findings file")]
+    [InlineData("coverage counts", "The NPC check's counts of interactions not settled are missing from the saved access findings file")]
+    [InlineData("player coverage", "The player check's counts of interactions not settled are missing from the saved access findings file")]
+    public void A_joined_file_that_leaves_out_what_is_counted_is_refused_in_one_sentence(string gone, string says)
+    {
+        var node = Older(AccessJoinFile.Write(TwoOpen()), "NpcWallUnmeasured", ("target", "Chair"), ("object", "Shelf"), ("mod", "A.esp"), ("width", "0")); var join = node["join"]!; var second = join["notSettled"]![1]!;
+        Assert.Null(AccessJoinFile.Read(node.ToJsonString()).Refusal);
+        switch (gone)
+        {
+            case "interaction": join["notSettled"]![1] = null; break;
+            case "use": second["use"] = null; break;
+            case "outcome": second["outcome"] = null; break;
+            case "reason": second["outcome"]!["reason"] = null; break;
+            case "coverage": join["npcCoverage"] = null; break;
+            case "coverage line": join["npcCoverage"]![0] = null; break;
+            case "coverage counts": join["npcCoverage"]![0]!["notAssessed"] = null; break;
+            case "player coverage": join["playerCoverage"] = null; break;
+        }
+        var read = AccessJoinFile.Read(node.ToJsonString());
+        Assert.Equal(says + ", so nothing in the file is read; make the bundle again to write it.", read.Refusal); Assert.Null(read.Saved);
+    }
+
+    /// <summary>Counts too large to add up are damage: the file is refused as damaged, also where only a view of a refused join holds them, and never read as another number.</summary>
+    [Theory]
+    [InlineData("coverage", false)] [InlineData("coverage", true)] [InlineData("totals", false)] [InlineData("totals", true)]
+    public void Counts_too_large_to_add_up_are_refused_as_damage(string where, bool inView)
+    {
+        var node = Older(AccessJoinFile.Write(TwoOpen()), "NpcWallUnmeasured", ("target", "Chair"), ("object", "Shelf"), ("mod", "A.esp"), ("width", "0")); var join = node["join"]!;
+        if (inView) join["checkViews"] = new JsonArray(join.DeepClone());
+        var held = inView ? join["checkViews"]![0]! : join;
+        if (where == "coverage") held["npcCoverage"]![0]!["notAssessed"] = new JsonObject { ["NpcWallUnmeasured"] = int.MaxValue, ["SearchLimit"] = 1 };
+        else held["totals"]!["notAssessed"] = new JsonObject { ["NpcWallUnmeasured"] = 2, ["EarlierScanWithoutValues"] = int.MaxValue };
+        AccessJoinRead? read = null;
+        Assert.Null(Record.Exception(() => read = AccessJoinFile.Read(node.ToJsonString())));
+        Assert.Equal((AccessJoinFile.Damaged, true), (read!.Refusal, read.Saved is null));
+    }
+
+    /// <summary>Two results that were not joined: each side's counts follow its own uses.</summary>
+    [Fact]
+    public void An_older_refused_joins_views_each_keep_their_own_counts()
+    {
+        AccessCheckFile File(AccessCheckResult r, string inputs) => new(r.Kind, AccessProgramState.Ran, AccessArms.Combined, inputs) { ReceiptId = "r", Program = "p", ProgramSha256 = "11", ResultPath = "a.json", ResultSha256 = "aa", ResultText = AccessJson.Write(r) };
+        var saved = AccessJoinStep.Make(File(Npcs().NotAssessedAt(Npc("000A01"), AccessStep.WalkingGroundAtUsePoint).Accessible(Npc("000A03")).Build(), "one"), File(Players().Accessible(Player("000A01")).Build(), "two"), []);
+        var node = JsonNode.Parse(AccessJoinFile.Write(saved))!; var view = Assert.Single(node["join"]!["checkViews"]!.AsArray(), v => v!["notSettled"]!.AsArray().Count > 0)!;
+        view["notSettled"]![0]!["outcome"]!["reason"] = new JsonObject { ["code"] = "NpcWallUnmeasured", ["parts"] = new JsonObject { ["target"] = "Chair", ["object"] = "Shelf", ["mod"] = "A.esp", ["width"] = "0" } };
+        view["totals"]!["notAssessed"] = new JsonObject { ["NpcWallUnmeasured"] = 1 };
+        var read = AccessJoinFile.Read(node.ToJsonString()).Saved!; Assert.Null(AccessJoinFile.TotalsDisagreement(read));
+        Assert.Equal(["EarlierScanWithoutValues 1", ""], read.Join.CheckViews.Select(v => string.Join(",", v.Totals.NotAssessed.Select(p => $"{p.Key} {p.Value}"))));
+        view["totals"]!["notAssessed"]!["NpcWallUnmeasured"] = 2; Assert.StartsWith("The joined file counts [", AccessJoinFile.TotalsDisagreement(AccessJoinFile.Read(node.ToJsonString()).Saved!));
+    }
+
     [Fact]
     public void The_verifier_finds_a_row_listed_twice_with_its_plugin_in_other_case()
     {

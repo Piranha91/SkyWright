@@ -180,6 +180,7 @@ public class AccessItemETests
         Assert.Equal(NotAssessedCode.EarlierScanWithoutValues, axe.Code);
         Assert.StartsWith("The earlier scan recorded EnchIronWarAxeFire01 (04E884:Skyrim.esm) in the way to CommonChair01 (039C63:Skyrim.esm)", axe.Established, StringComparison.Ordinal);
         Assert.DoesNotContain("across 0 units", axe.Sentence, StringComparison.Ordinal);
+        Assert.EndsWith(" It saved no established width, so it cannot show how much of the navmesh it covers.", axe.Sentence, StringComparison.Ordinal);
     }
 
     /// <summary>A weakness that is known and not closed here: a saved reason carries no version, so its age is read from a part it lacks. The check never makes a reason with neither part; one made so
@@ -190,6 +191,22 @@ public class AccessItemETests
         var today = NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", "a crate"), ("mod", "A.esp"), ("target", "the chair"), ("width", "96"));
         Assert.DoesNotContain(NotAssessedReason.EarlierTried, today.Sentence, StringComparison.Ordinal);
         Assert.Contains(NotAssessedReason.EarlierTried, AccessJson.Read<NotAssessedReason>(AccessJson.Write(today)).Sentence, StringComparison.Ordinal);
+    }
+
+    /// <summary>A saved number of 0 is that number for every reason and every value, the navmesh 0 units from an entry among them. The one exception is the width across which a solid stands: an earlier version wrote 0 there for a solid it had measured
+    /// nothing of.</summary>
+    [Fact]
+    public void E11_a_saved_0_is_a_measured_0_except_the_width_of_a_solid()
+    {
+        string[] numbers = ["width", "across", "height", "depth", "distance", "rooms", "doors", "count", "angle", "tried", "changes", "level", "passed", "refused", "seconds"];
+        var read = new List<string>(); var not = new List<string>();
+        foreach (var code in Enum.GetValues<NotAssessedCode>().Where(NotAssessedReason.IsVisible))
+            foreach (string number in NotAssessedReason.Placeholders(code).Intersect(numbers))
+            {
+                var parts = NotAssessedReason.Placeholders(code).ToDictionary(p => p, p => p == number ? "0" : AccessContractTests.Sample(p));
+                var r = NotAssessedReason.FromSaved(code.ToString(), parts); (r.Code == code && r.Parts[number] == "0" ? read : not).Add($"{code} {number}");
+            }
+        Assert.Equal(["NpcWallUnmeasured width"], not); Assert.Contains("EntryBandUnmeasured distance", read);
     }
 
     [Fact]
