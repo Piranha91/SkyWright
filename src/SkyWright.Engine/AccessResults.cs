@@ -501,6 +501,10 @@ public static class AccessRepairWords
     public static string Unconfirmed(IReadOnlyList<RepairUnit> units, NotAssessedReason why, string target, Func<RepairUnit, string> word) => $"{Undoing(units, target, word)}; not confirmed, because: {why.Sentence}";
 
     public static string Name(RepairUnit u) => u.Label ?? u.FormKey;
+
+    /// <summary>The name of a change beside others: with its reference where another of them has the same name.</summary>
+    public static string Name(RepairUnit u, IEnumerable<RepairUnit> beside) =>
+        u.Kind == RepairUnitKind.PlacedReference && AccessNames.Reference(u.FormKey) is { } id && beside.Any(x => x.Identity != u.Identity && Name(x) == Name(u)) ? $"{Name(u)} ({id})" : Name(u);
 }
 
 /// <summary>A set of changes that is likely and not proved to bring uses back: its units, the keys of those uses, and what is left open once it is put back.</summary>
@@ -684,7 +688,29 @@ public sealed record WarningRecheck(string FindingId, bool Cleared, int UsesWork
     /// <summary>Uses whose object is no longer there in the same way (<see cref="AccessMemberState.NoLongerPresent"/>): in none
     /// of the other three numbers.</summary>
     public int UsesGone { get; init; }
+
+    /// <summary>The uses whose changes the earlier scan proved only together, each with all of those changes and what this scan shows of them. Null: the warning has none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessTogether>? Together { get; init; }
 }
+
+/// <summary>What a later scan shows of changes that were proved only together, for one use.</summary>
+public enum AccessTogetherState
+{
+    /// <summary>The same set is proved again.</summary>
+    StillBlocked,
+    /// <summary>Another set is proved now, which says nothing of the earlier one.</summary>
+    AnotherRepair,
+    /// <summary>The use was measured open, whichever of the changes still stands.</summary>
+    OpenAgain,
+    /// <summary>Each of the changes is gone by its own record.</summary>
+    AllGone,
+    /// <summary>One way to the use is lost and another is open.</summary>
+    OneWayOnly,
+    NotShown,
+}
+
+/// <summary>One such use (<see cref="AccessIdentity.Use"/>), the changes (<see cref="RepairUnit.Identity"/>) of its proved sets, and what is shown of them.</summary>
+public sealed record AccessTogether(string Use, IReadOnlyList<string> Changes, AccessTogetherState State);
 
 /// <summary>Where one earlier row stands at a recheck (plan 13.117 (9)): clear again, or one of the four ways of not coming
 /// back, each with its own sentence.</summary>

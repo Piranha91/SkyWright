@@ -58,8 +58,9 @@ public sealed record AccessRecheckRead(AccessRecheckSaved? Saved, string? Refusa
 public static class AccessJoinFile
 {
     /// <summary>The shape of both files, raised whenever a property is added, removed or read otherwise; a file of any other is refused, never brought forward. 3: what an interaction's outcome rests on is written in full
-    /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for).</summary>
-    public const int SchemaVersion = 3;
+    /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for). 4: a recheck holds the record of each change that was proved only together with others; one without
+    /// them could call such a warning cleared while one of the changes still stood.</summary>
+    public const int SchemaVersion = 4;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";

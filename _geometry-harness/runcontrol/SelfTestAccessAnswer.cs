@@ -100,7 +100,7 @@ public static partial class SelfTestFinalize
         {
             ("contradicts itself", Contradicts, text => { var n = JsonNode.Parse(text)!; n["join"]!["rows"]![0]!["use"]!["target"] = "0FFFFF:Chairs.esp"; return n.ToJsonString(); }),
             ("another version made", OtherEarlier, text => { var n = JsonNode.Parse(text)!; n["schemaVersion"] = 2; return n.ToJsonString(); }),
-            ("holds a property twice", Unread, text => "{ \"schemaVersion\": 3," + text[(text.IndexOf('{') + 1)..]),
+            ("holds a property twice", Unread, text => "{ \"schemaVersion\": 4," + text[(text.IndexOf('{') + 1)..]),
             ("names no whole number as its format", Unread, text => { var n = JsonNode.Parse(text)!; n["schemaVersion"] = "broken"; return n.ToJsonString(); }),
             ("holds two checks of other inputs", Apart, _ => SelfTestAccessJoin.ReadOtherInputs()),
             ("cannot be read", Unread, text => text[..(text.Length / 2)]),

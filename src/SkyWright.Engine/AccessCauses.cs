@@ -429,7 +429,7 @@ public static class AccessCauses
             : (false, found.Likely.FirstOrDefault(With)?.Unknown!.Sentence ?? found.Unusable.Where(x => With(x.Repair)).Select(x => x.Said(target)).FirstOrDefault());
     }
 
-    static bool Inside(IReadOnlyList<RepairUnit> part, IReadOnlyList<RepairUnit> whole) => part.Count < whole.Count && part.All(u => whole.Any(x => x.Identity == u.Identity));
+    internal static bool Inside(IReadOnlyList<RepairUnit> part, IReadOnlyList<RepairUnit> whole) => part.Count < whole.Count && part.All(u => whole.Any(x => x.Identity == u.Identity));
 
     /// <summary>The valid lost connections every list holds (by <see cref="AccessConnection.Same"/>), in key order.</summary>
     static IReadOnlyList<AccessConnection> Common(IReadOnlyList<IReadOnlyList<AccessConnection>> lists)

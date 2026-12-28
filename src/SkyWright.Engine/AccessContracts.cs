@@ -1258,6 +1258,22 @@ public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy 
     /// <summary>The use's last failing step as the earlier result saved it, kept beside a use that is not measured now
     /// (plan 13.6).</summary>
     public AccessStep? LastFailingStep { get; init; }
+
+    /// <summary>For a cause that was proved only together with others: what the later scan's own records say of each change of those sets, its own among them. Null: nothing was looked up.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessUnitNow>? Units { get; init; }
+}
+
+/// <summary>What a load order's records say of an object a mod had added, when its room loads. There is presence alone: neither that it blocks, nor where it stands.</summary>
+public enum AccessUnitState { Deleted, SwitchedOff, There, NotKnown }
+
+/// <summary>The record of one change (<see cref="RepairUnit.Identity"/>) in a later scan.</summary>
+public sealed record AccessUnitNow(string Unit, AccessUnitState State)
+{
+    /// <summary>For one that is not known: the sentence that says why; null: it was not looked up.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Why { get; init; }
+
+    /// <summary>For one that is there: the plugin whose version of it wins, where that is not the one that had added it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? ChangedBy { get; init; }
 }
 
 /// <summary>A movement setup (plan 2.6 step 3): "ordinary" or a calibrated jump-mod setup, with the mods it stands for.</summary>

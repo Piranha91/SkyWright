@@ -39,7 +39,7 @@ public static class AccessJoinCheck
         "view.view", "view.refusals", "view.withoutNumber", "view.words", "view.notLostWords.words",
         "view.warnings.words", "view.warnings.hostTitle", "view.warnings.notCompared.why", "view.warnings.notCompared.title", "view.warnings.seeAlso.sentence", "view.warnings.impacts.words", "view.warnings.impacts.notTried",
         "view.rows.words", "view.rows.unusable",
-        "recheck.refusal", "recheck.unansweredSaid", "recheck.rows.useWhy", "recheck.rows.causeWhy", "recheck.members.words", "recheck.members.reference", "recheck.warnings.words",
+        "recheck.refusal", "recheck.unansweredSaid", "recheck.rows.useWhy", "recheck.rows.causeWhy", "recheck.rows.units.why", "recheck.members.words", "recheck.members.reference", "recheck.warnings.words",
     };
 
     // told apart below: a version may divide the interactions otherwise and count an older reason under its own code
@@ -102,6 +102,9 @@ public static class AccessJoinCheck
         if (r.Members.FirstOrDefault(m => r.Rows[m.Identity]?.Use != Use(m.State)) is { } other) return $"the recheck gives two states for the interaction {other.Identity}";
         if (r.Warnings.GroupBy(w => w.FindingId, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice) return $"the recheck lists the warning {twice.Key} {twice.Count()} times";
         if (r.Warnings.FirstOrDefault(w => w.UsesWorkAgain < 0 || w.UsesStillOut < 0 || w.UsesNotMeasured < 0 || w.UsesGone < 0) is { } less) return $"the recheck counts fewer than no interactions for the warning {less.FindingId}";
+        // before the answers' warnings are asked for: a clearance is not taken at its word for lack of them
+        foreach (var w in r.Warnings.Where(w => w.Cleared))
+            if (Unproved(r, w) is { } one) return $"the recheck calls the warning {w.FindingId} cleared, and its answers do not show that for {one}";
         if (r.Members.All(m => m.FindingId is null)) return null;   // saved before the answers kept their warning, or none was in one
         if (r.Members.FirstOrDefault(m => m.FindingId is not null && r.Warnings.All(w => w.FindingId != m.FindingId)) is { } lost) return $"the recheck puts the interaction {lost.Identity} under the warning {lost.FindingId}, which it does not list";
         static int Rank(UseStatus s) => s switch { UseStatus.StillOutOfReach => 0, UseStatus.NotMeasured => 1, UseStatus.NoLongerPresent => 2, _ => 3 };
@@ -114,6 +117,20 @@ public static class AccessJoinCheck
                 return $"the recheck counts for the warning {w.FindingId} {w.UsesWorkAgain} interactions that work again, {w.UsesStillOut} still out of reach, {w.UsesNotMeasured} not measured and {w.UsesGone} no longer there, and lists {N(UseStatus.WorksAgain)}, {N(UseStatus.StillOutOfReach)}, {N(UseStatus.NotMeasured)} and {N(UseStatus.NoLongerPresent)}";
         }
         return null;
+    }
+
+    /// <summary>A use for which the changes of a warning called cleared were proved only together and are not shown gone or its way open by the saved answers, or null. An answer that names no warning may be any one's.</summary>
+    static string? Unproved(AccessRecheckResult r, WarningRecheck w)
+    {
+        var rows = r.Members.Where(m => m.FindingId is null || m.FindingId == w.FindingId).Select(m => (m.Identity, Status: r.Rows[m.Identity], In: m.FindingId is null ? r.Warnings : [w])).ToList();
+        bool Of(string identity, string use) => AccessIdentity.Same.Equals(AccessIdentity.UseOf(identity) ?? identity, use);
+        if (rows.FirstOrDefault(x => x.Status.Units is not null && !x.In.Any(i => i.Together?.Any(t => Of(x.Identity, t.Use)) == true)).Identity is { } without) return without;
+        return w.Together?.FirstOrDefault(t => rows.Where(x => Of(x.Identity, t.Use)).Select(x => (x.Identity, x.Status)).ToList() is var own && !(own.Count > 0 && t.State switch
+        {
+            AccessTogetherState.OpenAgain => own.All(x => x.Status is { Cause: CauseStatus.Cleared, Use: UseStatus.WorksAgain }),
+            AccessTogetherState.AllGone => t.Changes.Count > 0 && t.Changes.All(c => AccessRecheck.Gone(c, own)),
+            _ => false,
+        }))?.Use;
     }
 
     // got against want, in order; the first difference

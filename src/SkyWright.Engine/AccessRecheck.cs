@@ -1,7 +1,7 @@
 namespace SkyWright.Engine;
 
 /// <summary>A recheck of an earlier join (plan 2.10, 13.6): every earlier row answered with its cause and its use kept apart, and
-/// every earlier warning cleared only when every member's cause is measured cleared, its members' uses reported beside it.
+/// every earlier warning cleared only when every member's cause is measured cleared, its members' uses reported beside it. Changes that were proved only together are cleared only together (<see cref="Joint"/>).
 /// <list type="bullet">
 /// <item>One rule answers a row (<see cref="Answer"/>), for the later check itself (its base answers) and for a check that holds no answer for it; how many rows had none is said
 /// (<see cref="AccessRecheckResult.Unanswered"/>). Only the check itself can look up whether an object a mod had placed is gone. That an object hangs on a switch
@@ -95,7 +95,8 @@ public static class AccessRecheck
                                                                          notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey))) { Reference = handles.GetValueOrDefault(useKey), FindingId = row.FindingId };
         }
 
-        var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words, sayWho)).ToList();
+        var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words, sayWho, u => (afterUses.GetValueOrDefault(u), repairs.GetValueOrDefault(u)),
+            k => afterResults.FirstOrDefault(r => r.Kind == k)?.SwitchesNotRead ?? [])).ToList();
         return new AccessRecheckResult(rows, warnings) { Refusal = refusal, FixPlugins = fixPlugins ?? [], Members = before.Rows.Select(r => members[r.Identity]).ToList(), Unanswered = unanswered };
     }
 
@@ -255,7 +256,7 @@ public static class AccessRecheck
         if (lost && likely is not null) return RowStatus.NotShown(row, likely, UseStatus.StillOutOfReach, stops, o.Step);
         // what the earlier scan had shown of the change by itself
         string? alone = row.Likely is null ? null
-            : row.ProvedTogether is { Count: > 0 } sets ? $"The earlier scan proved only that it blocks the use together with {string.Join(", or with ", sets.Select(set => string.Join(" and ", set.Where(x => !AccessIdentity.SameSlot.Equals(x.Cause, row.Cause)).Select(AccessRepairWords.Name))))}; alone it was only likely to."
+            : row.ProvedTogether is { Count: > 0 } sets ? $"The earlier scan proved only that it blocks the use together with {string.Join(", or with ", sets.Select(set => string.Join(" and ", set.Where(x => !AccessIdentity.SameSlot.Equals(x.Cause, row.Cause)).Select(x => AccessRepairWords.Name(x, set)))))}; alone it was only likely to."
             : "The earlier scan found it only likely to block the use.";
         // a measured absence, whatever became of the use
         if (look.Gone is not null) return As(CauseStatus.Cleared, alone is null ? look.Gone : $"{look.Gone} {alone}");
@@ -322,16 +323,80 @@ public static class AccessRecheck
         return new WarningRecheck(f.FindingId, false, Uses(UseStatus.WorksAgain), Uses(UseStatus.StillOutOfReach), Uses(UseStatus.NotMeasured), words) { UsesGone = Uses(UseStatus.NoLongerPresent) };
     }
 
-    /// <summary>One earlier warning: cleared only when every member row's cause is measured cleared; its members' uses counted
+    /// <summary>One use of an earlier warning whose changes were proved only together: the proved sets the warning names for it, and what the later scan shows of them.</summary>
+    /// <param name="Status">The use's own state: the worst of its rows.</param>
+    /// <param name="Records">What the later scan's records say of a change; not known where they hold nothing of it, or two different things.</param>
+    /// <param name="Now">The repairs the later scan proved for it, whose proof holds, and the likely ones beside them.</param>
+    internal sealed record Joint(AccessRow Row, IReadOnlyList<IReadOnlyList<RepairUnit>> Sets, AccessTogetherState State, RowStatus Status, Func<RepairUnit, AccessUnitNow> Records, AccessRepairsFound Now, bool InLater)
+    {
+        public IReadOnlyList<RepairUnit> Units { get; } = [.. Sets.SelectMany(s => s).DistinctBy(u => u.Identity).OrderBy(u => u.Identity, StringComparer.Ordinal)];
+        public bool Cleared => State is AccessTogetherState.OpenAgain or AccessTogetherState.AllGone;
+    }
+
+    /// <summary>The proved sets a warning names for one of its uses, where a smaller part of one is only likely: such a set has no row for each of its changes, so the list is the warning's own and never what its rows still hold. Null: every change has its row.</summary>
+    static IReadOnlyList<IReadOnlyList<RepairUnit>>? Together(AccessFinding f, string use)
+    {
+        if (f.Impacts.FirstOrDefault(i => AccessIdentity.Same.Equals(AccessIdentity.Use(i.Use), use)) is not { } impact) return null;
+        var sets = impact.Repairs.Where(p => p.All(u => f.Units.Any(x => x.Identity == u.Identity))).ToList();
+        var likely = (f.LikelyRepairs ?? []).Where(l => l.Uses.Contains(use, AccessIdentity.Same)).ToList();
+        return sets.Any(p => likely.Any(l => AccessCauses.Inside(l.Units, p))) ? sets : null;
+    }
+
+    /// <summary>Whether a change (<see cref="RepairUnit.Identity"/>) is shown gone for a use: only by its own record, an added object's that is deleted or switched off, which no answer of the use's rows contradicts.</summary>
+    internal static bool Gone(string change, IReadOnlyList<(string Identity, RowStatus Status)> rows) => RecordOf(change, rows).State is AccessUnitState.Deleted or AccessUnitState.SwitchedOff;
+
+    /// <summary>Why a record is not taken: another, or the change's own answer, says something else.</summary>
+    internal const string TwoThings = "the later result says two different things of it";
+
+    static AccessUnitNow RecordOf(string change, IReadOnlyList<(string Identity, RowStatus Status)> rows)
+    {
+        var said = rows.SelectMany(r => r.Status.Units ?? []).Where(u => string.Equals(u?.Unit, change, StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
+        if (said.Count == 0 || !change.StartsWith(RepairUnitKind.PlacedReference + "|", StringComparison.Ordinal) || !change.EndsWith("|" + UndoKind.ReferenceRemoved, StringComparison.Ordinal)) return new(change, AccessUnitState.NotKnown);
+        // the change's own row: one that calls it gone, by its records, says which of the two ways; any other answer than cleared does not go with a change that is gone
+        var own = rows.Where(r => r.Identity.EndsWith("|" + change.Split('|')[1], StringComparison.OrdinalIgnoreCase)).Select(r => r.Status).ToList(); var one = said[0];
+        bool Agrees(RowStatus s) => one.State switch
+        {
+            AccessUnitState.Deleted => s.Cause == CauseStatus.Cleared && (!FromRecords(s) || s.CauseWhy!.StartsWith(Absent, StringComparison.Ordinal)),
+            AccessUnitState.SwitchedOff => s.Cause == CauseStatus.Cleared && (!FromRecords(s) || s.CauseWhy!.StartsWith(SwitchedOff, StringComparison.Ordinal)),
+            _ => s.Cause != CauseStatus.Cleared || !FromRecords(s),
+        };
+        return said.Count == 1 && own.All(Agrees) ? one : new(change, AccessUnitState.NotKnown) { Why = TwoThings };
+    }
+
+    /// <summary>What a later scan shows of changes proved only together, for one use. The same set proved again blocks still; another one is another repair. The loss is cleared where the use is measured open, whichever of the changes still stands, or where each
+    /// of them is gone by its own record; a use that works by another way alone is neither.</summary>
+    static Joint Of(IReadOnlyList<IReadOnlyList<RepairUnit>> sets, IReadOnlyList<(AccessRow Row, RowStatus Status)> rows, AccessUseResult? now, AccessRepairsFound? found, IReadOnlyList<AccessSwitchNotRead> unread)
+    {
+        var own = rows.Select(r => (r.Row.Identity, r.Status)).ToList(); var worst = rows.OrderBy(r => Rank(r.Status.Use)).First(); found ??= AccessRepairsFound.None;
+        AccessSwitchNotRead? Unread(RepairUnit u) => unread.FirstOrDefault(x => AccessIdentity.SameSlot.Equals(x.Reference, u.Cause));
+        AccessUnitNow Record(RepairUnit u) => Unread(u) is { } x ? new(u.Identity, AccessUnitState.NotKnown) { Why = x.Said } : RecordOf(u.Identity, own);
+        static string Key(IReadOnlyList<RepairUnit> units) => AccessCauses.RepairKey(units);
+        bool lost = now is not null && AccessCauses.IsLoss(now);
+        var state = now is null || own.Any(r => r.Status.Use == UseStatus.NoLongerPresent) ? AccessTogetherState.NotShown
+            : lost && found.Proved.Any(p => sets.Any(s => Key(s) == Key(p.Units))) ? AccessTogetherState.StillBlocked
+            : sets.SelectMany(s => s).All(u => Unread(u) is null && Gone(u.Identity, own)) ? AccessTogetherState.AllGone
+            : now.Outcome.Kind == AccessOutcomeKind.Accessible && own.All(r => r.Status is { Cause: CauseStatus.Cleared, Use: UseStatus.WorksAgain }) ? AccessTogetherState.OpenAgain
+            : lost && found.Proved.Count > 0 ? AccessTogetherState.AnotherRepair
+            : now.Outcome.Kind == AccessOutcomeKind.PreservedWithLostOption ? AccessTogetherState.OneWayOnly : AccessTogetherState.NotShown;
+        return new(worst.Row, sets, state, worst.Status, Record, found, now is not null);
+    }
+
+    static int Rank(UseStatus s) => s switch { UseStatus.StillOutOfReach => 0, UseStatus.NotMeasured => 1, UseStatus.NoLongerPresent => 2, _ => 3 };
+
+    /// <summary>One earlier warning: cleared only when every member row's cause is measured cleared, and of changes proved only together every one (<see cref="Joint"/>); its members' uses counted
     /// once each, and the words give each use that did not come back with its own reason.</summary>
     static WarningRecheck Warning(AccessFinding f, IReadOnlyList<AccessRow> beforeRows, IReadOnlyDictionary<string, RowStatus> rows,
-                                  IReadOnlyDictionary<string, AccessMemberRecheck> answers, AccessWords text, IReadOnlySet<string> sayWho)
+                                  IReadOnlyDictionary<string, AccessMemberRecheck> answers, AccessWords text, IReadOnlySet<string> sayWho,
+                                  Func<string, (AccessUseResult? Now, AccessRepairsFound? Found)> later, Func<AccessCheckKind, IReadOnlyList<AccessSwitchNotRead>> unread)
     {
         var members = beforeRows.Where(r => r.FindingId == f.FindingId).ToList();
-        // a cause that was only ever likely is not what the warning named; a warning whose changes are proved only together has no other rows
-        var named = members.Any(r => r.Likely is null) ? members.Where(r => r.Likely is null).ToList() : members;
         if (f.Shape == FindingShape.LikelyOnly) return LikelyWarning(f, members, rows, text);
-        bool cleared = members.Count > 0 && named.All(r => rows.TryGetValue(r.Identity, out var s) && s.Cause == CauseStatus.Cleared);
+        var joint = members.GroupBy(r => AccessIdentity.Use(r.Use), AccessIdentity.Same).Select(g => (Use: g.Key, Rows: g.Select(r => (r, rows.GetValueOrDefault(r.Identity) ?? new(CauseStatus.NotMeasured, UseStatus.NotMeasured))).ToList(), Sets: Together(f, g.Key)))
+                           .Where(x => x.Sets is not null).ToDictionary(x => x.Use, x => Of(x.Sets!, x.Rows, later(x.Use).Now, later(x.Use).Found, unread(x.Rows[0].r.Use.Kind)), AccessIdentity.Same);
+        // a cause that was only ever likely is not what the warning named, but for changes proved only together, which have no other rows
+        var single = members.Where(r => !joint.ContainsKey(AccessIdentity.Use(r.Use))).ToList(); if (single.Any(r => r.Likely is null)) single.RemoveAll(r => r.Likely is not null);
+        var named = members.Where(r => single.Contains(r) || joint.ContainsKey(AccessIdentity.Use(r.Use))).ToList();
+        bool cleared = members.Count > 0 && joint.Values.All(j => j.Cleared) && single.All(r => rows.TryGetValue(r.Identity, out var s) && s.Cause == CauseStatus.Cleared);
         // a use's state: the worst of its rows' use states (still out of reach, then not measured, no longer present, works again)
         var byUse = members.GroupBy(r => AccessIdentity.Use(r.Use), AccessIdentity.Same)
                            .Select(g => g.Select(r => (r.Identity, Row: r, Use: g.Key, State: rows.TryGetValue(r.Identity, out var s) ? s.Use : UseStatus.NotMeasured))
@@ -341,12 +406,20 @@ public static class AccessRecheck
             notMeasured = byUse.Count(x => x.State == UseStatus.NotMeasured);
         // what is known of the change for each of them: proved to block again for one of its rows, or measured cleared for all, or neither; null: it was never proved for this one
         var changes = named.GroupBy(r => AccessIdentity.Use(r.Use), AccessIdentity.Same).ToDictionary(g => g.Key, g => g.Select(r => rows.GetValueOrDefault(r.Identity)?.Cause ?? CauseStatus.NotMeasured).ToList(), AccessIdentity.Same);
-        CauseStatus? Of(string use) => !changes.TryGetValue(use, out var s) ? null : s.Contains(CauseStatus.StillBlocks) ? CauseStatus.StillBlocks : s.All(x => x == CauseStatus.Cleared) ? CauseStatus.Cleared : CauseStatus.NotMeasured;
+        CauseStatus? Change(string use) => joint.TryGetValue(use, out var j) && (j.Cleared || j.State == AccessTogetherState.StillBlocked) ? j.Cleared ? CauseStatus.Cleared : CauseStatus.StillBlocks : !changes.TryGetValue(use, out var s) ? null : s.Contains(CauseStatus.StillBlocks) ? CauseStatus.StillBlocks : s.All(x => x == CauseStatus.Cleared) && !joint.ContainsKey(use) ? CauseStatus.Cleared : CauseStatus.NotMeasured;
         var blocking = f.Units.Where(u => named.Any(r => AccessIdentity.Same.Equals(r.Identity, AccessIdentity.Row(r.Use, u.Cause)) && rows.GetValueOrDefault(r.Identity)?.Cause == CauseStatus.StillBlocks)).ToList();
-        string words = text.Rechecked(f, cleared, blocking, byUse.Select(x => (x.State, Of(x.Use))).ToList(), byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => (x.Row, answers[x.Identity], sayWho.Contains(x.Use))).ToList());
-        return new WarningRecheck(f.FindingId, cleared, again, still, notMeasured, words) { UsesGone = byUse.Count(x => x.State == UseStatus.NoLongerPresent) };
-
-        static int Rank(UseStatus s) => s switch { UseStatus.StillOutOfReach => 0, UseStatus.NotMeasured => 1, UseStatus.NoLongerPresent => 2, _ => 3 };
+        var became = byUse.Select(x => (x.State, Change(x.Use))).ToList();
+        // the sentences of a warning speak of all its changes at once, which is so of changes proved only together where each is gone, or where one with its own proof blocks still
+        bool Whole((string Identity, AccessRow Row, string Use, UseStatus State) x) => !joint.TryGetValue(x.Use, out var j) || j.State == AccessTogetherState.AllGone || !j.InLater || x.State == UseStatus.NoLongerPresent
+            || j.State == AccessTogetherState.AnotherRepair && Change(x.Use) == CauseStatus.StillBlocks;
+        string words = !byUse.All(Whole) ? text.RecheckedTogether(f, became, byUse.OrderBy(x => Rank(x.State)).Select(x => (joint.GetValueOrDefault(x.Use), answers[x.Identity], sayWho.Contains(x.Use))).ToList())
+            : text.Rechecked(f, cleared, blocking, became, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => (x.Row, answers[x.Identity], sayWho.Contains(x.Use))).ToList())
+              + (cleared ? text.SwitchedOff(f, joint.Values.SelectMany(j => j.Units.Where(u => j.Records(u).State == AccessUnitState.SwitchedOff && !members.Any(r => AccessIdentity.SameSlot.Equals(r.Cause, u.Cause))))) : "");
+        return new WarningRecheck(f.FindingId, cleared, again, still, notMeasured, words) 
+        {
+            UsesGone = byUse.Count(x => x.State == UseStatus.NoLongerPresent),
+            Together = joint.Count == 0 ? null : [.. joint.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new AccessTogether(x.Key, [.. x.Value.Units.Select(u => u.Identity)], x.Value.State))],
+        };
     }
 }
 
