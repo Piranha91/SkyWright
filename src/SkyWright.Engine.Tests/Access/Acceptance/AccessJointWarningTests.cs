@@ -69,6 +69,55 @@ public class AccessJointWarningTests
         Assert.Equal((false, 0, 1, 0, 0), Counts(w));
     }
 
+    /// <summary>The line of one change beside such a warning says what became of that change and what it was proved to block with, never how the way now stands; it reads the same from the saved file.</summary>
+    [Fact]
+    public void The_line_of_one_change_proved_only_with_others_speaks_of_that_change_alone()
+    {
+        var a = Ar9.Value;
+        string c = $"{Cap(a.Box(2))} is no longer there. The earlier scan confirmed that removing {a.Box(0)}, {a.Box(1)} and {a.Box(2)} together opened the way to {a.Chair}. It did not establish whether removing {a.Box(2)} alone would do so.",
+               d = $"{Cap(a.Box(3))} is still there. This scan proved that it blocks the way to {a.Chair} together with {a.Box(1)}. Removing {a.Box(3)} alone leaves an untested detour around {a.Box(1)}.";
+        foreach (var (chair, said) in new[] { (2, c), (3, d) })
+        {
+            var (all, w, row) = a.Of(chair); var m = all.Members.Single(m => m.Identity == row.Key);
+            Assert.Equal(said, m.Words); Assert.Contains(AccessObjects.Rechecked(all, w.FindingId), l => l.StartsWith(said, StringComparison.Ordinal));
+        }
+    }
+
+    const string Earlier = "The earlier scan confirmed that removing " + TheCrate + " and " + TheBarrel + " together opened the way to " + At + ". It did not establish whether removing " + TheCrate + " alone would do so.";
+
+    /// <summary>A line gives the later scan's proof only where that scan proved the same set again, and calls the way blocked only where it measured it so. Where the warning is cleared, or the later scan has no such interaction, the line is the interaction's own.</summary>
+    [Theory]
+    [InlineData("another pair proved", "Whether " + TheCrate + " is still there was not looked up. " + Earlier + " This scan still finds the way blocked.")]
+    [InlineData("one way blocked, another clear", TheCrate + " is no longer there. " + Earlier)]
+    [InlineData("open again", "NPCs can walk to " + At + " again. The object it had placed is no longer there.")]
+    [InlineData("both gone", "The later scan did not settle whether NPCs can walk to " + At + ". The earlier change no longer blocks the way there. The way was not settled. The object it had placed is no longer there.")]
+    [InlineData("not in the later result", "The later scan holds no result for " + At + ", which does not show that its approach was cleared.")]
+    [InlineData("the chair gone", At + " is no longer there to use in the same way: The chair was removed.")]
+    public void The_line_of_one_of_a_pair_says_only_what_each_scan_showed(string later, string said)
+    {
+        var gone = new RowStatus(CauseStatus.Cleared, UseStatus.WorksAgain) { CauseWhy = AccessRecheck.Absent };
+        var (after, edit) = later switch
+        {
+            "another pair proved" => (Npcs().Lost(Chair, R(Crate, Cupboard), Likely(Crate)).Build(), null),
+            "one way blocked, another clear" => Answered(Npcs().Add(Chair, new AccessOutcome(AccessOutcomeKind.PreservedWithLostOption, AccessStep.Completion), []), gone, (Crate, "Deleted"), (Barrel, "There")),
+            "open again" => Answered(Npcs().Accessible(Chair), gone, (Crate, "Deleted"), (Barrel, "There")),
+            "both gone" => Answered(Npcs().NotAssessedAt(Chair, AccessStep.OnTheWay), gone with { Use = UseStatus.NotMeasured, UseWhy = "The way was not settled." }, (Crate, "Deleted"), (Barrel, "Deleted")),
+            "the chair gone" => Answered(Npcs(), new(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, "The chair was removed."), (Crate, "There"), (Barrel, "There")),
+            _ => (Npcs().Build(), null),
+        };
+        Assert.Equal(said, Assert.Single(Read(Text(Pair(), after, AccessWordsTests.Names, edit: edit)).Members).Words);
+    }
+
+    /// <summary>A change with its own proof keeps its own line.</summary>
+    [Theory]
+    [InlineData(0, "NPCs can walk to an object from ArwMaster.esm in a room from ArwMaster.esm again.")]
+    [InlineData(1, "Still blocked: The approach of NPCs to an object from ArwMaster.esm in a room from ArwMaster.esm is blocked.")]
+    public void The_line_of_a_change_proved_alone_is_as_it_was(int chair, string said)
+    {
+        var a = Ar9.Value; var (all, _, row) = a.Of(chair);
+        Assert.Equal(said, all.Members.Single(m => m.Identity == row.Key).Words);
+    }
+
     /// <summary>A saved later result that lost its record of box B, or holds box A's twice in its place, clears nothing for the three together, and does not say that B stands.</summary>
     [Theory]
     [InlineData("removed")]
