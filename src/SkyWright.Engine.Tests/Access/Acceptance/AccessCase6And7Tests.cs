@@ -62,7 +62,7 @@ public class AccessCase6AlternativesTests
         if (cal == Cal.Test)
             s.Check(half, new Expect().Warnings(1)
                      .Finding($"finding Alternatives [north box by {north.FileName}] or likely [south box by {south.FileName}] npc 1 player 1")   // after output (turn 20): with the south box alone gone the north box stands on a short way
-                     .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
+                     .Npc(1, (1, Lost(Step.OnTheWay)))
                      .Player(1, (1, Lost(Step.StanceReached)))
                      .Totals(1, 2, 1, 1), run);
         else
@@ -215,7 +215,7 @@ public class AccessCase7UnassessedAndRecheckTests
         var r = s.L(rock.Place(hall, s.F.UnreadStatic("Rock", (new Vector3(-16, -64, 0), new Vector3(16, 64, 256))), new Vector3(544, 448, 0)), "rock");
         var run = s.Run(half, cal, [s.F.Master, rock]);
         s.Check(half, new Expect().Warnings(0)
-                 .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair)))))
+                 .Npc(1, (1, NA(cal == Cal.Test ? Step.OnTheWay : Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("file", "Meshes\\ac7a\\unread_rock.nif"), ("why", "no file of this path is in the load order"), ("target", s.Name(chair)))))
                  .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair))))),
                 run, Show.Warnings | Show.Uses);
     }

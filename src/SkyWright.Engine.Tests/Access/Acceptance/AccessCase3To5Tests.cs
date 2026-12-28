@@ -79,7 +79,7 @@ public class AccessCase3OneWallTests
         if (cal == Cal.Test)
             s.Check(half, new Expect().Warnings(1)
                      .Finding($"finding OneUnit [wall by {plugin.FileName}] npc 1 player 1")
-                     .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
+                     .Npc(1, (1, Lost(Step.OnTheWay)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 2, 1, 1), run);
         else
@@ -169,8 +169,8 @@ public class AccessCase4BarrierTests
                      .Npc(1, (1, Ok(Step.Completion)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 1, 0, 1), run);
-        else if (half == Half.Npc) // the screen stands on walking ground and what a wall there does is not measured in this file
-            s.CheckNoNpcLoss(run, notAssessed: ["NPC-ACCESS|sit|chair01|npcs-in-room|-: NotAssessed at WalkingGroundAtUsePoint: NpcWallUnmeasured"]);
+        else if (half == Half.Npc) // NPCs come round the screen, so it is not named; how far off its navmesh an NPC sits down is not measured in this file
+            s.CheckNoNpcLoss(run, notAssessed: ["NPC-ACCESS|sit|chair01|npcs-in-room|-: NotAssessed at WalkingGroundAtUsePoint: EntryBandUnmeasured"]);
         else
             s.Check(half, new Expect().Warnings(0)
                      .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(screen)), ("mod", plugin.FileName), ("target", s.Name(chair))))),
