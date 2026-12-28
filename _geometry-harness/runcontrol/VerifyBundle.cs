@@ -71,6 +71,7 @@ public static class VerifyBundle
             if (absent.Count > 0) Defect("manifest-incomplete", "manifest.json", "the manifest does not carry " + string.Join(", ", absent));
         }
 
+        AccessJoinAnswer? joined = null;
         if (schemaSupported)
         {
             // (2) required paths, then every listed evidence row against its recorded hash
@@ -267,7 +268,7 @@ public static class VerifyBundle
                             $"disposition.evaluation.{label} names {key}, which the ledger does not hold as a terminal-ok {wantDetector} entry");
                 }
             // (7) evidence derived after measurement, and the disposition it was derived beside
-            EnrichmentVerify.Verify(d, manifest, plan, Defect, memo.Sha256,
+            joined = EnrichmentVerify.Verify(d, manifest, plan, Defect, memo.Sha256,
                 e => unjudged.Add((e.Get("path"), $"enrichment {Ev.Str(e.Get("enrichment"))}")), accessJoinPending);
             // (8) rows of kinds this SkyWright does not check: in a bundle whose plan records a registry older than the
             // one the AI-side checks left, they are hashed and chained above and listed, not judged; in any other bundle
@@ -314,11 +315,11 @@ public static class VerifyBundle
                 + "integrity and evaluation completion are two states and both are written here",
         };
         // from the ledger, so that a bundle made before the disposition said it is answered too
-        if (AccessJoinBundle.Said(Ev.OrEmpty(Loaded(At("ledger.json")).Get("entries"))) is { } access)
+        if ((AccessJoinBundle.Said(Ev.OrEmpty(Loaded(At("ledger.json")).Get("entries"))) ?? (joined == null ? null : new PyDict())) is { } access)
         {
             verify["accessChecks"] = access;
             // the results themselves only from a bundle that is whole
-            if (complete && AccessJoinBundle.Results(d) is { } results) access["results"] = results;
+            joined?.AddTo(access, complete);
         }
         // only a bundle that has such rows says so: every other bundle's verify.json is as it was
         if (complete && recordExclusions.Count > 0) verify["recordExclusions"] = recordExclusions;

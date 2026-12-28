@@ -370,6 +370,9 @@ public sealed class AccessWords
 
     static readonly string[] Sharing = ["object", "unit", "place", "file", "layer", "mod", "mods", "start", "part"];
 
+    /// <summary>What the uses of a group share, as a modder reads it: the first of a reason's values that names something; empty when none does.</summary>
+    internal static string SharedBy(IReadOnlyDictionary<string, string> parts, AccessNames names) => names.Plain(Sharing.Select(parts.GetValueOrDefault).FirstOrDefault(s => s is not null) ?? "");
+
     /// <summary>The uses not settled, grouped by what they share (13.116 ruling 3): the same reason with every value the same
     /// but the target and the NPC. A group's sentence names its one target, or counts them.</summary>
     public static IReadOnlyList<AccessNotSettledGroup> NotSettled(IReadOnlyList<AccessUseResult> uses, AccessNames names)
@@ -391,8 +394,7 @@ public sealed class AccessWords
                     "actor" => One("actor", "each NPC here"),
                     _ => p.Value,
                 })).ToArray()).Words;
-                string shared = Sharing.Select(s => first.Parts.GetValueOrDefault(s)).FirstOrDefault(s => s is not null) ?? "";
-                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, names.Plain(shared), new(names.Plain(words.Established), names.Plain(words.StillOpen)),
+                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), new(names.Plain(words.Established), names.Plain(words.StillOpen)),
                                                  members.Select(m => AccessIdentity.Use(m.Use)).ToList());
             })
             .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal).ToList();

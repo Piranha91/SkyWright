@@ -15,7 +15,7 @@ public static class EnrichmentVerify
     /// <summary>The enrichment kinds this SkyWright derives and checks; a row of any other kind goes to `unknown`.</summary>
     public static readonly string[] Kinds = ["names", "order-geometry", AccessJoinBundle.Kind];
 
-    public static void Verify(string d, PyDict manifest, PyDict plan, Action<string, object?, string> defect, Func<string, string?> sha,
+    public static AccessJoinAnswer? Verify(string d, PyDict manifest, PyDict plan, Action<string, object?, string> defect, Func<string, string?> sha,
         Action<PyDict> unknown, bool accessJoinPending = false)
     {
         var planShas = new HashSet<string>(StringComparer.Ordinal);
@@ -63,7 +63,7 @@ public static class EnrichmentVerify
             else unknown(e);
         }
         VerifyNamesStatus(d, manifest, defect);
-        AccessJoinBundle.Verify(d, manifest, defect, accessJoinPending);
+        return AccessJoinBundle.Verify(d, manifest, defect, accessJoinPending);
     }
 
     // The names step's statement against the files; a manifest with no statement predates the step.

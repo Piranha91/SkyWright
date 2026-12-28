@@ -18,6 +18,10 @@ public static class AccessJoinBundle
     public const string NpcCheck = AccessKinds.NpcCheckId, PlayerCheck = AccessKinds.PlayerCheckId;
     public const string FileRel = AccessJoinFile.BundleFile, RecheckRel = AccessJoinFile.BundleRecheckFile;
 
+    /// <summary>Where a bundle holds the earlier scan's joined file that its recheck answers, byte for byte, so that the answers can be made again.</summary>
+    public const string EarlierRel = "enrichment/access-join/earlier-access-join.json";
+    const string EarlierRole = "earlier-join";
+
     static (string Check, string Name, string Exe, string File) Of(AccessCheckKind kind) => kind == AccessCheckKind.NpcAccess
         ? (NpcCheck, "NPC check", "npcaccessprobe", "npc-access.json")
         : (PlayerCheck, "player check", "playeraccessprobe", "player-access.json");
@@ -93,12 +97,12 @@ public static class AccessJoinBundle
 
     /// <summary>What the bundle's joined file says, for a report: "count", its count sentence (or why the two results were not joined);
     /// "limits", how many were measured clear and how many were not settled, which stand beside the count; "found", each warning with its
-    /// interactions and what was out of reach without being one; "open", each reason for what was not settled, with its objects. The sentences are the file's own, as the app lists them. Null when the bundle has no readable file or no check in it ran.</summary>
-    public static PyDict? Results(string d)
+    /// interactions and what was out of reach without being one; "open", each reason for what was not settled, with its objects. The sentences are those of <paramref name="saved"/>, as the app lists them. Null when no check in it ran, unless a <paramref name="notice"/> says that
+    /// another version wrote the file: then the notice and the whole file as this version makes it ("display") are given.</summary>
+    internal static PyDict? Results(string d, AccessJoinSaved saved, string? notice)
     {
-        if (AccessJoinFile.ReadFile(PyPath.Join(d, FileRel)).Saved is not { } saved || AccessJoinFile.TotalsDisagreement(saved) is not null) return null;
         bool refused = saved.Join.Refusals.Count > 0;
-        if (!refused && saved.Join.Checks.Count == 0) return null;
+        if (!refused && saved.Join.Checks.Count == 0 && notice == null) return null;
         var names = AccessNamesFile.In(d);
         List<object?> limits = [], found = [], open = [];
         void Say(List<object?> to, string? text) { if (text is { Length: > 0 }) to.Add(text); }
@@ -109,11 +113,13 @@ public static class AccessJoinBundle
             Say(limits, j.Words?.NotSettled);
             foreach (var w in j.Warnings)
                 Say(found, $"{w.Words?.Title ?? w.FindingId} {w.Words?.Repair} {string.Join(" ", w.Impacts.Select(i => i.Words?.Now).OfType<string>().Distinct(StringComparer.Ordinal))}".TrimEnd());
-            foreach (var r in j.Rows) Say(found, r.Words is { } said && r.FindingId is null ? said.Now : null);
+            foreach (var r in j.Rows) Say(found, r.FindingId is null ? r.Words?.Now : null);
             foreach (var text in AccessObjects.NotLost(j).OrderBy(x => x.Key, StringComparer.Ordinal)) Say(found, text.Value);
             foreach (var g in j.NotSettledGroups) { Say(open, g.Words.Text); Say(open, AccessObjects.NotSettled(j, g, names)); }
         }
-        return new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["limits"] = limits, ["found"] = found, ["open"] = open };
+        var said = new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["limits"] = limits, ["found"] = found, ["open"] = open };
+        if (notice != null) { said["notice"] = notice; said["display"] = PyJson.Loads(AccessJoinFile.Write(saved)); }
+        return said;
     }
 
     /// <summary>What a page says that does not count this check's warnings.</summary>
@@ -177,6 +183,19 @@ public static class AccessJoinBundle
         }
     }
 
+    /// <summary>The two programs that word the joined file, as they run now.</summary>
+    static PyDict Writer() => new() { ["runcontrol"] = ToolIdentity.DriverSha256(), ["engine"] = Hashing.Sha256File(Path.Combine(AppContext.BaseDirectory, "SkyWright.Engine.dll")) };
+
+    /// <summary>Whether the enrichment's record names this SkyWright as the writer of its files; null when it names one in a form no version writes.</summary>
+    static AccessWriter? WriterOf(PyDict? record)
+    {
+        if (record == null || !record.ContainsKey("writer")) return AccessWriter.Unknown;
+        if (record["writer"] is not PyDict { Count: 2 } saved) return null;
+        var now = Writer();
+        if (now.Any(p => saved.Get(p.Key) is not string { Length: 64 } s || !s.All(char.IsAsciiHexDigit))) return null;
+        return now.All(p => Ev.Eq(saved[p.Key], p.Value)) ? AccessWriter.Same : AccessWriter.Another;
+    }
+
     /// <summary>Whether the run was to run either access check; a check left off is not one.</summary>
     public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) is { State: not AccessProgramState.Skipped });
 
@@ -217,12 +236,19 @@ public static class AccessJoinBundle
             if (before.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = before.Refusal };
             else
             {
-                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier), names, fixPlugins);
-                if (r.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = r.Refusal };
+                string kept = PyPath.Join(d, EarlierRel);
+                File.WriteAllBytes(kept, File.ReadAllBytes(earlier));
+                var r = AccessJoinStep.Recheck(File.ReadAllText(kept), npc, player, Hashing.Sha256File(kept), names, fixPlugins);
+                if (r.Saved == null)
+                {
+                    File.Delete(kept);
+                    recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = r.Refusal };
+                }
                 else
                 {
                     File.WriteAllText(PyPath.Join(d, RecheckRel), AccessJoinFile.WriteRecheck(r.Saved));
                     outputs.Add(EnrichCommit.Row(RecheckRel, d, Kind, new PyDict { ["role"] = "recheck", ["checkId"] = null, ["armId"] = null }));
+                    outputs.Add(EnrichCommit.Row(EarlierRel, d, Kind, new PyDict { ["role"] = EarlierRole, ["checkId"] = null, ["armId"] = null }));
                     int cleared = r.Saved.Recheck.Warnings.Count(w => w.Cleared);
                     recheckStatus = new PyDict
                     {
@@ -234,7 +260,7 @@ public static class AccessJoinBundle
                 }
             }
         }
-        EnrichCommit.Commit(d, manifest, Kind, outputs);
+        EnrichCommit.Commit(d, manifest, Kind, outputs, Writer());
 
         var j = saved.Join;
         object? OrNone(int n) => j.Checks.Count > 0 || j.CheckViews.Count > 0 ? (long)n : null;
@@ -275,23 +301,32 @@ public static class AccessJoinBundle
     }
 
     /// <summary>verify-bundle's rule for the joined file: present when an access check ran; readable as this version; its
-    /// totals equal its rows (<see cref="AccessJoinFile.TotalsDisagreement"/>); its receipts the ones the bundle holds now; and
-    /// a recheck beside it readable. <paramref name="pending"/>: the join step has still to run, so no file is missing yet.</summary>
-    public static void Verify(string d, PyDict manifest, Action<string, object?, string> defect, bool pending = false)
+    /// totals equal its rows (<see cref="AccessJoinFile.TotalsDisagreement"/>); its receipts the ones the bundle holds now; what it says of the
+    /// interactions what the checks' results give (<see cref="AccessJoinCheck"/>), whoever wrote it; and a recheck beside it the one its earlier file gives.
+    /// Returns what a reader may show of the file, or null when the manifest lists none. <paramref name="pending"/>: the join step has still to run, so no file is missing yet.</summary>
+    public static AccessJoinAnswer? Verify(string d, PyDict manifest, Action<string, object?, string> defect, bool pending = false)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
         var rows = Ev.Items(manifest.Get("evidence")).Select(PyValue.Dict)
                      .Where(e => Ev.Eq(e.Get("kind"), "enrichment") && Ev.Eq(e.Get("enrichment"), Kind)).ToList();
+        PyDict? Role(string role) => rows.FirstOrDefault(e => Ev.Eq(e.Get("role"), role));
         var row = rows.FirstOrDefault(e => !PyValue.Truthy(e.Get("role")));
         if (row == null)
         {
             if (!pending && found.Any(f => f is { State: AccessProgramState.Ran }))
                 defect("access-join-missing", FileRel, "an access check ran in this run but the bundle holds no joined access file, so its warnings cannot be shown");
-            return;
+            return null;
         }
-        string rel = Ev.Str(row["path"]);
-        var read = AccessJoinFile.ReadFile(PyPath.Join(d, rel));
-        if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return; }
+        string rel = Ev.Str(row["path"]), path = PyPath.Join(d, rel);
+        var record = Role("record");
+        if (WriterOf(record == null ? null : EnrichCommit.Load(PyPath.Join(d, Ev.Str(record["path"]))) as PyDict) is not { } writer)
+        {
+            defect("access-join-writer", record!["path"], "the record of the joined access file names its writer in a form no version of SkyWright writes, so who wrote it is not known; scan the same mods again to make it");
+            return null;
+        }
+        var answer = new AccessJoinAnswer(d, writer);
+        var read = AccessJoinFile.ReadFile(path);
+        if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return answer; }
         if (AccessJoinFile.TotalsDisagreement(read.Saved) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
         // which of the two reasons holds is a fact of the version that made the file, so it is read from the file, not from this version
         AccessCheckFile AsSaved(AccessCheckKind kind)
@@ -307,20 +342,85 @@ public static class AccessJoinBundle
             var older = f with { State = AccessProgramState.Stopped, Why = AccessEnds.CutShort(kind) };
             return read.Saved!.Receipts.Any(r => r.Kind == kind && r.State == older.State && r.Why == older.Why) ? older : f;
         }
-        var npc = Held(AccessCheckKind.NpcAccess, found[0]);
+        AccessCheckFile npc = Held(AccessCheckKind.NpcAccess, found[0]), player = Held(AccessCheckKind.PlayerAccess, found[1]);
+        var names = AccessNamesFile.In(d);
         var (others, whyNone, _) = OtherChecksOf(d, npc);
-        var again = AccessJoinStep.Make(npc, Held(AccessCheckKind.PlayerAccess, found[1]), others, AccessNamesFile.In(d), whyNone);
-        var want = again.Receipts;
-        if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
-            defect("access-join-content", rel, "the joined file is not what the checks' results in this bundle give, so a use or a count in it may be wrong");
-        for (int i = 0; i < want.Count; i++)
-            if (i >= read.Saved.Receipts.Count || read.Saved.Receipts[i] != want[i])
-                defect("access-join-receipts", rel, $"the joined file's receipt of the {Of(Kinds[i]).Name} is not the one this bundle holds, so its warnings may rest on another result");
-        foreach (var r in rows.Where(e => Ev.Eq(e.Get("role"), "recheck")))
+        var again = AccessJoinStep.Make(npc, player, others, names, whyNone);
+        var results = new Dictionary<AccessCheckKind, string?> { [npc.Kind] = npc.ResultText, [player.Kind] = player.ResultText };
+        if (AccessJoinCheck.Disagreement(File.ReadAllText(path), again, results, names, writer) is { } differs)
+            defect("access-join-content", rel, $"the joined file is not what the checks' results in this bundle give, so a use or a count in it may be wrong: {differs}");
+        Receipts(read.Saved.Receipts, "access-join-receipts", rel, "joined file", "its warnings");
+        // a check that never started is called so in what is shown, whatever the file's version called it
+        AccessCheckFile npcNow = found[0] ?? npc, playerNow = found[1] ?? player;
+        answer.Join = (rel, writer == AccessWriter.Same ? read.Saved : npcNow == npc && playerNow == player ? again : AccessJoinStep.Make(npcNow, playerNow, others, names, whyNone));
+        if (Role("recheck") is { } recheck) Recheck(Ev.Str(recheck["path"]));
+        return answer;
+
+        // the sentence that says why a check is not in the view is worded by the version that wrote it
+        void Receipts(IReadOnlyList<AccessJoinReceipt> saved, string kind, string at, string what, string rests)
         {
-            string p = PyPath.Join(d, Ev.Str(r["path"]));
-            if (!File.Exists(p) || AccessJoinFile.ReadRecheck(File.ReadAllText(p)) == null)
-                defect("access-recheck-unreadable", r["path"], "the recheck beside the joined access file cannot be read as this version");
+            AccessJoinReceipt Compared(AccessJoinReceipt r) => writer == AccessWriter.Same ? r : r with { Why = null };
+            for (int i = 0; i < again.Receipts.Count; i++)
+                if (i >= saved.Count || Compared(saved[i]) != Compared(again.Receipts[i]))
+                    defect(kind, at, $"the {what}'s receipt of the {Of(Kinds[i]).Name} is not the one this bundle holds, so {rests} may rest on another result");
         }
+
+        void Recheck(string at)
+        {
+            string p = PyPath.Join(d, at);
+            string? text = File.Exists(p) ? File.ReadAllText(p) : null;
+            if (text == null || AccessJoinFile.ReadRecheck(text) is not { } saved)
+            {
+                defect("access-recheck-unreadable", at, "the recheck beside the joined access file cannot be read as this version");
+                return;
+            }
+            const string content = "access-recheck-content", wrong = "the recheck is not what the earlier joined file and the results in this bundle give, so an answer in it may be wrong";
+            if (Role(EarlierRole) is not { } kept)
+            {
+                Receipts(saved.Receipts ?? [], "access-recheck-receipts", at, "recheck", "its answers");
+                if (AccessJoinCheck.OwnDisagreement(saved.Recheck) is { } own) defect(content, at, $"{wrong}: {own}");
+                answer.Recheck = (at, null, AccessJoinCheck.NotChecked(saved.Recheck));
+                return;
+            }
+            string keptRel = Ev.Str(kept["path"]), earlier = PyPath.Join(d, keptRel);
+            string? sha = File.Exists(earlier) ? Hashing.Sha256File(earlier) : null;
+            if (sha == null || sha != saved.EarlierSha256)
+                defect("access-recheck-earlier", keptRel, "the earlier scan's joined file in this bundle is missing or is not the one the recheck answers");
+            // the later receipts are part of what is compared
+            else if (AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, sha, names, saved.Recheck.FixPlugins).Saved is not { } remade)
+                defect("access-recheck-earlier", keptRel, "the earlier scan's joined file in this bundle cannot be read, so the answers to it could not be made again and compared");
+            else if (AccessJoinCheck.Disagreement(text, remade, writer) is { } other) defect(content, at, $"{wrong}: {other}");
+            else answer.Recheck = (at, remade, AccessJoinCheck.AnswersNotice(writer));
+        }
+    }
+}
+
+/// <summary>What verify-bundle found of a bundle's joined access file and its recheck, for <c>verify.json</c>. The app takes what it shows from it: the file itself where this version wrote it, and the sentences
+/// of this version, made again from the same results, where another one did or none is recorded.</summary>
+public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
+{
+    /// <summary>The joined file that passed, from the bundle's folder, and what to show of it.</summary>
+    internal (string Path, AccessJoinSaved Shown)? Join { get; set; }
+
+    /// <summary>The recheck that passed, made again where the earlier scan's file is in the bundle, with whose sentences these are; else with what could not be checked.</summary>
+    internal (string Path, AccessRecheckSaved? Remade, string? Notice)? Recheck { get; set; }
+
+    /// <summary>Adds "writer", and for a bundle that is <paramref name="complete"/> "results", "recheck" and "files": each file with the bytes that were checked.</summary>
+    public void AddTo(PyDict access, bool complete)
+    {
+        access["writer"] = writer switch { AccessWriter.Same => "same", AccessWriter.Another => "another", _ => "unknown" };
+        if (!complete || Join is not { } join) return;
+        if (AccessJoinBundle.Results(dir, join.Shown, AccessJoinCheck.Notice(writer)) is { } results) access["results"] = results;
+        PyDict Checked(string rel) => new() { ["path"] = rel, ["sha256"] = Hashing.Sha256File(PyPath.Join(dir, rel)) };
+        var files = new PyDict { ["join"] = Checked(join.Path) };
+        if (Recheck is { } r)
+        {
+            files["recheck"] = Checked(r.Path);
+            var said = new PyDict { ["lines"] = r.Remade is { } made ? made.Recheck.Warnings.Select(w => (object?)w.Words).Concat(made.Recheck.Members.Select(m => (object?)m.Words)).ToList() : new List<object?>() };
+            if (r.Remade == null) said["notChecked"] = r.Notice;
+            else if (r.Notice != null) { said["notice"] = r.Notice; said["display"] = PyJson.Loads(AccessJoinFile.WriteRecheck(r.Remade)); }
+            access["recheck"] = said;
+        }
+        access["files"] = files;
     }
 }

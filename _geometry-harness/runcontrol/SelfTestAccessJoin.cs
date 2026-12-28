@@ -6,7 +6,7 @@ namespace RunControl;
 /// <summary>The access join step of `bundle` (plan 2.9 "The join", 2.10) on bundle folders built by hand: every state of each
 /// check, the saved file and its manifest rows, the verifier's rule, the recheck against an earlier saved file, and one case on
 /// the NPC probe's own output (plumbing only: that output's verdicts are still mostly "not assessed").</summary>
-internal static class SelfTestAccessJoin
+internal static partial class SelfTestAccessJoin
 {
     const string Arm = "combined";
     /// <summary>npcaccessprobe --check's npc-access.json on Dengeir's Hall, made by this tree's probe (known-answers/access-join).</summary>
@@ -76,7 +76,7 @@ internal static class SelfTestAccessJoin
             { Restores = repair.Contains(TownNavmesh) ? [AccessConnections.NavmeshLink(Linking, Linked, 250, from(id))] : [] };
             uses.Add(Lost(use) with { Repairs = [proved], Search = new RepairSearch(true, 1, null, []) });
         }
-        return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config, uses, [], []) { Measurements = table });
+        return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config, uses, [], []) { Measurements = table, SwitchesNotRead = [] });
     }
 
     sealed class Bundle : IDisposable
@@ -181,6 +181,7 @@ internal static class SelfTestAccessJoin
 
     internal static void Run(Action<string, Func<string?>> test)
     {
+        WriterCases(test);
         test("access join A1: both checks ran and agree: one joined file, a combined count, the verifier passes", () =>
         {
             using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")).Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A02"));
