@@ -57,8 +57,9 @@ public sealed record AccessRecheckRead(AccessRecheckSaved? Saved, string? Refusa
 /// list re-sorted on reading), and refused in one sentence when it cannot be read as this version.</summary>
 public static class AccessJoinFile
 {
-    /// <summary>2: the uses that keep access are listed, the uses not settled grouped, and the sentences written in.</summary>
-    public const int SchemaVersion = 2;
+    /// <summary>The shape of both files, raised whenever a property is added, removed or read otherwise; a file of any other is refused, never brought forward. 3: what an interaction's outcome rests on is written in full
+    /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for).</summary>
+    public const int SchemaVersion = 3;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
@@ -70,7 +71,7 @@ public static class AccessJoinFile
                         EarlierApart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
 
     /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for.</summary>
-    public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, _ => EarlierUnread };
+    public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, OtherVersion => EarlierOtherVersion, _ => EarlierUnread };
 
     public const string RefusedLabel = "no combined count: the two checks' results were not joined, so each check's findings are listed under its own label";
 
@@ -78,8 +79,10 @@ public static class AccessJoinFile
     public const string NotJson = "The saved access findings file is not JSON, so nothing in it is read; make the bundle again to write it.";
     public const string NotThisKind = "The file names no format version and kind of a saved access findings file, so nothing in it is read; name the access-join.json of a bundle.";
     public const string Damaged = "The saved access findings file has this format version but its contents do not fit it, so nothing in it is read; make the bundle again to write it.";
-    public static string OtherVersion(string version) =>
-        $"The saved access findings file was written in format version {version}, which this SkyWright does not read, so nothing in it is read; make the bundle again with this version.";
+    /// <summary>All a modder reads of a scan whose joined file or recheck has another format.</summary>
+    public const string OtherVersion = "These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again.";
+    /// <summary>The same of an earlier scan, said beside the findings of a scan that can be used.</summary>
+    public const string EarlierOtherVersion = "The earlier scan was made by another version of SkyWright, and this version cannot use it, so nothing was compared with it and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
     public static string CannotOpen(string path, string why) =>
         $"The saved access findings file {path} could not be opened ({why}); check that it exists and that no other program holds it.";
 
@@ -177,6 +180,9 @@ public static class AccessJoinFile
 
     public static string WriteRecheck(AccessRecheckSaved saved) => AccessJson.Write(saved);
 
+    /// <summary>Whether the text is a recheck of another format, which is no damage.</summary>
+    public static bool RecheckOfOtherVersion(string text) => Shape(text, RecheckKind) == OtherVersion;
+
     /// <summary>A saved recheck read back, or null when the text is not one of this version.</summary>
     public static AccessRecheckSaved? ReadRecheck(string text)
     {
@@ -197,12 +203,15 @@ public static class AccessJoinFile
         try { while (reader.Read()) { } }
         catch (JsonException) { return NotJson; }
         if (reader.CurrentDepth > 0 || reader.BytesConsumed < end) return CutShort;
-        JsonNode? node;
-        try { node = JsonNode.Parse(text); }
+        try
+        {
+            // only a whole number is a format: anything else there names none, and says nothing of who made the file
+            if (JsonNode.Parse(text) is not JsonObject o || o["kind"] is not JsonValue k || !k.TryGetValue<string>(out var got) || got != kind
+                || o["schemaVersion"] is not JsonValue v || !v.TryGetValue<long>(out var n)) return NotThisKind;
+            return n == SchemaVersion ? null : OtherVersion;
+        }
         catch (JsonException) { return NotJson; }
-        if (node is not JsonObject o || o["kind"] is not JsonValue k || !k.TryGetValue<string>(out var got) || got != kind
-            || o["schemaVersion"] is not JsonValue v) return NotThisKind;
-        return v.TryGetValue<int>(out var n) && n == SchemaVersion ? null : OtherVersion(v.ToJsonString());
+        catch (ArgumentException) { return Damaged; }   // a property written twice, found when the first one is looked up
     }
 
     /// <summary>The validator's rule on a saved join (brief S3b turn 2 item 4): its totals equal what its warnings, rows and

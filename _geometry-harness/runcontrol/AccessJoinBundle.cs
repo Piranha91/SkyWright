@@ -15,6 +15,9 @@ public static class AccessJoinBundle
 {
     public const string Kind = "access-join";
     public const string RecheckStatusKey = "access-recheck";
+
+    /// <summary>The defect of a joined file or recheck of another format: its detail is the whole sentence a reader shows, and nothing beside it.</summary>
+    public const string OtherVersionKind = "access-join-version";
     public const string NpcCheck = AccessKinds.NpcCheckId, PlayerCheck = AccessKinds.PlayerCheckId;
     public const string FileRel = AccessJoinFile.BundleFile, RecheckRel = AccessJoinFile.BundleRecheckFile;
 
@@ -326,6 +329,7 @@ public static class AccessJoinBundle
         }
         var answer = new AccessJoinAnswer(d, writer);
         var read = AccessJoinFile.ReadFile(path);
+        if (read.Refusal == AccessJoinFile.OtherVersion) { defect(OtherVersionKind, rel, read.Refusal); return answer; }
         if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return answer; }
         if (AccessJoinFile.TotalsDisagreement(read.Saved) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
         // which of the two reasons holds is a fact of the version that made the file, so it is read from the file, not from this version
@@ -370,6 +374,7 @@ public static class AccessJoinBundle
         {
             string p = PyPath.Join(d, at);
             string? text = File.Exists(p) ? File.ReadAllText(p) : null;
+            if (text != null && AccessJoinFile.RecheckOfOtherVersion(text)) { defect(OtherVersionKind, at, AccessJoinFile.OtherVersion); return; }
             if (text == null || AccessJoinFile.ReadRecheck(text) is not { } saved)
             {
                 defect("access-recheck-unreadable", at, "the recheck beside the joined access file cannot be read as this version");

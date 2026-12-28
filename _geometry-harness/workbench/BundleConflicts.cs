@@ -472,6 +472,9 @@ internal sealed class BundleConflicts
         var b = v.GetProperty("bundle");
         if (!b.GetProperty("structurallyValid").GetBoolean() || !b.GetProperty("complete").GetBoolean())
         {
+            // a scan of another format is not damaged: the verifier's sentence is all there is to say, without a folder, a file or a tool
+            if (b.GetProperty("defects").EnumerateArray().FirstOrDefault(d => d.ValueKind == JsonValueKind.Object && d.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String && k.GetString() == "access-join-version") is { ValueKind: JsonValueKind.Object } other)
+                throw new InvalidOperationException(other.GetProperty("detail").GetString());
             string why = b.GetProperty("defects").EnumerateArray().Select(d => (d.GetProperty("path").ValueKind == JsonValueKind.String ? d.GetProperty("path").GetString() + ": " : "") + d.GetProperty("detail").GetString()).FirstOrDefault()
                          ?? (b.GetProperty("mismatched").GetArrayLength() > 0 ? $"{b.GetProperty("mismatched").GetArrayLength()} file(s) do not hash to what the manifest recorded, the first {b.GetProperty("mismatched")[0].GetProperty("path").GetString()}"
                          : b.GetProperty("missing").GetArrayLength() > 0 ? $"{b.GetProperty("missing").GetArrayLength()} file(s) the manifest lists are missing, the first {b.GetProperty("missing")[0].GetString()}" : "it is not structurally valid");

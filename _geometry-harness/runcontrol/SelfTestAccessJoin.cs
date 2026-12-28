@@ -79,6 +79,16 @@ internal static partial class SelfTestAccessJoin
         return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config, uses, [], []) { Measurements = table, SwitchesNotRead = [] });
     }
 
+    /// <summary>The joined file of a scan whose two checks read other inputs, so that they were not joined.</summary>
+    internal static string ReadOtherInputs() { using var b = new Bundle(); return ReadOtherInputs(b); }
+
+    static string ReadOtherInputs(Bundle b)
+    {
+        b.Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")).Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A02"), consumed: "inputs-2");
+        AccessJoinBundle.Step(b.D, null);
+        return b.Joined;
+    }
+
     sealed class Bundle : IDisposable
     {
         public readonly string D = PyPath.Resolve(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "rc-access-" + Guid.NewGuid().ToString("N")[..12])).FullName);
@@ -222,9 +232,7 @@ internal static partial class SelfTestAccessJoin
 
         test("access join A4: two checks that read other inputs are refused with one sentence, and nothing is counted", () =>
         {
-            using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")).Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A02"), consumed: "inputs-2");
-            AccessJoinBundle.Step(b.D, null);
-            var s = AccessJoinFile.Read(b.Joined).Saved;
+            using var b = new Bundle(); var s = AccessJoinFile.Read(ReadOtherInputs(b)).Saved;
             return Expect(b, "refused", true)
                 ?? Require(s is { Join.Warnings.Count: 0, CombinedWarnings: null } && s.Join.Refusals.Count == 1, "the refused join shows or counts something");
         });

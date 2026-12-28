@@ -82,22 +82,39 @@ public static partial class SelfTestFinalize
                 ?? Same("its checks", said["results"]!["display"]?["join"]?["checks"]?.ToJsonString() ?? "no display", "[]") ?? Listed(dir, said, "join", Join);
         }, ran: false));
 
+        const string OtherVersion = "These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again.",
+                     OtherEarlier = "The earlier scan was made by another version of SkyWright, and this version cannot use it, so nothing was compared with it and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+        foreach (var (what, rel) in new[] { ("joined file", Join), ("recheck", Recheck) })
+            Case($"access answer: a {what} of another format refuses the whole scan with one sentence, and nothing of the findings is given", () => WithEarlier(dir =>
+            {
+                Change(dir, rel, n => n["schemaVersion"] = 2);
+                var (exit, said, defects) = Verified(dir); var found = JsonNode.Parse(defects)!.AsArray();
+                return Same("the defects", string.Join("; ", found.Select(d => $"{d!["kind"]}: {d["detail"]}")), "access-join-version: " + OtherVersion) ?? Same("the exit", exit, "3") ?? Is("the results", said["results"], null)
+                    ?? Is("the files", said["files"], null) ?? Is("the recheck", said["recheck"], null);
+            }));
+
+        const string Apart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
         const string Contradicts = "The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.",
                      Unread = "SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
         foreach (var (what, sentence, damage) in new (string, string, Func<string, string>)[]
         {
             ("contradicts itself", Contradicts, text => { var n = JsonNode.Parse(text)!; n["join"]!["rows"]![0]!["use"]!["target"] = "0FFFFF:Chairs.esp"; return n.ToJsonString(); }),
+            ("another version made", OtherEarlier, text => { var n = JsonNode.Parse(text)!; n["schemaVersion"] = 2; return n.ToJsonString(); }),
+            ("holds a property twice", Unread, text => "{ \"schemaVersion\": 3," + text[(text.IndexOf('{') + 1)..]),
+            ("names no whole number as its format", Unread, text => { var n = JsonNode.Parse(text)!; n["schemaVersion"] = "broken"; return n.ToJsonString(); }),
+            ("holds two checks of other inputs", Apart, _ => SelfTestAccessJoin.ReadOtherInputs()),
             ("cannot be read", Unread, text => text[..(text.Length / 2)]),
         })
             Case($"access answer: a comparison asked for with an earlier scan that {what} is said not to have been made, and this scan's findings are given", () =>
             {
                 string? first = null; AccessBundle(ka, dir => { first = File.ReadAllText(Path.Combine(dir, Join)); return null; });
-                return first == null ? "the earlier scan left no joined file" : AccessBundle(ka, dir =>
+                try { return first == null ? "the earlier scan left no joined file" : AccessBundle(ka, dir =>
                 {
                     var (exit, said, defects) = Verified(dir);
                     return Same("the defects", defects, "[]") ?? Same("the exit", exit, "0") ?? Is("what was not compared", said["recheck"]?["notChecked"], sentence) ?? Same("the lines", said["recheck"]!["lines"]!.ToJsonString(), "[]")
                         ?? Listed(dir, said, "join", Join) ?? Listed(dir, said, "recheck", null) ?? Same("the lost chair in the results", said["results"]!["found"]!.AsArray().Count(x => x!.ToString().Contains(LostChair, StringComparison.Ordinal)).ToString(), "1");
-                }, damage(first));
+                }, damage(first)); }
+                catch (ArgumentException e) { return $"this scan's own findings are lost with the comparison ({e.GetType().Name})"; }
             });
 
         Case("access answer: a recheck is given in this version's sentences where the earlier file is there, and not at all where it is not", () => WithEarlier(dir =>

@@ -154,6 +154,19 @@ public class AccessVerdictTests
         Lists(f, Old, filter => [.. own ? Array.Empty<string>() : [Whose], .. Findings(filter), why]);
     }
 
+    /// <summary>A scan of another format: one sentence and nothing else, whatever else the verifier found, and no list.</summary>
+    [Fact]
+    public void A_scan_by_another_version_gives_that_sentence_alone()
+    {
+        using var f = Older(); AccessSaved.Verdict(f, null);
+        var v = JsonNode.Parse(File.ReadAllText(f.Verify))!; v["bundle"]!["structurallyValid"] = false;
+        const string sentence = "These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again.";
+        v["bundle"]!["defects"] = new JsonArray(new JsonObject { ["kind"] = "another", ["path"] = "plan.json", ["detail"] = "something else" },
+            new JsonObject { ["kind"] = "access-join-version", ["path"] = AccessJoinFile.BundleFile, ["detail"] = sentence });
+        File.WriteAllText(f.Verify, v.ToJsonString());
+        Assert.Equal(sentence, Assert.Throws<InvalidOperationException>(() => AccessSaved.OpenAsJudged(f)).Message);
+    }
+
     /// <summary>A folder the verifier refuses opens as nothing at all, whatever its verdict holds of the access checks: the one sentence says what it found.</summary>
     [Fact]
     public void A_refused_folder_gives_its_one_sentence_and_no_list()
@@ -171,6 +184,7 @@ public class AccessVerdictTests
     [InlineData("The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan."),
      InlineData("SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan."),
      InlineData("The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan."),
+     InlineData("The earlier scan was made by another version of SkyWright, and this version cannot use it, so nothing was compared with it and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan."),
      InlineData(null)]
     public void A_comparison_that_was_asked_for_and_refused_is_said_beside_the_findings(string? why)
     {

@@ -43,12 +43,12 @@ public class AccessBundleTests
     }
 
     [Fact]
-    public void A_file_of_format_version_1_is_refused_with_the_engines_one_sentence_and_no_count()
+    public void A_file_of_another_format_is_refused_with_the_engines_one_sentence_and_no_count()
     {
         var old = JsonNode.Parse(AccessJoinFile.Write(AccessSaved.Both()))!;
-        old["schemaVersion"] = 1;
+        old["schemaVersion"] = 2;
         var v = Access(old.ToJsonString())!;
-        Assert.Equal((AccessBanner.Unreadable, AccessCountKind.None, AccessJoinFile.OtherVersion("1")), (v.Banner, v.CountKind, v.Reason));
+        Assert.Equal((AccessBanner.Unreadable, AccessCountKind.None, "These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again."), (v.Banner, v.CountKind, v.Reason));
         Assert.Empty(v.All);
     }
 
