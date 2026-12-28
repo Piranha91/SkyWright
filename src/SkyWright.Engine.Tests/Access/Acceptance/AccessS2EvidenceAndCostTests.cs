@@ -30,9 +30,10 @@ public class AccessS2EvidenceAndCoverageTests
             sb.Append($"  {g.Count()} x {g.Key}\n");
         foreach (var w in rec.Warnings) sb.Append($"warning: {(w.Cleared ? "cleared" : "not cleared")}, {w.UsesWorkAgain} work again, {w.UsesStillOut} still out, {w.UsesNotMeasured} not measured\n");
         Assert.Equal("rows: 20\n" +
-                     "  1 x cause Cleared, use NotMeasured, last failing WalkingGroundAtUsePoint\n" +
                      "  19 x cause Cleared, use WorksAgain\n" +
-                     "warning: cleared, 19 work again, 0 still out, 1 not measured\n",
+                     // the crate that could not be read stops the check at chair20 before it shows the way there open, and the later scan was given no earlier result, so nothing shows the navmesh put back
+                     "  1 x cause NotMeasured, use NotMeasured, last failing OnTheWay\n" +
+                     "warning: not cleared, 19 work again, 0 still out, 1 not measured\n",
                      sb.ToString());
     }
 
