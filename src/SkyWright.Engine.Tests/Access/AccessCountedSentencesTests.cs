@@ -9,7 +9,7 @@ namespace SkyWright.Engine.Tests.Access;
 public class AccessCountedSentencesTests
 {
     static NotAssessedReason Of(NotAssessedCode code, string target) =>
-        NotAssessedReason.Of(code, NotAssessedReason.Placeholders(code).Select(p => (p, p == "target" ? target : NotAssessedReason.Numeric.Contains(p) ? "7" : p == "actor" ? "an NPC" : "Some" + p)).ToArray());
+        NotAssessedReason.Of(code, NotAssessedReason.Placeholders(code).Select(p => (p, p == "target" ? target : NotAssessedReason.Numeric.Contains(p) ? "7" : p == "actor" ? "an NPC" : p == NotAssessedReason.ChosenPart ? "OnlyHeadRoom" : "Some" + p)).ToArray());
 
     public static TheoryData<NotAssessedCode> NamingATarget()
     {

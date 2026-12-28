@@ -178,8 +178,11 @@ public sealed record NotAssessedReason
     /// <summary>The form of <see cref="OtherForms"/> the reason reads in; null for the code's own template.</summary>
     readonly (string Established, string StillOpen)? form;
 
-    NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts, (string, string)? form)
-    { Code = code; Parts = parts; this.form = form; }
+    /// <summary>Read from a file that does not say, in a way this version can read, how the object of a head-room reason lies to a way to the target: the reason claims no way (<see cref="Earlier"/>).</summary>
+    readonly bool earlier;
+
+    NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts, (string, string)? form, bool earlier = false)
+    { Code = code; Parts = parts; this.form = form; this.earlier = earlier; }
 
     /// <summary>Make a reason. Each placeholder of the code's template must be given exactly, and nothing else; a value that
     /// is a measured number (<see cref="Numeric"/>) must be a number.</summary>
@@ -198,8 +201,15 @@ public sealed record NotAssessedReason
         bool far = dict.Remove(ReachedPart, out var reached);
         // how a head-room reason's object was chosen is saved with it and printed nowhere
         string? chosen = null, owner = null;
-        if (HeadRoomCodes.Contains(code)) { dict.Remove(ChosenPart, out chosen); dict.Remove(OwnerPart, out owner); }
         var want = Placeholders(code);
+        if (HeadRoomCodes.Contains(code))
+        {
+            dict.Remove(ChosenPart, out chosen); dict.Remove(OwnerPart, out owner); want.Remove(ChosenPart);
+            if (dict.TryGetValue("height", out var high) && !double.IsFinite(double.Parse(high, NumberStyles.Float, CultureInfo.InvariantCulture)))
+                throw new ArgumentException($"the not-assessed reason {code} needs a number for height, and was given '{high}'");
+            if (!SaysHowItLies(chosen, dict.ContainsKey))
+                throw new ArgumentException($"the not-assessed reason {code} does not say how its object was chosen, or was given parts that say otherwise ({chosen ?? "nothing"}: {string.Join(", ", dict.Keys)})");
+        }
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
         if (code == NotAssessedCode.NpcWallUnmeasured && dict.ContainsKey(AtUsePart)) want.Add(AtUsePart);
@@ -231,10 +241,87 @@ public sealed record NotAssessedReason
     public static readonly IReadOnlySet<NotAssessedCode> HeadRoomCodes = new HashSet<NotAssessedCode>
         { NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread };
 
+    /// <summary>The parts that say how the object of a head-room reason lies to a way to the target.</summary>
+    static readonly string[] HowItLies = ["approach", "edge", "starter", "door", "link", "only"];
+
+    /// <summary>Whether <paramref name="chosen"/> is a rule this version knows and the parts that say how the object lies to a way are those that go with it, no fewer and no more.</summary>
+    static bool SaysHowItLies(string? chosen, Func<string, bool> has)
+    {
+        string lies = string.Join(" ", HowItLies.Where(has));
+        return chosen switch
+        {
+            nameof(AccessNpcGround.HeadRoomChoice.OnlyHeadRoom) or nameof(AccessNpcGround.HeadRoomChoice.LastStretch) or nameof(AccessNpcGround.HeadRoomChoice.StartOnWay) => lies == "",
+            nameof(AccessNpcGround.HeadRoomChoice.LeadsOn) => lies == "approach",
+            nameof(AccessNpcGround.HeadRoomChoice.NoRouteShown) => lies == "edge",
+            nameof(AccessNpcGround.HeadRoomChoice.AtStart) => lies is "starter link" or "door link" or "door only",
+            _ => false,
+        };
+    }
+
+    /// <summary>The part an <see cref="NotAssessedCode.EarlierScanWithoutValues"/> made of a saved head-room reason without a height carries: the code the file gave it. Where the file holds a part of
+    /// that name already, that one stays and this one's name is longer by an underscore.</summary>
+    const string WasPart = "was";
+
+    /// <summary>The head-room code a reason carries in <see cref="WasPart"/>, with the parts the first file held; null where it carries none.</summary>
+    static (NotAssessedCode Code, Dictionary<string, string> Parts)? Was(IEnumerable<KeyValuePair<string, string>> parts)
+    {
+        var held = parts.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        string name = WasPart; while (held.ContainsKey(name + "_")) name += "_";
+        if (!held.Remove(name, out var value) || !Enum.TryParse<NotAssessedCode>(value, out var code) || !HeadRoomCodes.Contains(code)) return null;
+        return (code, held);
+    }
+
+    /// <summary>A LEGACY RECOGNISER, for files written before <see cref="OwnerPart"/> was saved (commit 57574e8d): the whole of the actor as the check then wrote a faction that owns the target, "the faction", its editor
+    /// id or key, and its key in brackets. Anything before, after or between is no such text. A newer file is read by its owner part and never by this.</summary>
+    static readonly Regex LegacyFaction = new(@"^the faction (?<name>[^\s()]+|(?i:[0-9A-F]{6}):(?:(?!\.es[mpl]).)+\.es[mpl]) \((?<key>(?i:[0-9A-F]{6}):(?:(?!\.es[mpl]).)+\.es[mpl])\)\z", RegexOptions.CultureInvariant);
+
+    /// <summary>A head-room reason from a file that does not say how its object lies to a way to the target, or says it in a way this version cannot read: what that scan measured, and that it is not
+    /// recorded whether a way passes under the object. Every part the file held is kept as it stands, so that a file written from this one says no more than the first did; the words are decided anew
+    /// at every reading. Without a height it is an <see cref="NotAssessedCode.EarlierScanWithoutValues"/>.</summary>
+    static NotAssessedReason Earlier(NotAssessedCode code, IReadOnlyDictionary<string, string> parts)
+    {
+        bool Has(string name) => parts.TryGetValue(name, out var v) && !string.IsNullOrWhiteSpace(v);
+        string actor = parts.GetValueOrDefault("actor") ?? "", owner = Has(OwnerPart) ? parts[OwnerPart] : "";
+        bool nobody = code == NotAssessedCode.NpcNoneTiedToUse, ownerAlone = owner.Length > 0 ? owner == actor : code == NotAssessedCode.NpcHeightUnread && LegacyFaction.IsMatch(actor);
+        // a text that speaks of a faction and is not the one the check wrote: whose height was not read cannot be told from it
+        bool unclear = !nobody && !ownerAlone && owner.Length == 0 && actor.Contains("the faction ", StringComparison.OrdinalIgnoreCase);
+        bool walk = !nobody && !ownerAlone && !unclear;
+        string its = Has("target") ? " {target}" : " The target";   // begins a sentence
+        string beside = owner.Length > 0 && !ownerAlone ? its + " belongs to {owner}, and that scan did not list its members." : "";
+        var kept = new SortedDictionary<string, string>(parts.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal);
+        if (!(Has("height") && double.TryParse(parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && double.IsFinite(h)))
+        {
+            string name = WasPart; while (kept.ContainsKey(name)) name += "_";
+            kept[name] = code.ToString();
+            return new NotAssessedReason(NotAssessedCode.EarlierScanWithoutValues, kept,
+                ("The earlier scan recorded that it did not settle the head room under {object} for " + (walk ? "the walk of {actor} to {target}" : "a walk to {target}") + (ownerAlone ? ", which belongs to {actor}." : ".") + beside,
+                 "It saved no clearance for it, nor how it lies to a route, so it cannot show whether a route to {target} passes under {object} or whether NPCs fit there."), earlier: true);
+        }
+        string whose = ownerAlone ? its + " belongs to {actor}, and that scan did not list its members."
+            : unclear ? " Which NPCs use {target} is not clear from what that scan saved."
+            : nobody ? " No NPC is tied to {target} in the records it read."
+            : code == NotAssessedCode.NpcHeightUnread ? " It could not read the height of {actor} from the load order."
+            : code == NotAssessedCode.NpcListUnread ? " Who {actor} is comes from a levelled list." + (Has("why") ? " {why}." : "") : "";
+        return new NotAssessedReason(code, kept,
+            ((walk ? "For the walk of {actor} to {target}" : "For a walk to {target}") + ", the earlier scan measured {height} units between the navmesh and {object} from {mod}." + whose + beside,
+             "It did not record whether a route to {target} passes under {object}."), earlier: true);
+    }
+
+    /// <summary>The same reason with how far a followed NPC gets (<see cref="ReachedPart"/>) in place of what it said of that.</summary>
+    internal NotAssessedReason WithReached(string reached) => With([.. Parts.Where(p => p.Key != ReachedPart).Select(p => (p.Key, p.Value)), (ReachedPart, reached)]);
+
+    /// <summary>A reason of the same code made from <paramref name="parts"/>. One read from an earlier file goes on claiming no way: made afresh, its parts would be asked again.</summary>
+    internal NotAssessedReason With((string Name, string Value)[] parts)
+    {
+        if (!earlier) return Of(Code, parts);
+        var held = parts.ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+        return Code == NotAssessedCode.EarlierScanWithoutValues && Was(held) is { } was ? Earlier(was.Code, was.Parts) : Earlier(Code, held);
+    }
+
     /// <summary>What this scan established, with its numbers and names.</summary>
-    public string Established => Fill((form ?? Templates[Code]).Established) + (Parts.TryGetValue(ReachedPart, out var reached) ? " " + reached : "");
+    public string Established => earlier ? (Parts.TryGetValue(ReachedPart, out var got) ? got + " " : "") + Fill(form!.Value.Established) : Fill((form ?? Templates[Code]).Established) + (Parts.TryGetValue(ReachedPart, out var reached) ? " " + reached : "");
     /// <summary>The one outcome still open and what it depends on.</summary>
-    public string StillOpen => SaidByTheLab.Contains(Code) && Parts.TryGetValue(HeldPart, out var said) ? said : Fill(form is { } f ? f.StillOpen : Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
+    public string StillOpen => earlier ? Fill(form!.Value.StillOpen) : SaidByTheLab.Contains(Code) && Parts.TryGetValue(HeldPart, out var said) ? said : Fill(form is { } f ? f.StillOpen : Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
     /// <summary>Both parts as one <see cref="AccessSentence"/>.</summary>
     public AccessSentence Words => new(Established, StillOpen);
     /// <summary>The sentence a modder reads: the two parts together.</summary>
@@ -260,9 +347,12 @@ public sealed record NotAssessedReason
     string Values(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse or NotAssessedCode.NpcListUnread
         && float.TryParse(Parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) ? MathF.Round(h).ToString(CultureInfo.InvariantCulture)
         // an NPC with no name of its own is still an NPC to the reader: said by the plugin that adds it, while the part keeps its key
+        : earlier && !(Parts.TryGetValue(m.Groups[1].Value, out var held) && !string.IsNullOrWhiteSpace(held)) ? EarlierDefaults.GetValueOrDefault(m.Groups[1].Value, "it")
         : m.Groups[1].Value == "starter" && Mutagen.Bethesda.Plugins.FormKey.TryFactory(Parts["starter"], out var unnamed) ? $"an NPC from {unnamed.ModKey.FileName}" : Parts[m.Groups[1].Value]);
 
     public bool Equals(NotAssessedReason? other) => other is not null && other.Code == Code && other.Parts.Count == Parts.Count
+                                                    // one that claims a way to the target and one that claims none are two
+                                                    && other.earlier == earlier && other.form == form
                                                     // one object at one height is one reason, whichever rule chose it for a walk
                                                     && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && (v == p.Value || p.Key == ChosenPart));
     public override int GetHashCode() => HashCode.Combine(Code, Sentence);
@@ -285,7 +375,8 @@ public sealed record NotAssessedReason
 
     static readonly Regex Placeholder = new(@"\{([a-z]+)\}", RegexOptions.CultureInvariant);
 
-    public static HashSet<string> Placeholders(NotAssessedCode code) => PlaceholdersOf(Templates[code]);
+    /// <summary>The values a reason of the code is made from: those its sentence prints, and for a head-room reason also how its object was chosen.</summary>
+    public static HashSet<string> Placeholders(NotAssessedCode code) => [.. PlaceholdersOf(Templates[code]), .. HeadRoomCodes.Contains(code) ? new[] { ChosenPart } : []];
 
     static HashSet<string> PlaceholdersOf((string Established, string StillOpen) t) =>
         Placeholder.Matches(t.Established + " " + t.StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
@@ -550,10 +641,6 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcStartsDead] = ("that {actor} is dead when the room loads", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
-        [NotAssessedCode.NpcHeadRoomUnmeasured] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
-        [NotAssessedCode.NpcHeightUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
-        [NotAssessedCode.NpcNoneTiedToUse] = ("{object} over the navmesh on the way to {target}", "height", "whether NPCs walk under it"),
-        [NotAssessedCode.NpcListUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcOnlyCreatures] = ("that only {kinds} are tied to {target}", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcListEmpty] = ("that {list}, named for {target}, holds no NPC", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcWalkEndsBetweenBodies] = ("that the way to {target} is open for a narrower body than for a wider one", "name of the place", "whether NPCs get through"),
@@ -651,6 +738,7 @@ public sealed record NotAssessedReason
             bool untold = c == NotAssessedCode.NpcWallUnmeasured && !parts.ContainsKey("met") && !parts.ContainsKey(AtUsePart);
             try { if (!zero) return Of(c, [.. parts.Select(p => (p.Key, p.Value)), .. untold ? new[] { ("met", EarlierTried) } : []]); }
             catch (ArgumentException) { }
+            if (HeadRoomCodes.Contains(c)) return Earlier(c, parts);
             if (EarlierReadings.TryGetValue(c, out var e))
             {
                 string Fill(string t) => Placeholder.Replace(t, m => parts.TryGetValue(m.Groups[1].Value, out var v) && !string.IsNullOrWhiteSpace(v) ? v
@@ -658,6 +746,7 @@ public sealed record NotAssessedReason
                 return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", Fill(e.Recorded)), ("missing", Fill(e.Missing)), ("question", Fill(e.Question)));
             }
         }
+        if (c == NotAssessedCode.EarlierScanWithoutValues && Was(parts) is { } was) return Earlier(was.Code, was.Parts);
         if (c == NotAssessedCode.EarlierScanWithoutValues)
             try { return Of(c, parts.Select(p => (p.Key, p.Value)).ToArray()); } catch (ArgumentException) { }
         return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "a reason of a kind this version of SkyWright does not read"),

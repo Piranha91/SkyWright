@@ -1503,11 +1503,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var step = PointSteps(g, view, leg.Door, point, reach, AccessPass.Strict, (body, links, strips, gaps) => g.Reach(from[body], body, true, links, strips, gaps), who);
             // the walk gets to the door but not through it: the far side gives the strict body no place
             why = step.Why ?? (Ground(arm, leg.To, strict.Who) is { } far ? ArrivalWhy(view, far, leg.Door, leg.Landing, leg.To, targetName, getsThere: true, open) : none);
-            return With(why, $"{who} gets as far as {view.Place(leg.Cell)}, from which the way to {targetName} goes on through {door}.");
+            return why.WithReached($"{who} gets as far as {view.Place(leg.Cell)}, from which the way to {targetName} goes on through {door}.");
         }
-        return With(why, $"{who} gets no farther than {view.Place(leg.Cell)}.");
-        static NotAssessedReason With(NotAssessedReason r, string reached) =>
-            NotAssessedReason.Of(r.Code, [.. r.Parts.Where(p => p.Key != NotAssessedReason.ReachedPart).Select(p => (p.Key, p.Value)), (NotAssessedReason.ReachedPart, reached)]);
+        return why.WithReached($"{who} gets no farther than {view.Place(leg.Cell)}.");
     }
 
     static Vector3 V(Vec3 v) => new(v.X, v.Y, v.Z);
