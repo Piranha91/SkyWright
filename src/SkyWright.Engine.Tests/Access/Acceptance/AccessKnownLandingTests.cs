@@ -76,4 +76,44 @@ public class AccessKnownLandingTests
         Assert.Equal("none", Pit(g, Places(g, x => x.P.X < 512), never, AccessPass.Strict));
         Assert.True(g.SpaceSearches > before, "the premise fails: no line was measured from the near side");
     }
+
+    /// <summary>Two crossings ask the same: as long, with as much floor missing. A block stands in the one that comes first in the room, and the clear one is the crossing named. With no block
+    /// anywhere the first is taken.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Of_two_crossings_that_ask_the_same_the_clear_one_is_taken(bool table)
+    {
+        using var s = new Scene("Kl4");
+        var hall = s.BuildHall(pitX: (512, 528));
+        var block = s.L(s.F.Master.Solid(hall, new Vector3(536, 100, 0), new Vector3(6, 100, 100)), "block");
+        var mod = s.F.Plugin("Mod");
+        mod.Navmesh(hall, NavShape.Grid(0, 0, 512, 512, 0, 64).AddGrid(544, 0, 1024, 512, 0, 60).DoorAt(new Vector2(32, 256), s.HallDoor!.Key));
+        AccessNpcGround On(IReadOnlyList<FixturePlugin> order) => new(new FixtureSceneSource(s, order, []).Build(AccessArms.Combined, []).View!.Scene(hall.Cell.ToString())!, Scene.Calibration(Cal.Shipped), (AccessBand?)null) { Table = table };
+        var g = On([s.F.Master, mod]);
+        int solid = g.Scene.Refs.Single(r => r.Key == block.Key).Index;
+        float last = g.Samples.Where(x => x.P.X < 512).Max(x => x.P.X);
+        var beyond = Places(g, x => x.P.X > 540);
+        // one place by the block and one well clear of it, at the same distance from the break
+        int by = Places(g, x => x.P.X == last && x.P.Y > 80 && x.P.Y < 120).Min(), clear = Places(g, x => x.P.X == last && x.P.Y > 300).Min();
+        Assert.True(by < clear, "the premise fails: the place by the block does not come first");
+        string Named(params int[] held) => string.Join("; ", g.PitTo(held.ToHashSet(), beyond, AccessPass.Generous)!.Select(b => $"{b.Width} long, {b.Missing} without floor, solids {string.Join(",", b.By)}"));
+        Assert.Equal($"32 long, 16 without floor, solids {solid}", Named(by));
+        int before = g.SolidsCounted;
+        Assert.Equal("32 long, 16 without floor, solids ", Named(clear));
+        Assert.Equal("32 long, 16 without floor, solids ", Named(by, clear));
+        Assert.True(g.SolidsCounted > before, "the premise fails: no two crossings asked the same");
+    }
+
+    /// <summary>One line out of the near side: nothing asks the same as it does, and no solids are counted.</summary>
+    [Fact]
+    public void Solids_in_a_crossing_are_not_counted_where_no_other_asks_the_same()
+    {
+        using var s = new Scene("Kl5");
+        var g = Hall(s, NavShape.Grid(0, 0, 512, 512, 0, 64).AddGrid(544, 0, 1024, 512, 0, 60), null, table: true);
+        float last = g.Samples.Where(x => x.P.X < 512).Max(x => x.P.X);
+        int one = Places(g, x => x.P.X == last && x.P.Y > 300).Min();
+        Assert.Equal("32 long, 16 without floor", Pit(g, new HashSet<int> { one }, Places(g, x => x.P.X > 540), AccessPass.Generous));
+        Assert.Equal(0, g.SolidsCounted);
+    }
 }

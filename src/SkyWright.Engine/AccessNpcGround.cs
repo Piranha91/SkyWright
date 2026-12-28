@@ -1868,6 +1868,15 @@ public sealed partial class AccessNpcGround
             .Where(r => r.Stops && !Body(AccessPass.Strict).Floats(r.Underside - feet) && !Body(pass).StepsUp(r.Top - feet)).ToList();
     }
 
+    int SolidsInTheWay(int from, int to, AccessPass pass)
+    {
+        SolidsCounted++;
+        return InTheWay(from, to, pass).SelectMany(r => r.Named).Distinct().Count();
+    }
+
+    /// <summary>For how many crossings the solids standing in them were counted.</summary>
+    internal int SolidsCounted { get; private set; }
+
     /// <summary>The tops, in the unit round <paramref name="u"/> of the line from <paramref name="a"/> to <paramref name="b"/>, of what stands there and is no step: of the solids
     /// in the column at <paramref name="p"/>, each from its underside to its top whatever triangles its faces are cut into, those that do not hang. An upright sheet has no
     /// column; it stands in the one unit it lies in.</summary>
@@ -1961,9 +1970,12 @@ public sealed partial class AccessNpcGround
         var ok = Passable(pass, true);
         var got = new HashSet<int>(before);
         // the crossing that asks least first: the narrowest gap, the widest strip (its width counted down from none at all)
-        var next = new PriorityQueue<(int Land, (int From, int To, float Width, float Step)? At), (float Missing, float Asks, int Solids, int Sample)>();
-        // of two that ask the same, the one with fewer solids standing in it: a line that only grazes the room's wall is not the way
-        void From(IReadOnlyCollection<int> ground, float missing, float asks, int solids, (int From, int To, float Width, float Step)? at)
+        // of two that ask the same, the one with fewer solids standing in it: a line that only grazes the room's wall is not the way. They are counted when two do ask the same
+        var next = new PriorityQueue<(int Land, (int From, int To, float Width, float Step)? At), (float Missing, float Asks, Lazy<int> Solids, int Sample)>(
+            Comparer<(float Missing, float Asks, Lazy<int> Solids, int Sample)>.Create((a, b) => a.Missing.CompareTo(b.Missing) is not 0 and var m ? m : a.Asks.CompareTo(b.Asks) is not 0 and var l ? l
+                : !ReferenceEquals(a.Solids, b.Solids) && a.Solids.Value.CompareTo(b.Solids.Value) is not 0 and var c ? c : a.Sample.CompareTo(b.Sample)));
+        var none = new Lazy<int>(0);
+        void From(IReadOnlyCollection<int> ground, float missing, float asks, Lazy<int> solids, (int From, int To, float Width, float Step)? at)
         {
             // a strip that could not be measured is taken last: a way without one says what limits it
             // a floor missing further asks more than any length
@@ -1971,7 +1983,7 @@ public sealed partial class AccessNpcGround
             {
                 // the limit is one crossing with its own numbers and place, never the numbers of two
                 float own = width is not { } w ? float.PositiveInfinity : strips ? -w : w;
-                if (gone > missing || gone == missing && own > asks) next.Enqueue((n, (k, n, width ?? 0, step)), (gone, own, strips ? 0 : InTheWay(k, n, pass).SelectMany(r => r.Named).Distinct().Count(), n));
+                if (gone > missing || gone == missing && own > asks) next.Enqueue((n, (k, n, width ?? 0, step)), (gone, own, strips ? none : new(() => SolidsInTheWay(k, n, pass)), n));
                 else next.Enqueue((n, at), (missing, asks, solids, n));
             }
             if (!strips)
@@ -1994,7 +2006,7 @@ public sealed partial class AccessNpcGround
                 }
             }
         }
-        From(before, 0, float.NegativeInfinity, 0, null);
+        From(before, 0, float.NegativeInfinity, none, null);
         while (next.TryDequeue(out var come, out var limit))
         {
             int land = come.Land;
