@@ -294,6 +294,11 @@ public sealed class AccessNpcMoveStore(AccessScene scene, AccessCalibration cali
     internal readonly Dictionary<AccessNpcMoveRules, int[]?[]> Moves = new();
     /// <summary>The room tables of this scene, one per body and rules (<see cref="AccessNpcRoomTable"/>).</summary>
     internal readonly Dictionary<AccessNpcMoveRules, AccessNpcRoomTable> Tables = new();
+    /// <summary>For each sample, whether a body gets along the line to each of its neighbours, in their order (0: not asked yet, 1: it does, -1: something stops it). What stops a body on a line
+    /// hangs on the body, on what the calibration answers for solids and on whether unread shapes stop it, and not on the links, strips or gaps the walk may take: every table of the
+    /// same body asks here.</summary>
+    internal readonly Dictionary<(AccessNpcBody Body, bool Unread, string Solids), sbyte[]?[]> Beside = new();
+    internal long BesideBytes => Beside.Values.Sum(v => v.Length * 8L + v.Sum(x => x is null ? 0 : 24L + x.Length));
 }
 
 /// <summary>Everything besides the scene and the calibration that changes what a move may do, the key of the saved moves: the
@@ -2091,13 +2096,19 @@ public sealed partial class AccessNpcGround
         var work = _work[pass];
         var s = _samples[node];
         var to = new List<int>(6);
-        foreach (var n in Neighbours(node))
+        var key = (rules.Body, rules.Unread, rules.Solids);
+        var beside = _moves.Beside.TryGetValue(key, out var known) ? known : _moves.Beside[key] = new sbyte[]?[_samples.Count];
+        int[] neighbours = [.. Neighbours(node)];
+        var clear = beside[node] ??= new sbyte[neighbours.Length];
+        for (int at = 0; at < neighbours.Length; at++)
         {
+            int n = neighbours[at];
             if (wanted?.Invoke(n) == false || !ok[n]) continue;
             work.Tested();
             var t = _samples[n];
             // both ends are footing already: what is left to test is the line between them
-            if (rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z)) && MayStep(node, n, rules.Links) && !StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any()) to.Add(n);
+            if (rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z)) && MayStep(node, n, rules.Links)
+                && (clear[at] != 0 ? clear[at] : clear[at] = StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any() ? (sbyte)-1 : (sbyte)1) > 0) to.Add(n);
         }
         if (rules.Strips)
         {
@@ -2118,7 +2129,7 @@ public sealed partial class AccessNpcGround
 
     /// <summary>Roughly how many bytes the room's samples, tables and body tests take (their entries by their sizes; the
     /// scene's own collision and navmesh are not counted).</summary>
-    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L) + WideMovesHeld.Bytes + WaysHeld.Bytes;
+    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _moves.BesideBytes + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L) + WideMovesHeld.Bytes + WaysHeld.Bytes;
 
     /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
     public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>

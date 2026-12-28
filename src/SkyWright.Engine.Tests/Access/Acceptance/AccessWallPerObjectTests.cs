@@ -12,10 +12,10 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 /// each object, with its own collision layer and depth and whether it closes the whole way.</summary>
 public class AccessWallPerObjectTests
 {
-    static readonly FormKey Redguard = FormKey.Factory("013748:Skyrim.esm"), Orc = FormKey.Factory("013747:Skyrim.esm");
+    internal static readonly FormKey Redguard = FormKey.Factory("013748:Skyrim.esm"), Orc = FormKey.Factory("013747:Skyrim.esm");
     const string Wall = AccessBehaviours.NpcWallOnWalkingGround;
 
-    static JsonObject Count(string cls, float depth, string layer, FormKey race, string name, string sex, float height, int stopped = 4) => new()
+    internal static JsonObject Count(string cls, float depth, string layer, FormKey race, string name, string sex, float height, int stopped = 4) => new()
     {
         ["class"] = cls, ["numerator"] = stopped, ["denominator"] = 4, ["scored"] = true, ["depth"] = depth, ["solidLayer"] = layer,
         ["conditions"] = new JsonArray(AccessScopeConditions.SolidClosesTheWay),
@@ -24,12 +24,20 @@ public class AccessWallPerObjectTests
     };
 
     /// <summary>The diagnostic calibration, whose wall row is read by cases and holds only these.</summary>
-    internal static AccessCalibration Cases(params JsonObject[] counts)
+    internal static AccessCalibration Cases(params JsonObject[] counts) => Cases(false, counts);
+
+    /// <summary>The same, with <paramref name="openGap"/> the row of gaps in walking ground open too, so that the generous body crosses them.</summary>
+    internal static AccessCalibration Cases(bool openGap, params JsonObject[] counts)
     {
         var path = Path.Combine(Path.GetDirectoryName(Contracts.AccessCalibrationTests.TestPath())!, "test-diagnostic-solids.json");
         var doc = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == Wall);
         row.Remove("answer"); row["status"] = "cases"; row["counts"] = new JsonArray([.. counts]);
+        if (openGap)
+        {
+            var gap = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcWalkingGroundGap);
+            gap["status"] = "open"; gap["generous"] = null; gap["strict"] = null;
+        }
         return AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-wardrobe.json", allowTest: true);
     }
 
