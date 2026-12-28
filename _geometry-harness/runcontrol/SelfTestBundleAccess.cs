@@ -15,6 +15,7 @@ public static partial class SelfTestFinalize
         AccessAnswerCases(ka);
         AccessEarlierCases(ka);
         PlainScanCase(ka);
+        OtherRegistryCase();
     }
 
     // The whole bundle command over a run whose NPC access check completed: the known answers' run, with its switch check made
@@ -32,6 +33,19 @@ public static partial class SelfTestFinalize
             ?? (Captured(() => VerifyBundle.Run(dir, quiet: true)).exit == 0 ? null : "the finished bundle does not verify")
             ?? ResultsGiven(dir, saved.Join);
     }));
+
+    static void OtherRegistryCase() => Case("run: a scan is refused before it starts while another check registry is named, and starts when none is", () =>
+    {
+        using var t = new Temp("other-registry");
+        string Start(string? named) => WithEnv("WB_REGISTRY", named, () =>
+        {
+            try { new Driver { SetsRunLogFolder = false, MakeContext = _ => throw new InvalidOperationException("the scan started") }.Run(new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "plan")); return "it ended"; }
+            catch (Refusal r) { return r.Message; }
+            catch (InvalidOperationException e) { return e.Message; }
+        })!;
+        return Same("with one named", Start("X:/other.json"), "WB_REGISTRY is set to X:/other.json, but a scan always uses the check list and calibration of its own SkyWright build; clear WB_REGISTRY and start the scan again, or start it from a copy of the build that holds that file as Data/check-registry.json.")
+            ?? Same("the run's folder", Directory.Exists(t.At("run")).ToString(), "False") ?? Same("with none", Start(null), "the scan started");
+    });
 
     // a scan without the order sweep leaves no copies of its load order files under the run
     static void PlainScanCase(PyDict ka) => Case("bundle: the load order files of a scan without an order sweep are in the bundle, as the plan froze them", () =>

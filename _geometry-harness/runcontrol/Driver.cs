@@ -50,8 +50,17 @@ public sealed class Driver
         return planned != null && want != null && Py.Float(want) != Py.Float(planned) ? want : null;
     }
 
+    /// <summary>Why a scan does not start while a variable names another check registry: its plan is made from the build's own, so the named one would be dropped without a word. Null: none is named.</summary>
+    internal static string? OtherRegistry()
+    {
+        string variable = HarnessShared.CheckoutLayout.OverrideVariable(HarnessShared.CheckoutLayout.Piece.Registry);
+        return Environment.GetEnvironmentVariable(variable) is { } named && !string.IsNullOrWhiteSpace(named)
+            ? $"{variable} is set to {named}, but a scan always uses the check list and calibration of its own SkyWright build; clear {variable} and start the scan again, or start it from a copy of the build that holds that file as Data/{Path.GetFileName(Checkout.Registry)}." : null;
+    }
+
     public int Run(PipelineArgs a)
     {
+        if (OtherRegistry() is { } other) throw new Refusal(other);
         string outDir = PyPath.Str(a.Out!);
         string resolved = PyOrder.Fwd(PyPath.Resolve(outDir));
         // V1-7: the run folder sits under the Output Folder the modder chose, so this is the scan's answer, in the Start tab's words
