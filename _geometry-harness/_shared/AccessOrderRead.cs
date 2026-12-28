@@ -889,6 +889,12 @@ public sealed partial class AccessOrderRead
     static string BaseToken(AccessBaseRecord b) =>
         $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"));
 
+    /// <summary>What <see cref="NavToken"/> leaves out of a navmesh and the check goes by: the corners as they are stored (the token rounds them, and so does a <see cref="Vec3"/>'s own text), digested, and the triangle each door belongs to.
+    /// A place to stand can lie on a corner, and an NPC reaches a load door from its own triangle.</summary>
+    public static string NavExact(NavmeshGeometry g) =>
+        " corners " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(";", g.Vertices.Select(v => FormattableString.Invariant($"{v.X:R},{v.Y:R},{v.Z:R}"))))))[..16].ToLowerInvariant()
+        + " doors " + string.Join(" ", (g.DoorTriangles ?? []).Select(d => $"{d.Door}:{d.TriangleBeforeDoor}").Order(StringComparer.Ordinal));
+
     public static string NavToken(NavmeshGeometry g)
     {
         var sb = new StringBuilder();

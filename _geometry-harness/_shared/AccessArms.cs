@@ -148,7 +148,7 @@ public static class AccessArmCompare
                                                                              Func<AccessOrderRead.ViewRef, string?>? useInputs = null)
     {
         var u = new Dictionary<(AccessUnitKind, string), string>();
-        foreach (var (key, g) in v.Nav.Geo) u[(AccessUnitKind.WalkingGround, key)] = AccessOrderRead.NavToken(g);
+        foreach (var (key, g) in v.Nav.Geo) u[(AccessUnitKind.WalkingGround, key)] = AccessOrderRead.NavToken(g) + AccessOrderRead.NavExact(g);
         foreach (var r in v.Refs)
         {
             if (!r.Presence.Enabled) continue;
