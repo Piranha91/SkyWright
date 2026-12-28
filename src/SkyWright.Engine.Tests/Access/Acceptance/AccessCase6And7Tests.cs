@@ -309,9 +309,10 @@ public class AccessCase7UnassessedAndRecheckTests
                       "  PLAYER-ACCESS|sit|chairA|player|-|boxA: cause Cleared, use WorksAgain\n" +
                       "  PLAYER-ACCESS|sit|chairB|player|-|boxB: cause StillBlocks, use StillOutOfReach\n" +
                       "  PLAYER-ACCESS|sit|chairC|player|-|boxC: cause Cleared, use NotMeasured\n") +
-                     $"warning [boxA by {plugins[0].FileName}]: cleared, {each} work again, 0 still out, 0 not measured\n" +
-                     $"warning [boxB by {plugins[1].FileName}]: not cleared, 0 work again, {each} still out, 0 not measured\n" +
-                     $"warning [boxC by {plugins[2].FileName}]: cleared, 0 work again, 0 still out, {each} not measured\n",
+                     // the earlier scan proved boxes B and C to block only together with box A: the three warnings it gave, each once
+                     $"warning [boxA by {plugins[0].FileName} | boxB by {plugins[1].FileName}]: not cleared, 0 work again, {each} still out, 0 not measured\n" +
+                     $"warning [boxA by {plugins[0].FileName} | boxC by {plugins[2].FileName}]: cleared, 0 work again, 0 still out, {each} not measured\n" +
+                     $"warning [boxA by {plugins[0].FileName}]: cleared, {each} work again, 0 still out, 0 not measured\n",
                      s.RenderRecheck(before, rec, byIdentity: true));
     }
 }
