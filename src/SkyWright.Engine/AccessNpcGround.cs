@@ -107,7 +107,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
                 if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) { unmeasured.Add(one); first ??= mine; continue; }
                 band = band is null ? mine : Both(band, mine);
             }
-            if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name)));
+            if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name) { Faction = a.Faction }));
             else if (unmeasured.Count > 0 && a.Possible is { } its && !ofList.TryAdd(its.List, unmeasured)) ofList[its.List].AddRange(unmeasured);
             else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? new(p.List, 0, p.Npcs) : new(a.Name)));
         }
@@ -206,7 +206,11 @@ public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor?
 }
 
 /// <summary>One NPC a head-room row does not speak for, or one levelled list that can place such NPCs: then how many of its possible NPCs (<paramref name="Open"/> of <paramref name="All"/>); 0 of 0 for an NPC.</summary>
-public sealed record AccessOpenFor(string Name, int Open = 0, int All = 0);
+public sealed record AccessOpenFor(string Name, int Open = 0, int All = 0)
+{
+    /// <summary>As <see cref="AccessUseActor.Faction"/>.</summary>
+    public bool Faction { get; init; }
+}
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
 public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
@@ -1110,10 +1114,9 @@ public sealed partial class AccessNpcGround
     }
 
     /// <summary>Where a strict reach (<paramref name="inside"/>) ends on a way to <paramref name="goal"/>: of the steps out of it the links and the step
-    /// allow, those stopped only for want of head room, one solid with its height above the navmesh (null: none). In this order: the lowest from which a way to the
-    /// goal needs nothing but head room; where the reach is at the goal already, the lowest that hangs over the last stretch (<paramref name="overUse"/>), as high as it hangs there, or none;
-    /// the lowest whose step leads to the goal for the generous walk, whatever else is on that way; the lowest of all, where none of them does.</summary>
-    public (int Owner, float Height)? HeadRoomAtEdge(IReadOnlySet<int> inside, IReadOnlySet<int> goal, Func<IEnumerable<(int Owner, float Height)>> overUse, int? except)
+    /// allow, those stopped only for want of head room, one solid with its height above the navmesh and how it was chosen (null: none), in the order of <see cref="HeadRoomChoice"/>.
+    /// <paramref name="overUse"/>: what hangs over the last stretch at the goal, as high as it hangs there.</summary>
+    public (int Owner, float Height, HeadRoomChoice By)? HeadRoomAtEdge(IReadOnlySet<int> inside, IReadOnlySet<int> goal, Func<IEnumerable<(int Owner, float Height)>> overUse, int? except)
     {
         var stops = new List<(EdgeStep Step, (int Owner, float Height) At)>();
         var body = Body(AccessPass.Strict);
@@ -1129,12 +1132,29 @@ public sealed partial class AccessNpcGround
         var on = LeadingOn(inside, goal, stops.Select(s => s.Step), moves);
         bool Taken(int from, int to) => WideMoves(from, moves).Contains(to);
         var tried = new HashSet<int>();
-        foreach (var (e, at) in stops) if (Taken(e.From, e.To) && on.Contains(e.To) && NeedsOnlyHeadRoom(e, goal, on, tried, moves, except)) return at;
+        foreach (var (e, at) in stops) if (Taken(e.From, e.To) && on.Contains(e.To) && NeedsOnlyHeadRoom(e, goal, on, tried, moves, except)) return (at.Owner, at.Height, HeadRoomChoice.OnlyHeadRoom);
         if (goal.Any(inside.Contains))
-            return overUse().Where(o => stops.Any(s => s.At.Owner == o.Owner)).OrderBy(o => o.Height).ThenBy(o => o.Owner).Select(o => ((int, float)?)o).FirstOrDefault();
-        if (OnRoute(stops.Select(s => (s.Step.From, s.Step.To, s.At)), Taken, on) is { } route) return route;
+            return overUse().Where(o => stops.Any(s => s.At.Owner == o.Owner)).OrderBy(o => o.Height).ThenBy(o => o.Owner).Select(o => ((int, float, HeadRoomChoice)?)(o.Owner, o.Height, HeadRoomChoice.LastStretch)).FirstOrDefault();
+        if (OnRoute(stops.Select(s => (s.Step.From, s.Step.To, s.At)), Taken, on) is { } route) return (route.Owner, route.Height, HeadRoomChoice.LeadsOn);
         // no step is shown to lead on. One the generous walk does not take says nothing of where it leads, so the lowest solid is named and no route is claimed
-        return stops[0].At;
+        return (stops[0].At.Owner, stops[0].At.Height, HeadRoomChoice.NoRouteShown);
+    }
+
+    /// <summary>How the solid a head-room reason names was chosen, those of <see cref="HeadRoomAtEdge"/> in the order it asks: what may be said of the way past that solid differs.</summary>
+    public enum HeadRoomChoice
+    {
+        /// <summary>The lowest from which a way to the goal needs nothing but head room.</summary>
+        OnlyHeadRoom,
+        /// <summary>The walk is at the goal's ground already: the lowest over the last stretch.</summary>
+        LastStretch,
+        /// <summary>The lowest whose own step the generous walk takes and that leads on to the goal, whatever else is on that way.</summary>
+        LeadsOn,
+        /// <summary>The lowest of all: no way from there to the goal was found, and none is claimed.</summary>
+        NoRouteShown,
+        /// <summary>It hangs over the place an NPC starts at or comes in at, and no way from there to the goal is shown.</summary>
+        AtStart,
+        /// <summary>It hangs over such a place, and the way on from there is shown, or the place is the goal itself.</summary>
+        StartOnWay,
     }
 
     /// <summary>The first of <paramref name="stops"/> (lowest first) whose own step the generous walk takes and whose far end leads on to the goal (null: none). Two steps
@@ -2526,6 +2546,53 @@ public sealed partial class AccessNpcGround
     /// within <paramref name="window"/> of its height. With no bound in plan the pieces answer it by their heights.</summary>
     public bool Reaches(IReadOnlySet<int> reach, Vector3 p, float band, float window) =>
         Tabled && float.IsPositiveInfinity(band) && reach is AccessNpcReach r ? r.AtHeight(p.Z, window, _samples) : Near(p, band, window).Any(reach.Contains);
+
+    /// <summary>The height of the walking ground nearest <paramref name="p"/> in plan of that within <paramref name="window"/> of the height <paramref name="at"/>
+    /// and no farther than <paramref name="within"/> in plan (null: there is none).</summary>
+    public float? NearestHeight(Vector2 p, float at, float window, float within)
+    {
+        float D(int k) => Vector2.Distance(new(_samples[k].P.X, _samples[k].P.Y), p);
+        var there = (Tabled ? AtHeight(at, window) : EverySample().Where(k => MathF.Abs(_samples[k].P.Z - at) <= window)).Where(k => D(k) <= within).ToList();
+        return there.Count == 0 ? null : _samples[there.MinBy(D)].P.Z;
+    }
+
+    /// <summary>How far <paramref name="p"/> is in plan from the navmesh itself, of each triangle the part within <paramref name="window"/> of the
+    /// height <paramref name="at"/> (0: over it; null: there is none). The looked-at spots are up to half a square's diagonal farther.</summary>
+    public float? PlanDistance(Vector2 p, float at, float window)
+    {
+        float? best = null;
+        foreach (var n in _stored.Values)
+        {
+            // a slope is cut to the heights asked about before its nearest place is looked for: its nearest place can lie outside them and a place farther along it not
+            var part = Cut(Cut([n.A, n.B, n.C], 1, at - window), -1, -(at + window));
+            if (part.Count == 0) continue;
+            float d = float.MaxValue; bool left = true, right = true;
+            for (int i = 0; i < part.Count; i++)
+            {
+                Vector2 from = new(part[i].X, part[i].Y), along = new Vector2(part[(i + 1) % part.Count].X, part[(i + 1) % part.Count].Y) - from, to = p - from;
+                float l = along.LengthSquared(), t = l <= 1e-12f ? 0 : Math.Clamp(Vector2.Dot(to, along) / l, 0, 1), side = along.X * to.Y - along.Y * to.X;
+                d = MathF.Min(d, Vector2.Distance(to, along * t));
+                left &= side >= 0; right &= side <= 0;
+            }
+            // on the inner side of every edge the point is over it; on the line of all of them at once it is not
+            if (left != right) d = 0;
+            if (!(d >= best)) best = d;
+        }
+        return best;
+
+        // the part of a polygon where way * z is not under least
+        static List<Vector3> Cut(List<Vector3> of, float way, float least)
+        {
+            var kept = new List<Vector3>();
+            for (int i = 0; i < of.Count; i++)
+            {
+                Vector3 a = of[i], b = of[(i + 1) % of.Count]; float ha = way * a.Z - least, hb = way * b.Z - least;
+                if (ha >= 0) kept.Add(a);
+                if (ha >= 0 != hb >= 0) kept.Add(Vector3.Lerp(a, b, ha / (ha - hb)));
+            }
+            return kept;
+        }
+    }
 
     /// <summary>The height of the walking ground nearest a point in plan (0: the room has none).</summary>
     public float NearestHeight(Vector2 p)

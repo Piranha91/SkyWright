@@ -72,7 +72,7 @@ public class AccessContractTests
     }
 
     /// <summary>A sample value for a placeholder: a number for a measured number, else the name in angle brackets.</summary>
-    internal static string Sample(string p) => NotAssessedReason.Numeric.Contains(p) ? "12" : $"<{p}>";
+    internal static string Sample(string p) => NotAssessedReason.Numeric.Contains(p) ? "12" : p == NotAssessedReason.ChosenPart ? "OnlyHeadRoom" : $"<{p}>";
 
     [Fact]
     public void Every_not_assessed_code_has_two_parts_its_measured_values_and_a_place_in_the_fixed_order()

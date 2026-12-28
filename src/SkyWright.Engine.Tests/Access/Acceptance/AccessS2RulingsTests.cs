@@ -131,7 +131,7 @@ public class AccessS2RulingsTests
 
     /// <summary>The hall with its west door, a chair at x 800 and a second load door in the east wall; an evaluated plugin's
     /// navmesh makes the links across x = 576 lead east only (or leaves them both ways).</summary>
-    static (Scene S, AccessCheckResult R, FixtureRef West, FixtureRef East, FixtureRef Chair, string? Guest) TwoDoors(string prefix, bool oneWay, bool guest = false)
+    static (Scene S, AccessCheckResult R, FixtureRef West, FixtureRef East, FixtureRef Chair, string? Guest) TwoDoors(string prefix, bool oneWay, bool guest = false, float up = 34)
     {
         var s = new Scene(prefix);
         var m = s.F.Master;
@@ -141,7 +141,7 @@ public class AccessS2RulingsTests
         var (east, _) = m.LoadDoors(hall, new Vector3(1016, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(950, 256, 0),
                                     annex, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
         s.L(east, "east door");
-        var chair = s.Chairs(hall, 1, 800, 800, 440)[0];
+        var chair = s.Chairs(hall, 1, 800, 800, 440, s.F.Chair("Chair", [new FixtureEntry(new Vector3(0, -2, up), 0, "Sit", "Front")]))[0];
         s.Focus(chair, east, s.HallDoor!);
         string? cook = null;
         if (guest)
@@ -176,6 +176,15 @@ public class AccessS2RulingsTests
                      s.Sub(r.Uses.Single(u => u.Use.Target == west.Key.ToString()).Outcome.Reason!.Sentence));
         Assert.Equal("Accessible", Line(s, r, east));
         Assert.Equal("Accessible", Line(s, r, chair));
+    }
+
+    /// <summary>A seat far over the navmesh is no place an NPC has walked to, so it is not named as one with no way back to the door.</summary>
+    [Fact]
+    public void A_seat_far_over_the_navmesh_is_not_named_as_a_place_with_no_way_back()
+    {
+        var (s, r, west, _, _, _) = TwoDoors("Ar9", oneWay: true, up: 400);
+        using var _s = s;
+        Assert.DoesNotContain("NpcWayBackOneWay", Line(s, r, west), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -327,18 +336,80 @@ public class AccessS2RulingsTests
         Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, given.Status.UseWhy, alone?.TrimStart()), (asked.Cause, asked.Use, asked.UseWhy, asked.CauseWhy));
     }
 
+    /// <summary>The same scan where the fix is one of the mods compared. Named as the fix, the box is answered as gone and the chair as not measured, and why; not named, nothing is
+    /// compared and the row says which mods differ. The answers are the same where the result was put together afterwards, as from saved rooms.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_fix_among_the_mods_compared_is_answered_only_where_it_is_named_as_the_fix(bool named)
+    {
+        var (s, chairs, boxes, m, plugins, fix) = Alcoves(named ? "Arg" : "Arh", boxCAlone: true);
+        using var _s = s;
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
+        var input = s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before) with { FixPlugins = named ? [fix.FileName] : [] };
+        var after = NpcAccessCheck.Run(input);
+        var given = Assert.Single(after.BaseAnswers, r => r.Use.Target == chairs[2].Key.ToString() && r.Cause == boxes[0].Key.ToString());
+        var now = after.Uses.Single(u => u.Use.Equals(given.Use));
+        string refused = AccessConfigurationIdentity.RefuseComparison(before.Configuration!, after.Configuration!)!.Text;
+        Assert.Contains(fix.FileName, refused);
+        Assert.Equal(named ? (CauseStatus.Cleared, UseStatus.NotMeasured, now.Outcome.Reason!.Sentence) : (CauseStatus.NotMeasured, UseStatus.NotMeasured, refused),
+                     (given.Status!.Cause, given.Status.Use, given.Status.UseWhy));
+        Assert.Equal(AccessJson.Write(after.BaseAnswers), AccessJson.Write(NpcAccessCheck.AnswerEarlier(input, after with { BaseAnswers = [] }).BaseAnswers));
+    }
+
+    /// <summary>A plugin of the same name whose file was changed since is compared with no fix named: the box it no longer places is answered as gone.</summary>
+    [Fact]
+    public void An_edited_plugin_of_the_same_name_is_compared_with_no_fix_named()
+    {
+        var (s, chairs, boxes, m, plugins, _) = Alcoves("Ari", boxCAlone: true);
+        using var _s = s;
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
+        var cell = plugins[0].Cell(boxes[0].Room!); cell.Temporary.Concat(cell.Persistent).OfType<Mutagen.Bethesda.Skyrim.PlacedObject>().Single(o => o.FormKey == boxes[0].Key).IsDeleted = true;
+        s.Order.Rewrite(plugins[0]);
+        var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins], baseResult: before));
+        var given = Assert.Single(after.BaseAnswers, r => r.Use.Target == chairs[2].Key.ToString() && r.Cause == boxes[0].Key.ToString());
+        Assert.Equal(CauseStatus.Cleared, given.Status!.Cause);
+        Assert.NotEqual(UseStatus.StillOutOfReach, given.Status.Use);
+    }
+
+    /// <summary>A saved result that says nothing was compared and holds answers all the same contradicts itself: what its scan found is kept whole, no answer of the comparison is, and it says why.</summary>
+    [Fact]
+    public void A_result_whose_comparison_contradicts_itself_keeps_its_findings_and_gives_no_answer()
+    {
+        var (s, _, _, m, plugins, _) = Alcoves("Arj", boxCAlone: true);
+        using var _s = s;
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
+        var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins], baseResult: before));
+        Assert.NotEmpty(after.BaseAnswers);
+        string own = AccessJson.Write(after with { BaseAnswers = [] });
+        var read = AccessJson.Read<AccessCheckResult>(AccessJson.Write(after with { NothingCompared = "Nothing was compared with the earlier scan: its result file is no longer there." }));
+        Assert.Empty(read.BaseAnswers);
+        Assert.True(read.ComparisonContradicted);
+        Assert.Equal(AccessCheckResult.ComparisonContradictsItself, read.NothingCompared);
+        Assert.Equal(own, AccessJson.Write(read with { NothingCompared = null }));
+        // a result that holds only one of the two contradicts nothing
+        Assert.Equal((false, after.BaseAnswers.Count), (AccessJson.Read<AccessCheckResult>(AccessJson.Write(after)).ComparisonContradicted, AccessJson.Read<AccessCheckResult>(AccessJson.Write(after)).BaseAnswers.Count));
+        Assert.False(AccessJson.Read<AccessCheckResult>(AccessJson.Write(after with { BaseAnswers = [], NothingCompared = "Nothing was compared with the earlier scan: its result file is no longer there." })).ComparisonContradicted);
+    }
+
     [Fact]
     public void An_earlier_results_rows_are_answered_still_blocks_no_longer_present_and_not_assessed_with_the_reason()
     {
-        var (s, chairs, _, m, plugins, fix) = Alcoves("Ar9");
+        var (s, chairs, boxes, m, plugins, fix) = Alcoves("Ar9");
         using var _s = s;
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
         Assert.Empty(before.BaseAnswers);
-        var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before));
+        var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before) with { FixPlugins = [fix.FileName] });
         string Say(FixtureRef chair) => string.Join(" / ", after.BaseAnswers.Where(a => a.Use.Target == chair.Key.ToString()).Select(a => s.Sub($"{a.Cause}: {a.Status!.Cause}, {a.Status.Use}{(a.Status.UseWhy is null ? "" : ", with a reason")}")));
         Assert.Equal("boxA: Cleared, WorksAgain", Say(chairs[0]));
         Assert.Equal("boxB: StillBlocks, StillOutOfReach, with a reason", Say(chairs[1]));
         Assert.Equal("boxC: Cleared, NotMeasured, with a reason", Say(chairs[2]));
-        Assert.Equal("boxD: StillBlocks, StillOutOfReach, with a reason", Say(chairs[3]));
+        // taking box D out alone is only likely to open the way: box B stands on a short way to chair D. With box B out as well it is proved.
+        Assert.Equal("boxD: NotMeasured, StillOutOfReach, with a reason", Say(chairs[3]));
+        var ofD = Assert.Single(after.BaseAnswers, a => a.Use.Target == chairs[3].Key.ToString());
+        Assert.StartsWith("It is not shown to block: ", ofD.Status!.CauseWhy);
+        Assert.Contains($"({boxes[1].Key}) stands on a short way over the navmesh to ", ofD.Status.CauseWhy);
+        var d = Assert.Single(after.Uses, u => u.Use.Target == chairs[3].Key.ToString());
+        Assert.Equal(["Likely: boxD", "Proved: boxB + boxD"], d.Repairs.Select(r => $"{r.Strength}: {string.Join(" + ", r.Units.Select(u => s.Sub(u.Cause)).Order(StringComparer.Ordinal))}").Order(StringComparer.Ordinal));
     }
 }

@@ -388,7 +388,7 @@ public sealed class AccessWords
                     var said = members.Select(m => m.Outcome.Reason!.Parts[part]).Distinct(StringComparer.Ordinal).ToList();
                     return said.Count == 1 ? said[0] : many;
                 }
-                var words = NotAssessedReason.Of(g.Key.Code, first.Parts.Select(p => (p.Key, p.Key switch
+                var words = first.With(first.Parts.Select(p => (p.Key, p.Key switch
                 {
                     "target" => One("target", $"these {members.Count} objects"),
                     "actor" => One("actor", "each NPC here"),

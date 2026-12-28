@@ -62,7 +62,7 @@ public class AccessCase6AlternativesTests
         if (cal == Cal.Test)
             s.Check(half, new Expect().Warnings(1)
                      .Finding($"finding Alternatives [north box by {north.FileName}] or likely [south box by {south.FileName}] npc 1 player 1")   // after output (turn 20): with the south box alone gone the north box stands on a short way
-                     .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
+                     .Npc(1, (1, Lost(Step.OnTheWay)))
                      .Player(1, (1, Lost(Step.StanceReached)))
                      .Totals(1, 2, 1, 1), run);
         else
@@ -185,9 +185,11 @@ public class AccessCase6AlternativesTests
         var run = s.Run(half, Cal.Test, [s.F.Master, close, bridge, block]);
         s.Check(half, new Expect().Warnings(1)
                  .Finding($"finding Alternatives [blocking box by {block.FileName}] or likely [closing box by {close.FileName}] npc 1 player 1")   // after output (turn 20): with the closing box alone gone the blocking box stands on a short way
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none"))
+                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [blocking box] Proved or [closing box] Likely; needed: none"))
                  .Player(1, (1, Lost(Step.StanceReached) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none")),
                 run, Show.Warnings | Show.Uses | Show.Repairs);
+        // why the closing box is only likely: with it alone gone the blocking box stands on a short way, and whether NPCs walk round it is not measured
+        Assert.Equal(NotAssessedCode.NpcWayRoundUnmeasured, run.Npc!.Uses.Single(u => s.InFocus(u.Use.Target)).Repairs.Single(x => x.Strength == RepairStrength.Likely).Unknown?.Code);
     }
 }
 
@@ -215,7 +217,7 @@ public class AccessCase7UnassessedAndRecheckTests
         var r = s.L(rock.Place(hall, s.F.UnreadStatic("Rock", (new Vector3(-16, -64, 0), new Vector3(16, 64, 256))), new Vector3(544, 448, 0)), "rock");
         var run = s.Run(half, cal, [s.F.Master, rock]);
         s.Check(half, new Expect().Warnings(0)
-                 .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair)))))
+                 .Npc(1, (1, NA(cal == Cal.Test ? Step.OnTheWay : Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("file", "Meshes\\ac7a\\unread_rock.nif"), ("why", "no file of this path is in the load order"), ("target", s.Name(chair)))))
                  .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair))))),
                 run, Show.Warnings | Show.Uses);
     }
@@ -295,7 +297,7 @@ public class AccessCase7UnassessedAndRecheckTests
         fix.Remove(boxes[2]);
         s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256))), new Vector3(896, 392, 0)), "crate");
         var before = s.Run(half, Cal.Test, [s.F.Master, .. plugins]);
-        var after = s.Input(Cal.Test, [s.F.Master, .. plugins, fix]);
+        var after = s.Input(Cal.Test, [s.F.Master, .. plugins, fix], baseResult: before.Npc) with { FixPlugins = [fix.FileName] };
         var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), half == Half.Both ? PlayerAccessCheck.Run(after) : null, fixPlugins: [fix.FileName]);
         Assert.Null(rec.Refusal);
         int each = half == Half.Both ? 2 : 1;
@@ -307,9 +309,10 @@ public class AccessCase7UnassessedAndRecheckTests
                       "  PLAYER-ACCESS|sit|chairA|player|-|boxA: cause Cleared, use WorksAgain\n" +
                       "  PLAYER-ACCESS|sit|chairB|player|-|boxB: cause StillBlocks, use StillOutOfReach\n" +
                       "  PLAYER-ACCESS|sit|chairC|player|-|boxC: cause Cleared, use NotMeasured\n") +
-                     $"warning [boxA by {plugins[0].FileName}]: cleared, {each} work again, 0 still out, 0 not measured\n" +
-                     $"warning [boxB by {plugins[1].FileName}]: not cleared, 0 work again, {each} still out, 0 not measured\n" +
-                     $"warning [boxC by {plugins[2].FileName}]: cleared, 0 work again, 0 still out, {each} not measured\n",
+                     // the earlier scan proved boxes B and C to block only together with box A: the three warnings it gave, each once
+                     $"warning [boxA by {plugins[0].FileName} | boxB by {plugins[1].FileName}]: not cleared, 0 work again, {each} still out, 0 not measured\n" +
+                     $"warning [boxA by {plugins[0].FileName} | boxC by {plugins[2].FileName}]: cleared, 0 work again, 0 still out, {each} not measured\n" +
+                     $"warning [boxA by {plugins[0].FileName}]: cleared, {each} work again, 0 still out, 0 not measured\n",
                      s.RenderRecheck(before, rec, byIdentity: true));
     }
 }

@@ -47,9 +47,9 @@ public class AccessHeadRoomTests
     /// <summary>The hall with the guest by its west door and the chair by its east wall, and a beam a selected plugin lays
     /// across the whole hall at x 584..616, its underside <paramref name="underside"/> units over the floor, 16 u deep; the
     /// guest's standing height unreadable when <paramref name="heightUnread"/>.</summary>
-    /// <summary>A use's outcome as one line: kind, step, and the reason's code and values, a reference named by its label.</summary>
+    /// <summary>A use's outcome as one line: kind, step, and the reason's code and values but the one no sentence prints (which rule chose the object), a reference named by its label.</summary>
     internal static string Line(Scene s, AccessUseResult u) => s.Sub(System.Text.RegularExpressions.Regex.Replace(
-        u.Outcome.Kind + " at " + u.Outcome.Step + (u.Outcome.Reason is { } why ? ": " + why.Code + " " + string.Join(" ", why.Parts.Select(p => p.Key + "=" + p.Value)) : ""),
+        u.Outcome.Kind + " at " + u.Outcome.Step + (u.Outcome.Reason is { } why ? ": " + why.Code + " " + string.Join(" ", why.Parts.Where(p => p.Key != "chosen").Select(p => p.Key + "=" + p.Value)) : ""),
         @"(?<==)[^=]*? \(([0-9A-Fa-f]{6}:[^)]+)\)", "$1"));
 
     static string Beam(string prefix, float underside, AccessCalibration? cal, bool heightUnread = false)

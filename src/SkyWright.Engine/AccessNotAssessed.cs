@@ -191,8 +191,11 @@ public sealed record NotAssessedReason
     /// <summary>The form of <see cref="OtherForms"/> the reason reads in; null for the code's own template.</summary>
     readonly (string Established, string StillOpen)? form;
 
-    NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts, (string, string)? form)
-    { Code = code; Parts = parts; this.form = form; }
+    /// <summary>Read from a file that does not say, in a way this version can read, how the object of a head-room reason lies to a way to the target: the reason claims no way (<see cref="Earlier"/>).</summary>
+    readonly bool earlier;
+
+    NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts, (string, string)? form, bool earlier = false)
+    { Code = code; Parts = parts; this.form = form; this.earlier = earlier; }
 
     /// <summary>Make a reason. Each placeholder of the code's template must be given exactly, and nothing else; a value that
     /// is a measured number (<see cref="Numeric"/>) must be a number.</summary>
@@ -209,7 +212,17 @@ public sealed record NotAssessedReason
         }
         // how far the NPC gets is said after any reason
         bool far = dict.Remove(ReachedPart, out var reached);
+        // how a head-room reason's object was chosen is saved with it and printed nowhere
+        string? chosen = null, owner = null;
         var want = Placeholders(code);
+        if (HeadRoomCodes.Contains(code))
+        {
+            dict.Remove(ChosenPart, out chosen); dict.Remove(OwnerPart, out owner); want.Remove(ChosenPart);
+            if (dict.TryGetValue("height", out var high) && Height(high) is null)
+                throw new ArgumentException($"the not-assessed reason {code} needs a number for height, and was given '{high}'");
+            if (!SaysHowItLies(chosen, dict.ContainsKey))
+                throw new ArgumentException($"the not-assessed reason {code} does not say how its object was chosen, or was given parts that say otherwise ({chosen ?? "nothing"}: {string.Join(", ", dict.Keys)})");
+        }
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
         if (code == NotAssessedCode.NpcWallUnmeasured && dict.ContainsKey(AtUsePart)) want.Add(AtUsePart);
@@ -218,22 +231,119 @@ public sealed record NotAssessedReason
         {
             // another form of the code, chosen by exactly the values it was given
             string[] beside = [HeldPart, "passed", "refused", AtUsePart];
-            bool bed = (dict.ContainsKey("furniture") || dict.ContainsKey("floor") || dict.ContainsKey(AtUsePart)) && want.Overlaps(beside);
+            bool bed = (HeadRoomForm.Any(dict.ContainsKey) || dict.ContainsKey("furniture") || dict.ContainsKey("floor") || dict.ContainsKey(AtUsePart) || code == NotAssessedCode.EntryBandUnmeasured) && want.Overlaps(beside);
             form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(bed ? dict.Keys.Except(beside) : dict.Keys));
             if (form is null)
                 throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
         }
         if (far) dict.Add(ReachedPart, reached!);
+        if (chosen is not null) dict.Add(ChosenPart, chosen);
+        if (owner is not null) dict.Add(OwnerPart, owner);
         return new NotAssessedReason(code, dict, form);
     }
 
     /// <summary>The part, allowed beside every code, that says how far an NPC followed from another room gets before what the reason names stops it.</summary>
     public const string ReachedPart = "reached";
 
+    /// <summary>The part of a head-room reason that says by which rule its object was chosen (<see cref="AccessNpcGround.HeadRoomChoice"/>): what may be said of the way past it depends on that.
+    /// A file saved before the rule was kept lacks it.</summary>
+    public const string ChosenPart = "chosen";
+    /// <summary>Which way another storey's navmesh lies from the height a seat is used from.</summary>
+    public const string Lower = "lower", Higher = "higher";
+    /// <summary>The part of a head-room reason that names the faction the target belongs to, for a reader of the file.</summary>
+    public const string OwnerPart = "owner";
+    /// <summary>The reasons that name an object an NPC may be too tall for.</summary>
+    public static readonly IReadOnlySet<NotAssessedCode> HeadRoomCodes = new HashSet<NotAssessedCode>
+        { NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread };
+
+    /// <summary>The parts that say how the object of a head-room reason lies to a way to the target.</summary>
+    static readonly string[] HowItLies = ["approach", "edge", "starter", "door", "link", "only"];
+
+    /// <summary>Whether <paramref name="chosen"/> is a rule this version knows and the parts that say how the object lies to a way are those that go with it, no fewer and no more.</summary>
+    static bool SaysHowItLies(string? chosen, Func<string, bool> has)
+    {
+        string lies = string.Join(" ", HowItLies.Where(has));
+        return chosen switch
+        {
+            nameof(AccessNpcGround.HeadRoomChoice.OnlyHeadRoom) or nameof(AccessNpcGround.HeadRoomChoice.LastStretch) or nameof(AccessNpcGround.HeadRoomChoice.StartOnWay) => lies == "",
+            nameof(AccessNpcGround.HeadRoomChoice.LeadsOn) => lies == "approach",
+            nameof(AccessNpcGround.HeadRoomChoice.NoRouteShown) => lies == "edge",
+            nameof(AccessNpcGround.HeadRoomChoice.AtStart) => lies is "starter link" or "door link" or "door only",
+            _ => false,
+        };
+    }
+
+    /// <summary>The part an <see cref="NotAssessedCode.EarlierScanWithoutValues"/> made of a saved head-room reason without a height carries: the code the file gave it. Where the file holds a part of
+    /// that name already, or a longer one with underscores, those stay and this one's name is longer than any of them by an underscore.</summary>
+    const string WasPart = "was";
+
+    /// <summary>The longest of <paramref name="names"/> that is <see cref="WasPart"/> with any number of underscores after it.</summary>
+    static string? LastWas(IEnumerable<string> names) => names.Where(n => n.StartsWith(WasPart, StringComparison.Ordinal) && n.AsSpan(WasPart.Length).TrimEnd('_').IsEmpty).MaxBy(n => n.Length);
+
+    /// <summary>A height as a sentence says it; null where the text is no number, or one too large to be said.</summary>
+    static float? Height(string? text) => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && float.IsFinite(h) ? h : null;
+
+    /// <summary>The head-room code a reason carries in <see cref="WasPart"/>, with the parts the first file held; null where it carries none.</summary>
+    static (NotAssessedCode Code, Dictionary<string, string> Parts)? Was(IEnumerable<KeyValuePair<string, string>> parts)
+    {
+        var held = parts.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        // the longest name of that kind is the one this version wrote, whatever shorter ones the first file held or left out
+        if (LastWas(held.Keys) is not { } name || !held.Remove(name, out var value) || !Enum.TryParse<NotAssessedCode>(value, out var code) || !HeadRoomCodes.Contains(code)) return null;
+        return (code, held);
+    }
+
+    /// <summary>A LEGACY RECOGNISER, for files written before <see cref="OwnerPart"/> was saved (commit 57574e8d): the whole of the actor as the check then wrote a faction that owns the target, "the faction", its editor
+    /// id or key, and its key in brackets. Anything before, after or between is no such text. A newer file is read by its owner part and never by this.</summary>
+    static readonly Regex LegacyFaction = new(@"^the faction (?<name>[^\s()]+|(?i:[0-9A-F]{6}):(?:(?!\.es[mpl]).)+\.es[mpl]) \((?<key>(?i:[0-9A-F]{6}):(?:(?!\.es[mpl]).)+\.es[mpl])\)\z", RegexOptions.CultureInvariant);
+
+    /// <summary>A head-room reason from a file that does not say how its object lies to a way to the target, or says it in a way this version cannot read: what that scan measured, and that it is not
+    /// recorded whether a way passes under the object. Every part the file held is kept as it stands, so that a file written from this one says no more than the first did; the words are decided anew
+    /// at every reading. Without a height it is an <see cref="NotAssessedCode.EarlierScanWithoutValues"/>.
+    /// Only for results saved without <see cref="ChosenPart"/>, which <see cref="Of"/> no longer lets a check make. It goes, with its fixture, when the head-room rule raises the number of the saved
+    /// format: older files are then refused as another version.</summary>
+    static NotAssessedReason Earlier(NotAssessedCode code, IReadOnlyDictionary<string, string> parts)
+    {
+        bool Has(string name) => parts.TryGetValue(name, out var v) && !string.IsNullOrWhiteSpace(v);
+        string actor = parts.GetValueOrDefault("actor") ?? "", owner = Has(OwnerPart) ? parts[OwnerPart] : "";
+        bool nobody = code == NotAssessedCode.NpcNoneTiedToUse, ownerAlone = owner.Length > 0 ? owner == actor : code == NotAssessedCode.NpcHeightUnread && LegacyFaction.IsMatch(actor);
+        // a text that speaks of a faction and is not the one the check wrote: whose height was not read cannot be told from it
+        bool unclear = !nobody && !ownerAlone && owner.Length == 0 && actor.Contains("the faction ", StringComparison.OrdinalIgnoreCase);
+        bool walk = !nobody && !ownerAlone && !unclear;
+        string its = Has("target") ? " {target}" : " The target";   // begins a sentence
+        string beside = owner.Length > 0 && !ownerAlone ? its + " belongs to {owner}, and that scan did not list its members." : "";
+        var kept = new SortedDictionary<string, string>(parts.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal);
+        if (Height(parts.GetValueOrDefault("height")) is null)
+        {
+            kept[LastWas(kept.Keys) is { } last ? last + "_" : WasPart] = code.ToString();
+            return new NotAssessedReason(NotAssessedCode.EarlierScanWithoutValues, kept,
+                ("The earlier scan recorded that it did not settle the head room under {object} for " + (walk ? "the walk of {actor} to {target}" : "a walk to {target}") + (ownerAlone ? ", which belongs to {actor}." : ".") + beside,
+                 "It saved no clearance for it, nor how it lies to a route, so it cannot show whether a route to {target} passes under {object} or whether NPCs fit there."), earlier: true);
+        }
+        string whose = ownerAlone ? its + " belongs to {actor}, and that scan did not list its members."
+            : unclear ? " Which NPCs use {target} is not clear from what that scan saved."
+            : nobody ? " No NPC is tied to {target} in the records it read."
+            : code == NotAssessedCode.NpcHeightUnread ? " It could not read the height of {actor} from the load order."
+            : code == NotAssessedCode.NpcListUnread ? " Who {actor} is comes from a levelled list." + (Has("why") ? " {why}." : "") : "";
+        return new NotAssessedReason(code, kept,
+            ((walk ? "For the walk of {actor} to {target}" : "For a walk to {target}") + ", the earlier scan measured {height} units between the navmesh and {object} from {mod}." + whose + beside,
+             "It did not record whether a route to {target} passes under {object}."), earlier: true);
+    }
+
+    /// <summary>The same reason with how far a followed NPC gets (<see cref="ReachedPart"/>) in place of what it said of that.</summary>
+    internal NotAssessedReason WithReached(string reached) => With([.. Parts.Where(p => p.Key != ReachedPart).Select(p => (p.Key, p.Value)), (ReachedPart, reached)]);
+
+    /// <summary>A reason of the same code made from <paramref name="parts"/>. One read from an earlier file goes on claiming no way: made afresh, its parts would be asked again.</summary>
+    internal NotAssessedReason With((string Name, string Value)[] parts)
+    {
+        if (!earlier) return Of(Code, parts);
+        var held = parts.ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+        return Code == NotAssessedCode.EarlierScanWithoutValues && Was(held) is { } was ? Earlier(was.Code, was.Parts) : Earlier(Code, held);
+    }
+
     /// <summary>What this scan established, with its numbers and names.</summary>
-    public string Established => Fill((form ?? Templates[Code]).Established) + (Parts.TryGetValue(ReachedPart, out var reached) ? " " + reached : "");
+    public string Established => earlier ? (Parts.TryGetValue(ReachedPart, out var got) ? got + " " : "") + Fill(form!.Value.Established) : Fill((form ?? Templates[Code]).Established) + (Parts.TryGetValue(ReachedPart, out var reached) ? " " + reached : "");
     /// <summary>The one outcome still open and what it depends on.</summary>
-    public string StillOpen => SaidByTheLab.Contains(Code) && Parts.TryGetValue(HeldPart, out var said) ? said : Fill(form is { } f ? f.StillOpen : Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
+    public string StillOpen => earlier ? Fill(form!.Value.StillOpen) : SaidByTheLab.Contains(Code) && Parts.TryGetValue(HeldPart, out var said) ? said : Fill(form is { } f ? f.StillOpen : Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
     /// <summary>Both parts as one <see cref="AccessSentence"/>.</summary>
     public AccessSentence Words => new(Established, StillOpen);
     /// <summary>The sentence a modder reads: the two parts together.</summary>
@@ -257,10 +367,16 @@ public sealed record NotAssessedReason
 
     // head room is saved as it was measured and rounded only in the sentence: 129 u reads apart from the lab's 128 u
     string Values(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse or NotAssessedCode.NpcListUnread
-        && float.TryParse(Parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) ? MathF.Round(h).ToString(CultureInfo.InvariantCulture) : Parts[m.Groups[1].Value]);
+        && Height(Parts["height"]) is { } h ? MathF.Round(h).ToString(CultureInfo.InvariantCulture)
+        // an NPC with no name of its own is still an NPC to the reader: said by the plugin that adds it, while the part keeps its key
+        : earlier && !(Parts.TryGetValue(m.Groups[1].Value, out var held) && !string.IsNullOrWhiteSpace(held)) ? EarlierDefaults.GetValueOrDefault(m.Groups[1].Value, "it")
+        : m.Groups[1].Value == "starter" && Mutagen.Bethesda.Plugins.FormKey.TryFactory(Parts["starter"], out var unnamed) ? $"an NPC from {unnamed.ModKey.FileName}" : Parts[m.Groups[1].Value]);
 
     public bool Equals(NotAssessedReason? other) => other is not null && other.Code == Code && other.Parts.Count == Parts.Count
-                                                    && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && v == p.Value);
+                                                    // one that claims a way to the target and one that claims none are two
+                                                    && other.earlier == earlier && other.form == form
+                                                    // one object at one height is one reason, whichever rule chose it for a walk
+                                                    && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && (v == p.Value || p.Key == ChosenPart));
     public override int GetHashCode() => HashCode.Combine(Code, Sentence);
 
     /// <summary>What is said of a solid met on a way that also stands where the use is entered.</summary>
@@ -281,7 +397,8 @@ public sealed record NotAssessedReason
 
     static readonly Regex Placeholder = new(@"\{([a-z]+)\}", RegexOptions.CultureInvariant);
 
-    public static HashSet<string> Placeholders(NotAssessedCode code) => PlaceholdersOf(Templates[code]);
+    /// <summary>The values a reason of the code is made from: those its sentence prints, and for a head-room reason also how its object was chosen.</summary>
+    public static HashSet<string> Placeholders(NotAssessedCode code) => [.. PlaceholdersOf(Templates[code]), .. HeadRoomCodes.Contains(code) ? new[] { ChosenPart } : []];
 
     static HashSet<string> PlaceholdersOf((string Established, string StillOpen) t) =>
         Placeholder.Matches(t.Established + " " + t.StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
@@ -291,6 +408,36 @@ public sealed record NotAssessedReason
 
     const string Unsized = "The model of {object} from {mod} ({file}) in {place} could not be read ({why}), and {size}, so how far it reaches is not known.";
 
+    /// <summary>The parts of a head-room reason whose height was not measured on a way shown to lead to the target: they say where it was measured and what is not known of the way on.
+    /// Without one of them the height is on such a way.</summary>
+    static readonly string[] HeadRoomLink = ["approach", "edge", "link", "only"];
+    /// <summary>With them, the part that says a faction owns the target: a faction has no body, so what is not known is which NPC comes to use it.</summary>
+    static readonly string[] HeadRoomForm = [.. HeadRoomLink, "members"];
+    public static readonly (string, string) MembersNotListed = ("members", "this check does not list its members");
+    /// <summary>The object hangs over a step that leads on to the target, but every way past it also needs something besides head room.</summary>
+    public static readonly (string, string) OnOneApproach = ("approach", "one possible approach");
+    /// <summary>The object hangs where the walk ended, and no way from there to the target was found.</summary>
+    public static readonly (string, string) AtTheEdge = ("edge", "at the edge of the area this check's walk reached");
+    /// <summary>The only start is the target door's own arrival.</summary>
+    public static readonly (string Name, string Value) OnlyItsOwnDoor = ("only", "it measured no walk there");
+    /// <summary>Why no way is shown to lead from a start to the target.</summary>
+    public const string LinkSideUnknown = "it is not known which side of the seat an NPC gets in from", LinkBedSideUnknown = "it is not known which side of the bed an NPC gets in from",
+        LinkNoSide = "the record and the model of the seat name no side an NPC gets in from", LinkBedNoSide = "the record and the model of the bed name no side an NPC gets in from",
+        LinkOffNavmesh = "no navmesh was found where that object stands", LinkNoRoom = "no place was found there where an NPC's body fits",
+        LinkOutdoors = "the way goes on outdoors, where this check does not follow an NPC", LinkNoStart = "no place was found from which an NPC could set out there", LinkEnds = "every walk this check made from there ended before it";
+
+    /// <summary>The forms of a head-room reason whose way to the target is not shown. <paramref name="also"/> is what else was established, <paramref name="open"/> what is open.</summary>
+    static (string, string)[] Unlinked(string also, string open, bool withLinked = false)
+    {
+        const string height = "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh ", unshown = "This check could not show that the way from there leads to {target}, because {link}.";
+        (string, string)[] linked = withLinked ? [(height + "on the way to {target}." + also, open)] : [];
+        return [.. linked, (height + "on {approach} to {target}. Something besides head room on that approach is not settled either, so an NPC that gets under {object} may still not get to {target}." + also, open),
+                (height + "{edge}. This check could not trace a way from there to {target}." + also, open),
+                (height + "where {starter} is placed. " + unshown + also, open),
+                (height + "where {door} brings an NPC in. " + unshown + also, open),
+                (height + "where {door} brings an NPC in. This check knows of no other start for {target}, so {only}." + also, open)];
+    }
+
     const string WayRoundOpen = "Whether NPCs take the other way was not measured here; in the lab, an NPC whose straight way was closed by a plain box stopped at it and did not walk round it.";
 
     /// <summary>Further forms of a code, each in the two parts of plan 11.1, for a case the code's own template does not fit;
@@ -298,8 +445,39 @@ public sealed record NotAssessedReason
     /// <see cref="NotAssessedCode.LayerUnmeasured"/> for a surface the player would stand on (no {effect}: what is open is
     /// support); <see cref="NotAssessedCode.PlayerBodyUnmeasured"/> where no opening can be named (what is open is the room the
     /// player's body needs).</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)[]> OtherForms = new Dictionary<NotAssessedCode, (string, string)[]>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)[]> OtherForms = new AccessOnceTable<NotAssessedCode, (string, string)[]>
     {
+        [NotAssessedCode.NpcHeadRoomUnmeasured] =
+        [
+            .. Unlinked("", "Whether {actor}, walking there, can get under {object} depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there."),
+            // an NPC whose body the lab did not measure (AccessSentences.HeadRoomBodyUnmeasured): the nearest it did, that height on another
+            // body, or a kind of body never measured
+            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
+             "Whether {actor} walks under it is not known, because no NPC of that height was measured in the lab; the nearest in height there were {nearest} (1 is the usual height, race and own height together)."),
+            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
+             "Whether {actor} walks under it is not known, because that height, {scale}, was measured in the lab only on an NPC of another race height or own height setting."),
+            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
+             "Whether {actor} walks under it is not known, because no {body} was measured in the lab."),
+        ],
+        [NotAssessedCode.NpcHeightUnread] = [.. Unlinked(" The height of {actor} could not be read from the load order.",
+            "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is; nothing is said here for an NPC that runs there."),
+            // the target belongs to a faction, alone or beside NPCs whose height was not read
+            .. Unlinked(" {target} belongs to {actor}, and {members}.",
+            "Whether an NPC who comes to use {target} can get under {object} depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.", withLinked: true),
+            .. Unlinked(" The height of {actor} could not be read from the load order. {target} belongs to {faction}, and {members}.",
+            "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and for any other NPC who comes to use {target} on which NPC that is; nothing is said here for an NPC that runs there.", withLinked: true)],
+        [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" No NPC is tied to {target} in the records read.",
+            "Head room was judged for no one, so whether an NPC walks under {object} depends on which NPCs come to use {target}."),
+        [NotAssessedCode.NpcListUnread] = Unlinked(" Who {actor} is comes from a levelled list. {why}.",
+            "Whether {actor}, walking there, can get under {object} depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
+        // furniture whose only near navmesh is more than a step over or under its markers
+        [NotAssessedCode.NpcUsePointOffWalkingGround] = [(
+            "There is no navmesh near the furniture marker of {target}, in {place}, at the marker's own height: seen from above, the nearest navmesh is {height} units {way}.",
+            "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them]."), (
+            "There is no navmesh near any of the {markers} furniture markers of {target}, in {place}, at the markers' own height: at one of them, seen from above, the nearest navmesh is {height} units {way}.",
+            "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them]."), (
+            "There is no navmesh near {count} of the {markers} furniture markers of {target}, in {place}, at the markers' own height: at one of them, seen from above, the nearest navmesh is {height} units {way}.",
+            "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them].")],
         // navmesh lies over or under the place, too far off for an NPC to stand on it there
         [NotAssessedCode.NpcStartOffWalkingGround] = [(
             "{actor} starts at {start}, at a spot with no navmesh {searched} above or below it.",
@@ -323,7 +501,10 @@ public sealed record NotAssessedReason
             "Whether one of those ways is open depends on the shapes of those objects.")],
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = [(
             "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. How wide the navmesh is there could not be measured: it is too narrow for this check, or it folds or crosses over itself there.",
-            "Whether NPCs cross there depends on the game's pathfinding.")],
+            "Whether NPCs cross there depends on the game's pathfinding."), (
+            // wide enough for a body: the check's own spots are what stops its walk
+            "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. Together they are {across} units wide there, which is room enough for an NPC's body.",
+            "Whether NPCs get to {target} that way is not known, because this check could not follow it all the way.")],
         // the start or the target differs from before, or the way was cut before: no earlier way is claimed, and what differs is said
         [NotAssessedCode.NpcWayRoundUnmeasured] = [(
             "{object} stands on a short way over the navmesh to {target}, and another way there is still open; {change}.",
@@ -351,7 +532,7 @@ public sealed record NotAssessedReason
             OpenBeside), (
             "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; how much of the navmesh it stands on could not be measured, because {why}.",
             OpenBeside), (
-            "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there. {met}.",
+            "{object} from {mod} stands across {width} units of the navmesh on the way to {target}, and there is navmesh under it. {met}.",
             OpenPast), (
             "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; no navmesh was found under the line down its middle. {met}.",
             OpenBeside), (
@@ -381,17 +562,6 @@ public sealed record NotAssessedReason
         [NotAssessedCode.PlayerBodyUnmeasured] = [(
             "Every way to {target} found in this load order needs room for the player's body.",
             "Whether the player fits along it depends on the size of the player's body in the game.")],
-        // an NPC whose body the lab did not measure (AccessSentences.HeadRoomBodyUnmeasured): the nearest it did, that height on another
-        // body, or a kind of body never measured
-        [NotAssessedCode.NpcHeadRoomUnmeasured] =
-        [
-            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
-             "Whether {actor} walks under it is not known, because no NPC of that height was measured in the lab; the nearest in height there were {nearest} (1 is the usual height, race and own height together)."),
-            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
-             "Whether {actor} walks under it is not known, because that height, {scale}, was measured in the lab only on an NPC of another race height or own height setting."),
-            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
-             "Whether {actor} walks under it is not known, because no {body} was measured in the lab."),
-        ],
         // a bed is slept in, not sat on: {furniture} is given for a bed alone
         [NotAssessedCode.EntrySideSenseUnmeasured] = [(
             "The entry flags of {target} name the sides of the [{furniture}|{furniture}s] an NPC gets in from as {sides}.",
@@ -401,7 +571,12 @@ public sealed record NotAssessedReason
             "Whether NPCs reach [it|them] depends on where the game sends an NPC to such a {furniture}.")],
         [NotAssessedCode.EntryBandUnmeasured] = [(
             "The nearest navmesh to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s], is {distance} units from [it|them].",
-            "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")],
+            "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding."), (
+            // no distance is given: the navmesh is right there
+            "The navmesh runs up to the {side} entry of {target}.",
+            "Whether an NPC leaves it there to sit down depends on the game's pathfinding."), (
+            "The navmesh runs up to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s].",
+            "Whether an NPC leaves it there to lie down depends on the game's pathfinding.")],
     };
 
     /// <summary>The floor of a <see cref="NotAssessedCode.NpcGapUnmeasured"/> whose floor was read at every unit of the break.</summary>
@@ -474,7 +649,7 @@ public sealed record NotAssessedReason
     /// <summary>For the reasons about a measured quantity, the second part used when the calibration row holds a measured
     /// bracket (plan 11.1): what the lab saw at each end, {passed} and {refused}, and that the value lies between them. A
     /// reason given both values reads this form; without them it reads the "depends on" form of <see cref="Templates"/>.</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, string> MeasuredStillOpen = new Dictionary<NotAssessedCode, string>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, string> MeasuredStillOpen = new AccessOnceTable<NotAssessedCode, string>
     {
         [NotAssessedCode.PlayerBodyUnmeasured] = "In the lab the player passed an opening of {passed} units and was refused at {refused}; {width} lies between them.",
         [NotAssessedCode.PlayerStepUnmeasured] = "In the lab the player walked up a step of {passed} units and was stopped by one of {refused}; {height} lies between them.",
@@ -522,7 +697,7 @@ public sealed record NotAssessedReason
     /// <summary>How a reason from an earlier saved file reads when it lacks values this version states (plan 11.1): what was
     /// recorded, the value it saved none of, and what that value would show. Each is filled from the parts the earlier file did
     /// save; a part it lacks reads as a plain noun. A missing value never reads as a result.</summary>
-    static readonly IReadOnlyDictionary<NotAssessedCode, (string Recorded, string Missing, string Question)> EarlierReadings = new Dictionary<NotAssessedCode, (string, string, string)>
+    static readonly IReadOnlyDictionary<NotAssessedCode, (string Recorded, string Missing, string Question)> EarlierReadings = new AccessOnceTable<NotAssessedCode, (string, string, string)>
     {
         [NotAssessedCode.ShapeUnread] = ("an unread collision shape of {object} on the only way to {target}", "file path", "which file could not be read or why"),
         [NotAssessedCode.ShapeUnboundedInCell] = ("an unread collision shape of {object} in {place}", "file path", "which file could not be read or how far the shape reaches"),
@@ -552,10 +727,6 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
         [NotAssessedCode.NpcOtherWayUnmeasured] = ("{object} standing on the way to {target}", "place", "whether NPCs take another way round"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
-        [NotAssessedCode.NpcHeadRoomUnmeasured] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
-        [NotAssessedCode.NpcHeightUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
-        [NotAssessedCode.NpcNoneTiedToUse] = ("{object} over the navmesh on the way to {target}", "height", "whether NPCs walk under it"),
-        [NotAssessedCode.NpcListUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcOnlyCreatures] = ("that only {kinds} are tied to {target}", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcListEmpty] = ("that {list}, named for {target}, holds no NPC", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcWalkEndsBetweenBodies] = ("that the way to {target} is open for a narrower body than for a wider one", "name of the place", "whether NPCs get through"),
@@ -654,6 +825,7 @@ public sealed record NotAssessedReason
             bool untold = c == NotAssessedCode.NpcWallUnmeasured && !parts.ContainsKey("met") && !parts.ContainsKey(AtUsePart);
             try { if (!zero) return Of(c, [.. parts.Select(p => (p.Key, p.Value)), .. untold ? new[] { ("met", EarlierTried) } : []]); }
             catch (ArgumentException) { }
+            if (HeadRoomCodes.Contains(c)) return Earlier(c, parts);
             if (EarlierReadings.TryGetValue(c, out var e))
             {
                 string Fill(string t) => Placeholder.Replace(t, m => parts.TryGetValue(m.Groups[1].Value, out var v) && !string.IsNullOrWhiteSpace(v) ? v
@@ -661,6 +833,7 @@ public sealed record NotAssessedReason
                 return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", Fill(e.Recorded)), ("missing", (zero ? "established " : "") + Fill(e.Missing)), ("question", Fill(e.Question)));
             }
         }
+        if (c == NotAssessedCode.EarlierScanWithoutValues && Was(parts) is { } was) return Earlier(was.Code, was.Parts);
         if (c == NotAssessedCode.EarlierScanWithoutValues)
             try { return Of(c, parts.Select(p => (p.Key, p.Value)).ToArray()); } catch (ArgumentException) { }
         return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "a reason of a kind this version of SkyWright does not read"),
@@ -677,7 +850,7 @@ public sealed record NotAssessedReason
 
     /// <summary>For every code, the measured values its first part must state: the numbers and names this scan established
     /// (plan 11.1). The contract test holds each to its template.</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, string[]> MeasuredValues = new Dictionary<NotAssessedCode, string[]>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, string[]> MeasuredValues = new AccessOnceTable<NotAssessedCode, string[]>
     {
         [NotAssessedCode.ShapeUnread] = ["object", "file", "why", "target"],
         [NotAssessedCode.ShapeUnboundedInCell] = ["object", "mod", "file", "why", "size", "place"],
@@ -774,7 +947,7 @@ public sealed record NotAssessedReason
     /// {changes} counts, {level} a lock level, {layer} a collision layer's name, {effect} what a layer might stop, {actor} an
     /// NPC's name, {unit} a record a modder can change, {side} or {sides} sides of a seat, {kind} a seat's kind, {start} a
     /// starting place, {destination} where a door leads, {part} a step of the check.</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)> Templates = new Dictionary<NotAssessedCode, (string, string)>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)> Templates = new AccessOnceTable<NotAssessedCode, (string, string)>
     {
         [NotAssessedCode.ShapeUnread] = (
             "The collision shape of {object} ({file}) could not be read ({why}), and the only way to {target} found in this load order passes it.",
@@ -803,13 +976,13 @@ public sealed record NotAssessedReason
             "{mod} removed the stored link between two navmesh triangles at {place} on the way to {target}; the two triangles still touch and the floor under them is still there.",
             "Whether NPCs going about their own routines still cross there depends on whether the game's pathfinding needs that link; in the lab a removed link alone did not stop an NPC sent across by command."),
         [NotAssessedCode.NpcNavmeshMissing] = (
-            "The navmesh of {place} no longer joins up on the way to {target}, and there is open floor between its pieces.",
+            "The navmesh of {place} does not join up on the way to {target}, and there is open floor between its pieces.",
             "Whether NPCs walk over floor with no navmesh depends on the game's pathfinding."),
         [NotAssessedCode.NpcWallUnmeasured] = (
-            "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there.",
+            "{object} from {mod} stands across {width} units of the navmesh on the way to {target}, and there is navmesh under it.",
             "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid."),
         [NotAssessedCode.NpcWayClosedUnmeasured] = (
-            "{object} from {mod}, about {depth} units deep, now stands across the whole of the only way to {target}, and the navmesh under it is still there.",
+            "{object} from {mod}, about {depth} units deep, stands across the whole of the only way to {target}, and there is navmesh under it.",
             "Whether it stops {actor} depends on how the game moves a body of that race and sex at an object that deep; the lab has tried no object of that depth and kind across the whole way with such a body."),
         [NotAssessedCode.NpcShortWaysTooMany] = (
             "NPCs get to {target} over the navmesh, and there are more than {ways} short ways there, too many for this check to look at each.",
@@ -1194,8 +1367,11 @@ public static class AccessSentences
 
     /// <summary>The reason head room is open for an NPC whose body the lab did not measure, naming the measured bodies nearest to it as
     /// <see cref="AccessCalibration.HeadRoomFor"/> gives them; null when that body was measured, whose reason is the row's own.</summary>
-    public static NotAssessedReason? HeadRoomBodyUnmeasured(string thing, string mod, string height, string target, string actor, AccessActorScope body, AccessHeadRoomReading reading)
+    public static NotAssessedReason? HeadRoomBodyUnmeasured(string thing, string mod, string height, string target, string actor, AccessActorScope body, AccessHeadRoomReading reading, AccessNpcGround.HeadRoomChoice chosen)
     {
+        // these sentences put the object on the way to the target, which is shown for these three choices alone
+        if (chosen is not (AccessNpcGround.HeadRoomChoice.OnlyHeadRoom or AccessNpcGround.HeadRoomChoice.LastStretch or AccessNpcGround.HeadRoomChoice.StartOnWay))
+            throw new ArgumentException($"no way to the target is shown for a head-room object chosen by {chosen}, and this reason says there is one");
         if (reading.BodyMeasured) return null;
         static string Scale(AccessActorScope a) => a.LoadScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         static string? One(string which, IReadOnlyList<AccessActorScope> some) => some.Count == 0 ? null : $"a {which} one of {Scale(some[0])}";
@@ -1204,7 +1380,7 @@ public static class AccessSentences
                 ? ("body", body.Body switch { AccessNpcBodyKind.Child => "child", AccessNpcBodyKind.Creature => "creature", _ => body.Gait switch { AccessGait.Run => "running NPC", AccessGait.Fight => "fighting NPC", _ => "NPC under a surface of that shape" } })
             : reading.NearestShorter.Count > 0 && reading.NearestTaller.Count > 0 && Scale(reading.NearestShorter[0]) == Scale(reading.NearestTaller[0]) ? ("scale", Scale(reading.NearestShorter[0]))
             : ("nearest", string.Join(" and ", new[] { One("shorter", reading.NearestShorter), One("taller", reading.NearestTaller) }.OfType<string>()));
-        return NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured, ("object", thing), ("mod", mod), ("height", height), ("target", target), ("actor", actor), why);
+        return NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured, ("object", thing), ("mod", mod), ("height", height), ("target", target), ("actor", actor), (NotAssessedReason.ChosenPart, chosen.ToString()), why);
     }
 
     /// <summary>What the lab saw at its one front-only chair with a box in front (layout F, games useF1 and useF2b), stated

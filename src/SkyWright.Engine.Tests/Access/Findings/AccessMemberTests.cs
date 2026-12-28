@@ -224,7 +224,7 @@ public class AccessMemberTests
         var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null) });
         AccessUse one = Npc("000A01") with { ActorOrClass = "000E01:People.esp" }, two = one with { ActorOrClass = "000E02:People.esp", Target = "000A01:" + plugin };
         AccessUseResult Open(AccessUse u) => new(u, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured,
-            ("object", "a beam"), ("height", "368"), ("mod", "Skyrim.esm"), ("target", "Noble Chair"), ("actor", "Guard"))), [], [], [], null, "test", []);
+            ("object", "a beam"), ("height", "368"), ("mod", "Skyrim.esm"), ("target", "Noble Chair"), ("actor", "Guard"), (NotAssessedReason.ChosenPart, nameof(AccessNpcGround.HeadRoomChoice.OnlyHeadRoom)))), [], [], [], null, "test", []);
         var j = AccessJoin.Join(Receipt(Npcs().Use(Open(one)).Use(Open(two)).Build()), Receipt(Players().Build()), [], names);
         var group = Assert.Single(j.NotSettledGroups); Assert.Equal(2, group.Uses.Count);
         Assert.StartsWith("Object: Noble Chair in Dengeir's Hall (reference 00000A01 in ", AccessObjects.NotSettled(j, group, names));

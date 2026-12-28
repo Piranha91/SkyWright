@@ -490,7 +490,7 @@ public class AccessLikelyRepairTests
     [Fact]
     public void Two_likely_changes_keep_their_own_reasons()
     {
-        var r = Npcs().Lost(Chair(1), R(A, B), Likely(A), Likely(B)).Build(); var other = NotAssessedReason.Of(NotAssessedCode.NpcNoneTiedToUse, ("object", "a beam"), ("mod", "Mod.esp"), ("height", "100"), ("target", "a chair"));
+        var r = Npcs().Lost(Chair(1), R(A, B), Likely(A), Likely(B)).Build(); var other = NotAssessedReason.Of(NotAssessedCode.NpcNoneTiedToUse, ("object", "a beam"), ("mod", "Mod.esp"), ("height", "100"), ("target", "a chair"), ("chosen", "OnlyHeadRoom"));
         r = r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x.Strength == RepairStrength.Likely && x.Units[0].Identity == B.Identity ? x with { Unknown = other } : x)] })] };
         var f = Of(r);
         Assert.Equal(["A NpcGapUnmeasured", "B NpcNoneTiedToUse"], Assert.Single(f.Findings).LikelyRepairs!.Select(l => $"{Names(l.Units)} {l.Why.Code}"));

@@ -45,7 +45,7 @@ public class AccessNotKnownTests
                      Shown(NotAssessedReason.Of(NotAssessedCode.NpcNoStart, Chair, Room)));
         Assert.Equal("Table from Walls.esp is 130 units above the navmesh on the way to Noble Chair, and no NPC of this load order is tied to Noble Chair. "
                      + "Whether an NPC walks under it is not known, because that depends on how tall the NPCs are who come to Noble Chair.",
-                     Shown(NotAssessedReason.Of(NotAssessedCode.NpcNoneTiedToUse, Object, By, ("height", "130"), Chair)));
+                     Shown(NotAssessedReason.Of(NotAssessedCode.NpcNoneTiedToUse, Object, By, ("height", "130"), Chair, (NotAssessedReason.ChosenPart, nameof(AccessNpcGround.HeadRoomChoice.OnlyHeadRoom)))));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public class AccessNotKnownTests
     static readonly AccessVerdictBand OpenBand = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath).HeadRoomFor(new AccessScopeClaim()).Verdict;
     static AccessHeadRoomReading Near(AccessActorScope[] shorter, AccessActorScope[] taller) => new(OpenBand, false, "open", shorter, taller);
     static NotAssessedReason? Head(AccessActorScope body, AccessHeadRoomReading r) =>
-        AccessSentences.HeadRoomBodyUnmeasured("Table (000B01:Walls.esp)", "Walls.esp", "130", "NobleChair01 (000A01:Chairs.esp)", "Lydia (000E01:Skyrim.esm)", body, r);
+        AccessSentences.HeadRoomBodyUnmeasured("Table (000B01:Walls.esp)", "Walls.esp", "130", "NobleChair01 (000A01:Chairs.esp)", "Lydia (000E01:Skyrim.esm)", body, r, AccessNpcGround.HeadRoomChoice.OnlyHeadRoom);
 
     [Fact]
     public void Head_room_for_a_body_not_measured_names_the_nearest_measured_ones_and_takes_nothing_from_them()

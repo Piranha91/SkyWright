@@ -243,10 +243,13 @@ public class AccessCase2CupboardTests
         var after = s.Input(Cal.Test, [s.F.Master, strip, cupboard, fix]);
         var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after), fixPlugins: [fix.FileName]);
         Assert.Null(rec.Refusal);
-        // the cupboard holds no row of its own; the open side beside it earns chair07 no "works again"
-        Assert.Equal($"rows: 20\n  1 x cause Cleared, use NotMeasured\n  19 x cause Cleared, use WorksAgain\n" +
-                     $"warning [navmesh Hall by {strip.FileName}]: cleared, 19 work again, 0 still out, 1 not measured\n",
+        // the cupboard is still there. It stands on a short way to chairs 07 and 08, so both belong to the repair of strip and cupboard together, and putting the strip back clears neither the cupboard nor these two
+        Assert.Equal($"rows: 20\n  18 x cause Cleared, use WorksAgain\n  2 x cause NotMeasured, use NotMeasured\n" +
+                     $"warning [navmesh Hall by {strip.FileName} | cupboard by {cupboard.FileName}]: not cleared, 0 work again, 0 still out, 2 not measured\n" +
+                     $"warning [navmesh Hall by {strip.FileName}]: cleared, 18 work again, 0 still out, 0 not measured\n",
                      s.RenderRecheck(before, rec));
+        Assert.Equal(["NPC-ACCESS|sit|chair07|npcs-in-room|-|navmesh Hall", "NPC-ACCESS|sit|chair08|npcs-in-room|-|navmesh Hall"],
+                     rec.Rows.Where(r => r.Value.Use == UseStatus.NotMeasured).Select(r => s.Sub(r.Key)).Order(StringComparer.Ordinal));
     }
 }
 

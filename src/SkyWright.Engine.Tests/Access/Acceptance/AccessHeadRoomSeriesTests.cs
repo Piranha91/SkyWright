@@ -12,7 +12,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 /// bodies, measured fresh and read again from the saved results.</summary>
 public class AccessHeadRoomSeriesTests
 {
-    static (float Race, uint Form, string Kin, AccessNpcSex Sex) Body(string who) => who switch
+    internal static (float Race, uint Form, string Kin, AccessNpcSex Sex) Body(string who) => who switch
     {
         "Nord man" => (1.03f, 0x013746, "NordRace", AccessNpcSex.Male), "Nord woman" => (1.03f, 0x013746, "NordRace", AccessNpcSex.Female),
         "Breton woman" => (0.95f, 0x013741, "BretonRace", AccessNpcSex.Female), "Wood Elf man" => (0.98f, 0x013749, "WoodElfRace", AccessNpcSex.Male),
@@ -31,7 +31,7 @@ public class AccessHeadRoomSeriesTests
     }
 
     /// <summary>Writes the race record, and the NPC's race, sex and own height, as the plugins hold them: the check reads the body from there.</summary>
-    static void Dress(FixturePlugin plugin, FormKey npc, (float Height, uint Form, string Kin, AccessNpcSex Sex) body)
+    internal static void Dress(FixturePlugin plugin, FormKey npc, (float Height, uint Form, string Kin, AccessNpcSex Sex) body)
     {
         var mod = plugin.Mod; var people = mod.Keywords.FirstOrDefault(k => k.EditorID == "ActorTypeNPC");
         if (people is null) mod.Keywords.Add(people = new Keyword(plugin.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" });
@@ -93,7 +93,7 @@ public class AccessHeadRoomSeriesTests
 
     /// <summary>The room's use for any NPC, judged through the reader that takes the NPC's body from its records: an input made without it judges a
     /// standard Nord man in every NPC's place.</summary>
-    static AccessUseResult Judged(Scene s, FixturePlugin bar, AccessCalibration cal, string who, Action<AccessCheckInput>? also = null, bool lookPast = false)
+    internal static AccessUseResult Judged(Scene s, FixturePlugin bar, AccessCalibration cal, string who, Action<AccessCheckInput>? also = null, bool lookPast = false)
     {
         using var store = new AccessSavedRunTests.StoreDir(); int read = 0;
         var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = cal, PastHeadRoom = lookPast }, judged: i => { JudgedAs(s, i, who); also?.Invoke(i); read++; }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
@@ -292,7 +292,7 @@ public class AccessHeadRoomSeriesTests
             Vector3 stand = g.Samples[at(new(960, 400))].P, seat = new(960, 440, stand.Z); var inside = g.Reach([at(guest)], AccessPass.Strict); Assert.Contains(at(new(960, 400)), inside);
             Assert.Equal((Ref(both), 129f), Assert.Single(g.HeadRoomOn(g.Samples[at(low)].P, g.Samples[at(low)].P, null).Distinct()));
             Assert.Equal((Ref(both), 130f), Assert.Single(g.HeadRoomOn(stand, seat, Ref(chair)).Distinct()));
-            Assert.Equal((Ref(both), 130f), g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => g.HeadRoomOn(stand, seat, Ref(chair)), Ref(chair)));
+            Assert.Equal((Ref(both), 130f, AccessNpcGround.HeadRoomChoice.LastStretch), g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => g.HeadRoomOn(stand, seat, Ref(chair)), Ref(chair)));
             Assert.Null(g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => [], Ref(chair)));
         }).Outcome;
         Assert.Equal($"130 {both.Key}", Heights(o));
@@ -302,15 +302,15 @@ public class AccessHeadRoomSeriesTests
     static string Heights(AccessOutcome o) => string.Join(" and ", o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).Where(r => r.Code == NotAssessedCode.NpcHeadRoomUnmeasured)
         .Select(r => $"{r.Parts["height"]} {r.Parts["object"].Split('(')[^1].TrimEnd(')')}").DefaultIfEmpty("none"));
 
-    /// <summary>Two ways to the chair, one shut by a beam at 100 u, the other under a beam at 130 u and then past a box that leaves 46 u.</summary>
-    static (Scene S, FixtureRoom Hall, FixturePlugin Bar, FixtureRef Way) TwoWays(string name, Func<float, float, bool>? omitNav = null)
+    /// <summary>Two ways to the chair, one shut by a beam at 100 u, the other under a beam at 130 u (where <paramref name="beam"/>) and then past a box that leaves 46 u.</summary>
+    internal static (Scene S, FixtureRoom Hall, FixturePlugin Bar, FixtureRef? Way) TwoWays(string name, Func<float, float, bool>? omitNav = null, bool beam = true)
     {
         var s = new Scene(name);
         var hall = s.BuildHall(omitNav: omitNav); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
         var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body("Nord woman"));
         s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
         var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(560, 256, 0), new Vector3(320, 32, 200)), "divider");
-        var way = s.L(bar.Solid(hall, new Vector3(480, 392, 130), new Vector3(32, 240, 16)), "open beam");
+        var way = beam ? s.L(bar.Solid(hall, new Vector3(480, 392, 130), new Vector3(32, 240, 16)), "open beam") : null;
         s.L(bar.Solid(hall, new Vector3(620, 369, 0), new Vector3(32, 194, 96)), "box");
         s.L(bar.Solid(hall, new Vector3(560, 120, 100), new Vector3(32, 240, 16)), "low beam");
         return (s, hall, bar, way);
@@ -338,9 +338,19 @@ public class AccessHeadRoomSeriesTests
             var (g, at) = Judging(s, hall, i, null);
             Assert.Equal(broken, g.Gaps(at(new(312, 424)), AccessPass.Generous, true).Any(x => x.To == at(new(584, 424))));
             Assert.Equal("under the slab", Beside(s, hall, i, guest, new(312, 424), to));
+            // how the beam was chosen travels with it: under the slab alone nothing but its height is in question, past the open beam a box stands too, and to no ground no way is claimed
+            if (!broken)
+            {
+                int Ref(FixtureRef r) => g.Scene.Refs.Single(x => x.Key == r.Key).Index; var inside = g.Reach([at(guest)], AccessPass.Strict);
+                (int, float, AccessNpcGround.HeadRoomChoice)? To(params Vector2[] goal) => g.HeadRoomAtEdge(inside, goal.Select(at).ToHashSet(), () => [], null);
+                Assert.Equal((Ref(low), 129f, AccessNpcGround.HeadRoomChoice.OnlyHeadRoom), To(slab));
+                Assert.Equal((Ref(way!), 130f, AccessNpcGround.HeadRoomChoice.OnlyHeadRoom), To(past));
+                Assert.Equal((Ref(way!), 130f, AccessNpcGround.HeadRoomChoice.LeadsOn), To(new Vector2(960, 400)));
+                Assert.Equal((Ref(low), 129f, AccessNpcGround.HeadRoomChoice.NoRouteShown), To());
+            }
             AccessSavedMovesTests.Same(s, i);
         }).Outcome;
-        Assert.Equal(broken ? $"129 {low.Key}" : $"130 {way.Key}", Heights(o));
+        Assert.Equal(broken ? $"129 {low.Key}" : $"130 {way!.Key}", Heights(o));
     }
 
     [Theory]

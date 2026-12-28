@@ -1,0 +1,265 @@
+using System.Numerics;
+using HarnessShared;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+/// <summary>A room with two floors, one above the other: a seat is used from the floor it stands on, wherever the other floor's navmesh lies in plan.</summary>
+public class AccessSeatFloorTests
+{
+    const float Upper = 512;
+
+    /// <summary>The chair and the guest that goes to it. <paramref name="cut"/>: the chair's own floor has no navmesh in the 64 u squares round it, so the other floor's is nearer in plan.</summary>
+    static string Use(string id, float chairAt, float guestAt, bool otherFloor, bool otherFirst, bool cut, bool table, Cal cal = Cal.Test, bool inFront = false)
+    {
+        using var s = new Scene("Sf" + id); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+        RealShapes.Piece(s, room, "floor", [.. Flat(chairAt)]);   // the other floor is navmesh alone here: solid, it would hang over the start, which is a question of its own
+        bool Near(float x, float y) => cut && x is >= 192 and < 384 && y is >= 128 and < 256;
+        var nav = new NavShape();
+        void Floor(float z) { if (z == chairAt) nav.AddGrid(0, 0, 512, 384, z, 64, Near); else nav.AddGrid(0, 0, 512, 384, z, 64); }
+        var other = chairAt == 0 ? Upper : 0;
+        if (otherFloor && otherFirst) Floor(other);
+        Floor(chairAt);
+        if (otherFloor && !otherFirst) Floor(other);
+        m.Navmesh(room, nav);
+        var chair = s.L(m.Place(room, s.F.Chair(), new Vector3(296, 200, chairAt), MathF.PI), "chair01"); s.Focus(chair);
+        s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(72, 72, guestAt)), "guest");
+        var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(440, 40, 0), new Vector3(16, 16, 16)), "crate");
+        if (inFront) s.L(rug.Solid(room, new Vector3(296, 140, chairAt), new Vector3(8, 8, 100)), "box in front");
+        var u = NpcAccessCheck.Run(s.Input(cal, [m, rug]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null);
+        return $"{u.Outcome.Kind} at {u.Outcome.Step}: " + string.Join(" | ", u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason).Select(r => r?.Code.ToString() ?? "no reason"));
+    }
+
+    static IEnumerable<FixtureTriangle> Flat(float z) =>
+        [new(new(0, 0, z), new(512, 0, z), new(512, 384, z), AccessFixture.Static), new(new(0, 0, z), new(512, 384, z), new(0, 384, z), AccessFixture.Static)];
+
+    public static IEnumerable<object[]> Rooms() =>
+        from up in new[] { false, true } from first in new[] { false, true } from cut in new[] { false, true } from table in new[] { true, false } select new object[] { up, first, cut, table };
+
+    /// <summary>An NPC on the chair's own floor: the answer is the one the same floor gives alone.</summary>
+    [Theory, MemberData(nameof(Rooms))]
+    public void Another_floor_over_or_under_a_seat_changes_nothing_for_an_NPC_on_the_seats_own_floor(bool up, bool otherFirst, bool cut, bool table)
+    {
+        float at = up ? Upper : 0; string id = $"{(up ? "u" : "d")}{(otherFirst ? "o" : "s")}{(cut ? "c" : "w")}{(table ? "t" : "n")}";
+        string alone = Use(id + "1", at, at, false, false, cut, table);
+        if (!cut) Assert.StartsWith("Accessible", alone, StringComparison.Ordinal);
+        Assert.Equal(alone, Use(id + "2", at, at, true, otherFirst, cut, table));
+    }
+
+    /// <summary>The chair's own shape is asked at the chair's floor: asked at a floor over it, nothing of the chair stands there and its edge would be at the marker itself.
+    /// The box stands where a body gets into the chair from its real edge, and clear of a body at the marker.</summary>
+    [Theory]
+    [InlineData(true, true)] [InlineData(true, false)] [InlineData(false, true)] [InlineData(false, false)]
+    public void The_edge_of_a_seat_is_measured_at_its_own_floor(bool otherFirst, bool cut)
+    {
+        string id = $"e{(otherFirst ? "o" : "s")}{(cut ? "c" : "w")}", alone = Use(id + "1", 0, 0, false, false, cut, true, Cal.Shipped, true);
+        Assert.Contains("NpcWallUnmeasured", alone, StringComparison.Ordinal);
+        Assert.Equal(alone, Use(id + "2", 0, 0, true, otherFirst, cut, true, Cal.Shipped, true));
+    }
+
+    /// <summary>An NPC on the other floor, which nothing joins to the chair's: it is never said to get to the chair.</summary>
+    [Theory, MemberData(nameof(Rooms))]
+    public void An_NPC_on_another_floor_is_not_said_to_get_to_the_seat(bool up, bool otherFirst, bool cut, bool table)
+    {
+        string said = Use($"x{(up ? "u" : "d")}{(otherFirst ? "o" : "s")}{(cut ? "c" : "w")}{(table ? "t" : "n")}", up ? Upper : 0, up ? 0 : Upper, true, otherFirst, cut, table);
+        Assert.False(said.StartsWith("Accessible", StringComparison.Ordinal), said);
+    }
+
+    /// <summary>The chair's own floor has no navmesh at all, and the guest walks the other floor, 512 units over or under it, right to where the chair is seen from above: that settles nothing,
+    /// neither that the guest gets there nor, once a mod walls the other floor off, that it no longer does.</summary>
+    [Theory]
+    [InlineData(false, true, false)] [InlineData(false, false, false)] [InlineData(true, true, false)] [InlineData(true, false, false)]
+    [InlineData(false, true, true)] [InlineData(false, false, true)] [InlineData(true, true, true)] [InlineData(true, false, true)]
+    public void A_seat_whose_own_floor_has_no_navmesh_is_neither_reached_nor_lost_from_another_floor(bool up, bool table, bool walled)
+    {
+        float at = up ? Upper : 0, other = up ? 0 : Upper;
+        using var s = new Scene($"Sn{(up ? "u" : "d")}{(table ? "t" : "n")}{(walled ? "w" : "o")}"); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+        foreach (var z in new[] { 0f, Upper }) RealShapes.Piece(s, room, "floor " + z, [.. Flat(z)]);
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 384, other, 64));
+        var chair = s.L(m.Place(room, s.F.Chair(), new Vector3(296, 200, at), MathF.PI), "chair01"); s.Focus(chair);
+        s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(72, 72, other)), "guest");
+        var mod = s.F.Plugin("Rug"); s.L(walled ? mod.Solid(room, new Vector3(160, 192, other), new Vector3(8, 384, 200)) : mod.Solid(room, new Vector3(440, 40, other), new Vector3(16, 16, 16)), "wall");
+        var o = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null).Outcome;
+        var reasons = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).OfType<NotAssessedReason>().ToList(); string all = $"{o.Kind} at {o.Step}: " + string.Join(" | ", reasons.Select(r => r.Sentence));
+        Assert.True(o.Kind == AccessOutcomeKind.NotAssessed, all);
+        Assert.True(reasons.Count(r => r.Code == NotAssessedCode.NpcUsePointOffWalkingGround
+            && r.Established.EndsWith($"seen from above, the nearest navmesh is {(up ? 546 : 478)} units {(up ? "lower" : "higher")}.", StringComparison.Ordinal)) == 1, all);
+    }
+
+    /// <summary>The control: the same chair with its own floor's navmesh alone, and the guest on it.</summary>
+    [Theory]
+    [InlineData(false, true)] [InlineData(false, false)] [InlineData(true, true)] [InlineData(true, false)]
+    public void The_same_seat_with_its_own_floors_navmesh_alone_is_reached(bool up, bool table) =>
+        Assert.StartsWith("Accessible", Use($"so{(up ? "u" : "d")}{(table ? "t" : "n")}", up ? Upper : 0, up ? Upper : 0, false, false, false, table), StringComparison.Ordinal);
+
+    /// <summary>A room with no navmesh: no height of any is said.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void In_a_room_without_navmesh_no_height_of_one_is_said(bool table)
+    {
+        using var s = new Scene("Se" + (table ? "t" : "n")); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+        RealShapes.Piece(s, room, "floor", [.. Flat(Upper)]);
+        var chair = s.L(m.Place(room, s.F.Chair(), new Vector3(296, 200, Upper), MathF.PI), "chair01"); s.Focus(chair);
+        s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(72, 72, Upper)), "guest");
+        var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(440, 40, Upper), new Vector3(16, 16, 16)), "crate");
+        var uses = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug]), new NpcAccessOptions { Table = table }).Uses.Where(x => s.InFocus(x.Use.Target)).ToList();
+        Assert.NotEmpty(uses);
+        Assert.All(uses, u =>
+        {
+            string all = $"{u.Outcome.Kind}: " + string.Join(" | ", u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason).Select(r => r?.Sentence));
+            Assert.True(u.Outcome.Kind == AccessOutcomeKind.NotAssessed && !all.Contains("seen from above", StringComparison.Ordinal), all);
+        });
+    }
+
+    /// <summary>A seat with two places to use it from, one at the floor's height on one side and one 256 units higher on the other, with a wall between the two sides. Only the walk to the first counts:
+    /// from the other side nothing is settled, also once a mod walls the guest off there. The guest on the first one's side gets to it, and once it is walled off there the seat is not lost, since nothing settles how the other place is come to.</summary>
+    [Theory]
+    [InlineData(true, false, true)] [InlineData(true, false, false)] [InlineData(true, true, true)] [InlineData(true, true, false)] [InlineData(false, false, true)] [InlineData(false, false, false)] [InlineData(false, true, true)] [InlineData(false, true, false)]
+    public void Of_two_places_at_a_seat_only_the_one_at_the_navmeshs_height_is_walked_to(bool realSide, bool walled, bool table)
+    {
+        using var s = new Scene($"Sm{(realSide ? "r" : "o")}{(walled ? "w" : "f")}{(table ? "t" : "n")}"); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+        RealShapes.Piece(s, room, "floor", [.. Flat(0)]);
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 384, 0, 64));
+        s.L(m.Solid(room, new Vector3(134, 200, 0), new Vector3(268, 4, 200)), "west wall"); s.L(m.Solid(room, new Vector3(418, 200, 0), new Vector3(188, 4, 200)), "east wall");
+        var two = s.F.Chair("Two", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front"), new FixtureEntry(new Vector3(0, 2, 290), MathF.PI, "Sit", "Front")]);
+        var chair = s.L(m.Place(room, two, new Vector3(296, 200, 0), MathF.PI), "chair01"); s.Focus(chair);
+        float side = 200 + FurnitureEntrySides.Front(MathF.PI).Y * (realSide ? 128 : -128);
+        s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(72, side, 0)), "guest");
+        var mod = s.F.Plugin("Rug"); s.L(walled ? mod.Solid(room, new Vector3(160, 192, 0), new Vector3(8, 384, 200)) : mod.Solid(room, new Vector3(440, 40, 0), new Vector3(8, 8, 8)), "box");
+        var o = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null).Outcome;
+        string all = $"{o.Kind} at {o.Step}: " + string.Join(" | ", o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).Select(r => r?.Sentence));
+        Assert.True(o.Kind == (realSide && !walled ? AccessOutcomeKind.Accessible : AccessOutcomeKind.NotAssessed), all);
+        if (!realSide || walled) Assert.Contains("1 of the 2 furniture markers of ", all, StringComparison.Ordinal);
+        Saved(o);
+    }
+
+    /// <summary>The height said is from the marker to the navmesh nearest to that marker, not to the navmesh at the furniture's edge.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void The_height_said_is_to_the_navmesh_nearest_the_marker_itself(bool table)
+    {
+        using var s = new Scene("Sh" + (table ? "t" : "n")); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+        RealShapes.Piece(s, room, "floor", [.. Flat(Upper)]);
+        // under the marker a patch 40 units over the rest
+        m.Navmesh(room, NavShape.Grid(280, 184, 312, 216, 40, 16).AddGrid(0, 0, 512, 384, 0, 64));
+        var chair = s.L(m.Place(room, s.F.Chair(), new Vector3(296, 200, Upper), MathF.PI), "chair01"); s.Focus(chair);
+        s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(72, 72, 0)), "guest");
+        var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(440, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var o = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null).Outcome;
+        string all = $"{o.Kind}: " + string.Join(" | ", o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).Select(r => r?.Sentence));
+        Assert.Contains("at the marker's own height: seen from above, the nearest navmesh is 506 units lower.", all, StringComparison.Ordinal);
+    }
+
+    /// <summary>As DweSphereCenturionPort01 (08B587) in MarkarthWizardsQuarters02: a marker of the lying kind, clear of the object's own collision and far over the only navmesh. Nothing in the row
+    /// calls the object a bed, or tells the marker's distance to the object's own edge, 0, as one to the navmesh.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void A_port_far_over_the_navmesh_is_no_bed_0_units_from_it(bool table)
+    {
+        using var s = new Scene("Sp" + (table ? "t" : "n")); var hall = s.BuildHall();
+        var port = s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Port", [new FixtureEntry(new Vector3(0, -30, 400), 0, "Lay", "Front")]))[0]; s.Focus(port);
+        var mod = s.F.Plugin("Mod"); mod.Solid(hall, new Vector3(1000, 200, 0), new Vector3(16, 16, 16));
+        var u = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        string all = $"{u.Outcome.Kind}: " + string.Join(" | ", u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason).Select(r => r?.Sentence));
+        Assert.True(!all.Contains(" bed", StringComparison.Ordinal) && !all.Contains(" 0 units", StringComparison.Ordinal), all);
+        Assert.Contains("There is no navmesh near the furniture marker of ", all, StringComparison.Ordinal);
+    }
+
+    /// <summary>The outcome written and read again says the same sentences.</summary>
+    static void Saved(AccessOutcome o)
+    {
+        static List<string?> Said(AccessOutcome x) => x.AlsoWithheldBy.Select(w => w.Reason).Prepend(x.Reason).Select(r => r?.Sentence).ToList();
+        Assert.Equal(Said(o), Said(AccessJson.Read<AccessOutcome>(AccessJson.Write(o))));
+    }
+
+    static readonly FixtureEntry Lying = new(new Vector3(0, -30, 400), 0, "Lay", "Front");
+
+    /// <summary>Two markers, both far over the only navmesh: one sentence for both, for the marker where the navmesh is closest, and the same sentence read back from the saved result.
+    /// With the second marker turned, the side an NPC comes to it from is not measured, so nothing is said of that one beyond the count.</summary>
+    [Theory]
+    [InlineData(false, true)] [InlineData(false, false)] [InlineData(true, true)] [InlineData(true, false)]
+    public void Markers_all_far_over_the_navmesh_are_told_in_one_sentence_that_a_saved_result_keeps(bool turned, bool table)
+    {
+        using var s = new Scene("Sa" + (turned ? "t" : "s") + (table ? "t" : "n")); var hall = s.BuildHall();
+        var two = s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Two", [new FixtureEntry(new Vector3(0, -30, 400), 0, "Sit", "Front"), new FixtureEntry(new Vector3(0, 30, 500), turned ? MathF.PI : 0, "Sit", "Front")]))[0]; s.Focus(two);
+        var mod = s.F.Plugin("Mod"); mod.Solid(hall, new Vector3(1000, 200, 0), new Vector3(16, 16, 16));
+        var o = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)).Outcome;
+        string all = $"{o.Kind}: " + string.Join(" | ", o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).Select(r => r?.Sentence));
+        Assert.Contains($"There is no navmesh near {(turned ? "1" : "any")} of the 2 furniture markers of ", all, StringComparison.Ordinal);
+        Assert.Contains("at one of them, seen from above, the nearest navmesh is 400 units lower.", all, StringComparison.Ordinal);
+        Saved(o);
+    }
+
+    /// <summary>Navmesh in two pieces far under the marker: how those pieces lie to one another is not told as what keeps an NPC from it.</summary>
+    [Fact]
+    public void Pieces_of_navmesh_far_under_the_marker_are_not_told_as_the_way_to_it()
+    {
+        using var s = new Scene("Sc"); var hall = s.BuildHall();
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Port", [Lying]))[0]);
+        var mod = s.F.Plugin("Mod"); mod.Navmesh(hall, s.HallNavWithDoor((x, y) => !(x < 512 && y < 320 || x > 512 && y > 384)));
+        var o = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod])).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)).Outcome;
+        var reasons = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).OfType<NotAssessedReason>().ToList(); string all = $"{o.Kind}: " + string.Join(" | ", reasons.Select(r => r.Sentence));
+        Assert.True(o.Kind == AccessOutcomeKind.NotAssessed && reasons.Select(r => r.Code).SequenceEqual([NotAssessedCode.NpcUsePointOffWalkingGround]), all);
+    }
+
+    /// <summary>A height over the place an NPC starts from does not tell a way on the floor below the marker as one to the seat.</summary>
+    [Fact]
+    public void A_height_over_a_start_says_its_way_to_a_seat_off_the_navmesh_is_not_shown()
+    {
+        using var s = new Scene("Sl"); var room = s.L(s.F.Room("Room"));
+        var (floor, walls, ceiling) = RealShapes.RoomTriangles(); RealShapes.Piece(s, room, "room piece", [.. floor, .. walls, .. ceiling]);
+        s.F.Master.Navmesh(room, NavShape.Grid(0, 0, 512, RealShapes.RoomY, 0));
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(340, 200, 100), MathF.PI), "chair01"); s.Focus(chair);
+        s.L(s.F.Master.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(96, 72, 0)), "guest");
+        var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var o = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug])).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null).Outcome;
+        var reasons = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).OfType<NotAssessedReason>().ToList(); string all = $"{o.Kind}: " + string.Join(" | ", reasons.Select(r => r.Sentence));
+        Assert.Contains(NotAssessedCode.NpcUsePointOffWalkingGround, reasons.Select(r => r.Code));
+        var height = reasons.FirstOrDefault(r => r.Code == NotAssessedCode.NpcHeadRoomUnmeasured); Assert.True(height is not null, all);
+        Assert.True(height.Sentence.Contains("because no navmesh was found where that object stands", StringComparison.Ordinal), all);
+    }
+
+    /// <summary>A seat whose marker is turned, so that the side an NPC comes to it from is not measured, behind a wall across the whole hall. With the marker over the navmesh by no more than a step
+    /// the wall closes the only way to every side of it. With the marker far over the navmesh it closes the way to a spot under it, which is not said of the seat.</summary>
+    [Theory]
+    [InlineData(34, true)] [InlineData(34, false)] [InlineData(400, true)] [InlineData(400, false)]
+    public void What_closes_the_way_to_a_spot_far_under_a_seat_is_not_said_to_close_the_way_to_the_seat(float up, bool table)
+    {
+        using var s = new Scene($"Sv{up}{(table ? "t" : "n")}"); var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Turned", [new FixtureEntry(new Vector3(0, 30, up), MathF.PI, "Sit", "Front")]))[0]; s.Focus(chair);
+        var mod = s.F.Plugin("Wall"); s.L(mod.Wall(hall, new Vector2(512, 0), new Vector2(512, Scene.HallY)), "route wall");
+        var o = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)).Outcome;
+        var reasons = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).OfType<NotAssessedReason>().ToList(); string all = $"{o.Kind}: " + string.Join(" | ", reasons.Select(r => r.Sentence));
+        Assert.True(o.Kind == AccessOutcomeKind.NotAssessed && reasons.Any(r => r.Code == NotAssessedCode.EntrySideSenseUnmeasured), all);
+        Assert.True(reasons.Any(r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured) == up < 100, all);
+    }
+
+    /// <summary>A seat with two markers, the first 400 units up where no navmesh is, the second at the floor's height, closed in on that floor but for a slot 24 units wide on its left. Under it lies a cellar
+    /// whose navmesh is nearer in plan and where another guest walks. The seat's sides are those on the floor it is used from: the slot is named as for the seat with the second marker alone.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void The_sides_of_a_seat_are_measured_on_the_floor_of_the_marker_that_has_navmesh(bool table)
+    {
+        var alone = Sides(false);
+        Assert.Equal("LastStretchUnmeasured: left piece, left, 24", alone);
+        Assert.Equal(alone, Sides(true));
+
+        string Sides(bool high)
+        {
+            using var s = new Scene($"Sc{(high ? "h" : "o")}{(table ? "t" : "n")}"); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+            RealShapes.Piece(s, room, "floor", [.. Flat(0)]);
+            m.Navmesh(room, new NavShape().AddGrid(0, 0, 512, 384, -200, 64).AddGrid(0, 0, 512, 384, 0, 16, (x, y) => x is >= 256 and < 304 && y is >= 192 and < 240));
+            var low = new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front");
+            var chair = s.L(m.Place(room, s.F.Chair("Two", high ? [low with { Offset = new Vector3(0, -2, 400) }, low] : [low]), new Vector3(288, 224, 0), MathF.PI), "chair01"); s.Focus(chair);
+            s.L(m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(72, 72, 0)), "guest"); s.L(m.Actor(room, s.F.Npc("Miner").Npc, new Vector3(72, 72, -200)), "miner");
+            var mod = s.F.Plugin("Box");
+            foreach (var (x, y, w, d, name) in new[] { (-8, -32, 64, 16, "front"), (-8, 32, 64, 16, "back"), (-32, 0, 16, 48, "right"), (56, 0, 16, 80, "left") })
+                s.L(mod.Solid(room, new Vector3(288 + x, 224 + y, 0), new Vector3(w, d, 200)), name + " piece");
+            var o = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)).Outcome;
+            var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).OfType<NotAssessedReason>().Where(r => r.Code != NotAssessedCode.NpcUsePointOffWalkingGround).ToList();
+            return string.Join(" | ", said.Select(r => $"{r.Code}: {s.Sub(r.Parts.GetValueOrDefault("object", "-")).Split('(')[^1].TrimEnd(')')}, {r.Parts.GetValueOrDefault("side", "-")}, {r.Parts.GetValueOrDefault("width", "-")}").DefaultIfEmpty($"{o.Kind} at {o.Step}"));
+        }
+    }
+}

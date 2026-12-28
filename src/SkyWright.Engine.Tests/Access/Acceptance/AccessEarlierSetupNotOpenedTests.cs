@@ -34,7 +34,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
     (string Near, string Far, string Hall) Instance(string failing) => Instance(failing, out _, false);
 
     /// <summary>The same, and where <paramref name="twoHalls"/> says so a second hall without the cut, with a marker of Seats.</summary>
-    (string Near, string Far, string Hall) Instance(string failing, out string other, bool twoHalls)
+    (string Near, string Far, string Hall) Instance(string failing, out string other, bool twoHalls, bool cutSelected = false)
     {
         using var s = new Scene("Sv7");
         var hall = s.BuildHall();
@@ -43,9 +43,10 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         other = "";
         var second = twoHalls ? s.BuildHall() : null;
         var crates = s.F.Plugin("Crates");
-        crates.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
         var seats = s.F.Plugin("Seats");
-        var far = seats.Place(hall, idle, new Vector3(960, 440, 0));
+        // where the selected mod is the one that cuts it, the far marker is the master's
+        (cutSelected ? seats : crates).Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        var far = (cutSelected ? s.F.Master : seats).Place(hall, idle, new Vector3(960, 440, 0));
         if (second is not null) { seats.Place(second, idle, new Vector3(400, 256, 0)); other = second.Cell.ToString(); }
         foreach (var d in new[] { At("game", "Data"), At("instance", "overwrite"), At("instance", "profiles", Profile) }) Directory.CreateDirectory(d);
         var plugins = new[] { (s.F.Master, "BaseMod"), (crates, "CratesMod"), (seats, "SeatsMod") };
@@ -53,6 +54,14 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         {
             Directory.CreateDirectory(At("instance", "mods", mod));
             File.Copy(s.Order.Paths[p.Key], At("instance", "mods", mod, p.FileName));
+        }
+        if (cutSelected)
+        {
+            // Seats as its author would mend it: the same file name, the cut taken out
+            seats.Cell(hall).NavigationMeshes.Clear();
+            s.Order.Rewrite(seats);
+            Directory.CreateDirectory(At("restored"));
+            File.Copy(s.Order.Paths[seats.Key], At("restored", seats.FileName));
         }
         byte[] empty = EmptyModel();
         foreach (var model in s.F.Meshes.Keys)
@@ -76,6 +85,90 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         // a folder where the file of the mod's list with its masters alone would be written: that load order cannot be opened, and no other is touched
         if (failing == "masters") Directory.CreateDirectory(At("out", "synthesised-arms", "_ii__SeatsMod.json"));
         return (near.Key.ToString(), far.Key.ToString(), hall.Cell.ToString());
+    }
+
+    /// <summary>The program given the npc-access.json of an earlier run answers each row of it, the same from rooms judged now as from their saved results.</summary>
+    [Fact]
+    public void A_scan_given_an_earlier_result_answers_its_rows_from_judged_and_from_saved_rooms()
+    {
+        var (_, far, hall) = Instance("none", out _, false, cutSelected: true);
+        Assert.Equal((0, ""), Probe(hall, "--saved-results", At("saved")));
+        string first = At("first.json"); File.Copy(At("out", "npc-access.json"), first);
+        var lost = Assert.Single(AccessJson.Read<AccessCheckResult>(File.ReadAllText(first))!.Uses, u => u.Use.Target == far);
+        Assert.Equal(AccessOutcomeKind.Lost, lost.Outcome.Kind);
+        string Answered(string store, bool reused, CauseStatus cause, UseStatus use)
+        {
+            Assert.Equal((0, ""), Probe(hall, "--saved-results", At(store), "--base", first));
+            Assert.Equal(reused.ToString(), File.ReadAllLines(At("out", "reuse.tsv"))[1].Split('\t')[2]);
+            var now = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At("out", "npc-access.json")))!;
+            Assert.Null(now.NothingCompared);
+            var row = Assert.Single(now.BaseAnswers, r => r.Use.Target == far);
+            Assert.Equal((cause, use), (row.Status!.Cause, row.Status.Use));
+            return AccessJson.Write(now.BaseAnswers);
+        }
+        // nothing changed: a room with a lost use is judged afresh each time
+        Assert.Equal(Answered("saved-cold", false, CauseStatus.StillBlocks, UseStatus.StillOutOfReach), Answered("saved", false, CauseStatus.StillBlocks, UseStatus.StillOutOfReach));
+        // the same plugin, edited so that it cuts nothing: judged now, and from the saved room
+        string edited = Assert.Single(Directory.GetFiles(At("restored")));
+        File.Copy(edited, At("instance", "mods", "SeatsMod", Path.GetFileName(edited)), overwrite: true);
+        Assert.Equal((0, ""), Probe(hall, "--saved-results", At("open")));
+        Assert.Equal(Answered("open-cold", false, CauseStatus.Cleared, UseStatus.WorksAgain), Answered("open", true, CauseStatus.Cleared, UseStatus.WorksAgain));
+        Assert.NotEqual(0, Probe(hall, "--fix-plugin", "Fix.esp").Exit);   // a fix is named for a comparison
+    }
+
+    /// <summary>A scan told to write where the earlier result lies is refused before it writes anything, by the folder's own name, by another spelling of it and through a junction; the earlier result keeps its bytes.</summary>
+    [Theory]
+    [InlineData("out")]
+    [InlineData("OUT")]
+    [InlineData("linked")]
+    public void A_scan_never_writes_over_the_earlier_result_it_compares_with(string through)
+    {
+        var (_, _, hall) = Instance("none", out _, false, cutSelected: true);
+        Assert.Equal((0, ""), Probe(hall));
+        string earlier = At("out", "npc-access.json"), page = At("out", "npc-access.md");
+        File.WriteAllText(earlier, File.ReadAllText(earlier) + "\n");   // the same result in other bytes, so that a file written over shows
+        byte[] was = File.ReadAllBytes(earlier), pageWas = File.ReadAllBytes(page);
+        if (through == "linked")
+            using (var link = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", At("linked"), At("out")]) { CreateNoWindow = true, UseShellExecute = false })!) { link.WaitForExit(); Assert.Equal(0, link.ExitCode); }
+        var (exit, errors) = Probe(hall, "--base", At(through, "npc-access.json"));
+        Assert.Equal(was, File.ReadAllBytes(earlier)); Assert.Equal(pageWas, File.ReadAllBytes(page));
+        Assert.Equal(2, exit);
+        Assert.Equal($"npcaccessprobe did not start: the earlier result {At(through, "npc-access.json")} lies in the folder this scan writes to, {At("out")}, and could be written over; give this scan a results folder of its own with --output.", errors.Trim());
+        if (through == "linked") Directory.Delete(At("linked"));
+    }
+
+    /// <summary>An earlier result that cannot be used ends nothing: the marker out of reach now is still reported, no row of the earlier scan is answered, and the result says why nothing was compared.</summary>
+    [Fact]
+    public void An_earlier_result_that_cannot_be_used_is_told_of_beside_the_whole_current_check()
+    {
+        var (_, far, hall) = Instance("none", out _, false, cutSelected: true);
+        Assert.Equal((0, ""), Probe(hall));
+        string whole = File.ReadAllText(At("out", "npc-access.json")), earlier = At("earlier.json");
+        var bad = System.Text.Json.Nodes.JsonNode.Parse(whole)!;
+        string With(string name, System.Text.Json.Nodes.JsonNode value) { var n = bad.DeepClone(); string key = n.AsObject().Single(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Key; n[key] = value; return n.ToJsonString(); }
+        File.WriteAllText(earlier, whole);
+        Assert.Equal((0, ""), Probe(hall, "--base", earlier));
+        var both = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At("out", "npc-access.json")))!;
+        Assert.NotEmpty(both.BaseAnswers);
+        foreach (var (text, why) in new[]
+        {
+            (null, "its result file is no longer there."),
+            (AccessJson.Write(both with { NothingCompared = "Nothing was compared." }), "its result file contradicts itself: it says that nothing was compared and holds answers all the same."),
+            (whole[..(whole.Length / 2)], "its result file is damaged or in another format."),
+            (With("implemented", false), "that scan did not carry out the NPC check."),
+            (With("uses", new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null)), "a part of its saved result is missing or damaged."),
+            (whole, (string?)null),
+        })
+        {
+            File.Delete(earlier); if (text is not null) File.WriteAllText(earlier, text);
+            Assert.Equal((0, ""), Probe(hall, "--base", earlier));
+            var now = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At("out", "npc-access.json")))!;
+            Assert.Equal(why is null ? null : "Nothing was compared with the earlier scan: " + why, now.NothingCompared);
+            Assert.Equal(AccessOutcomeKind.Lost, Assert.Single(now.Uses, u => u.Use.Target == far).Outcome.Kind);
+            Assert.Equal(why is null, now.BaseAnswers.Count > 0);
+            Assert.DoesNotContain(now.BaseAnswers, r => r.Status!.Cause == CauseStatus.Cleared);
+            Assert.Single(AccessCauses.Findings([now]).Findings);
+        }
     }
 
     /// <summary>The program itself, started with the arguments a scan gives it: its exit code and all it writes as errors.</summary>

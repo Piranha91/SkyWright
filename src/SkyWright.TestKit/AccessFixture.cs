@@ -505,11 +505,19 @@ public sealed partial class FixturePlugin
 public sealed class FixtureOrder : IDisposable
 {
     public string Folder { get; }
-    public IReadOnlyDictionary<ModKey, string> Paths { get; }
+    public IReadOnlyDictionary<ModKey, string> Paths { get; private set; }
     internal FixtureOrder(string folder, IReadOnlyDictionary<ModKey, string> paths) { Folder = folder; Paths = paths; }
 
     /// <summary>The paths of <paramref name="plugins"/>, in the order given (a load order).</summary>
     public IReadOnlyList<string> Of(params FixturePlugin[] plugins) => plugins.Select(p => Paths[p.Key]).ToList();
+
+    /// <summary>The same plugin edited after the order was written: a file of the same name beside the first, which the order names from here on.</summary>
+    public void Rewrite(FixturePlugin plugin)
+    {
+        string path = Path.Combine(Directory.CreateDirectory(Path.Combine(Folder, "edited")).FullName, plugin.FileName);
+        plugin.Mod.BeginWrite.ToPath(path).WithLoadOrder(plugin.Masters.Select(m => (ISkyrimModGetter)m.Mod).ToArray()).WithExtraIncludedMasters(plugin.Masters.Select(m => m.Key).ToArray()).Write();
+        Paths = new Dictionary<ModKey, string>(Paths) { [plugin.Key] = path };
+    }
 
     public void Dispose() { try { Directory.Delete(Folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 }

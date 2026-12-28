@@ -397,7 +397,7 @@ internal static partial class SelfTestAccessJoin
 
         const string Why = "Nothing was compared with the earlier scan: its result file is damaged or in another format.";
         foreach (var (what, answers, want) in new[] { ("says why the check compared nothing", 0, Why), ("says so and answers the earlier scan as well", 1,
-            "The NPC check's result says that nothing was compared and also answers the earlier scan, so nothing was compared with that scan and none of its warnings is called fixed; scan the same mods again.") })
+            "Nothing is shown of the comparison with the earlier scan: the saved result says that nothing was compared and holds answers all the same.") })
             test($"access join R23: a later result that {what} costs the comparison, with that sentence, and not this scan", () =>
             {
                 using var before = Joined(Repaired(("000A01", [Crate]))); string earlier = PyPath.Join(before.D, AccessJoinBundle.FileRel);

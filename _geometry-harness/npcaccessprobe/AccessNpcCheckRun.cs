@@ -56,6 +56,10 @@ public static class AccessNpcCheckRun
         public bool CompareWalks { get; init; }
         /// <summary>Look for other obstacles beyond unmeasured head room (AccessCheckInput.PastHeadRoom).</summary>
         public bool PastHeadRoom { get; init; }
+        /// <summary>The npc-access.json of an earlier run (null: none): the result also answers each of its rows. With it, FixPlugins are the
+        /// plugin files added or taken away as the fix since, the only difference between the two selections that does not refuse the comparison.</summary>
+        public string? Base { get; init; }
+        public IReadOnlyList<string> FixPlugins { get; init; } = [];
         /// <summary>Allow a calibration that is a test file; every number of the run is then labelled so.</summary>
         public bool Diagnostic { get; init; }
     }
@@ -68,6 +72,8 @@ public static class AccessNpcCheckRun
         var total = Stopwatch.StartNew();
         double startup;
         using (var me = Process.GetCurrentProcess()) startup = (DateTime.Now - me.StartTime).TotalSeconds;
+        // read once, before the check: what is compared with is these bytes, whatever happens to the file later
+        var (earlier, why) = input.Base is { } basePath ? AccessEarlierResult.Read(basePath) : default;
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: input.ScreenCoverage || input.Diagnostic);
         if (input.Diagnostic) log("   diagnostic: test calibration. Nothing here says what the game does.");
@@ -130,6 +136,8 @@ public static class AccessNpcCheckRun
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default, asked)
         { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks, PastHeadRoom = input.PastHeadRoom };
+        // answered once, after the rooms whose saved result is used are in: a check of the other rooms alone would call their uses missing
+        var answering = input.Base is not null ? checkInput with { FixPlugins = input.FixPlugins } : null;
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         AccessSavedRun? saved = null;
         var memory = input.MemoryAt is { } near ? new AccessMemoryPoints(lines.Line, near) : null;
@@ -200,6 +208,12 @@ public static class AccessNpcCheckRun
             if (saved.StaleRemoved > 0) log($"   saved results: {(saved.StaleRemoved == 1 ? "1 temporary file a stopped run left was" : $"{saved.StaleRemoved} temporary files a stopped run left were")} removed");
             File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved\tcomplete\tsame as saved\twhy\tkey parts that changed" }
                 .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Saved}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}\t{r.Changed ?? "-"}")));
+        }
+        if (answering is not null)
+        {
+            // the earlier result is an extra: where it cannot be used, this check's own answers stand whole and the result says that nothing was compared, and why
+            result = earlier is null ? result with { NothingCompared = why } : NpcAccessCheck.AnswerEarlier(answering with { Base = earlier }, result);
+            log("   " + (why ?? $"{result.BaseAnswers.Count:N0} rows of the earlier result answered: {input.Base}"));
         }
         if (input.ScreenCoverage) return Coverage(input, source, calibration, footprint!, result, total, log);
         string answers = AccessSavedKey.Of(AccessSavedRun.Answers(result));

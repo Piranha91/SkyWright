@@ -311,6 +311,7 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// Where the line does not account for every use here (a part of a result, or several checks joined), its counts stay as saved. Counts too large to add up, which no scan wrote, are refused as damage.</summary>
     internal AccessCheckResult Counted()
     {
+        if (NothingCompared is not null && BaseAnswers is { Count: > 0 }) return (this with { BaseAnswers = [], NothingCompared = ComparisonContradictsItself, ComparisonContradicted = true }).Counted();
         if (Coverage is not [var line]) return this;
         int open, all;
         try { open = line.NotAssessed.Values.Sum(); all = checked(line.Judged + open + line.SetAside.Values.Sum()); }
@@ -321,11 +322,19 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
         return same || now.Values.Sum() != open ? this : this with { Coverage = [line with { NotAssessed = now }] };
     }
 
-    /// <summary>Why the check compared nothing with the earlier result it was given, in one whole sentence; null when it was given none or used it. Read before <see cref="BaseAnswers"/>, which is empty beside it.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NothingCompared { get; init; }
-
     /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
     public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
+
+    /// <summary>An earlier result was given to be compared with, and could not be used: why, in one sentence. <see cref="BaseAnswers"/> is then empty and says nothing of
+    /// any row of it. Null: none was given, or its rows are answered there.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NothingCompared { get; init; }
+
+    /// <summary>The file this was read from said that nothing was compared and held answers all the same. The reader sets this, takes every answer out (<see cref="BaseAnswers"/> is empty) and puts
+    /// <see cref="ComparisonContradictsItself"/> in <see cref="NothingCompared"/>; what the scan itself found is kept.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool ComparisonContradicted { get; private init; }
+
+    /// <summary>What such a result says of its comparison.</summary>
+    public const string ComparisonContradictsItself = "Nothing is shown of the comparison with the earlier scan: the saved result says that nothing was compared and holds answers all the same.";
 
     /// <summary>The pace the whole result speaks for, in one sentence, said once (plan 13.111 ruling 4); a single use repeats it
     /// only where head room decided it. Null: the result makes no claim about pace.</summary>

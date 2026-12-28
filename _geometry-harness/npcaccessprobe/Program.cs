@@ -60,6 +60,10 @@ using SkyWright.RunLog;
 //   --look-past-head-room  look for other obstacles beyond unmeasured head room: walk a use that stops only there once more with the head
 //              room left aside, and say what else stops it; it settles no use and names no repair (off unless given; about twice the work
 //              in a room of such uses)
+//   --base FILE  the npc-access.json of an earlier run: the result also answers each row of it (still blocks, no longer there, or not
+//              known and why), from the rooms judged now and those whose saved result is used
+//   --fix-plugin NAME  (repeatable, with --base) a plugin file added or taken away as the fix since that run; any other difference
+//              between the two selections refuses the comparison
 //   --input-shares  also count, per judged room, the walking-ground samples whose surroundings differ between the setups
 //   --every-room-outdoors  weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to
 //              the target: the slow run the narrowed one is compared with; it may leave a use open that the check settles, so it does
@@ -103,7 +107,7 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
     Console.WriteLine("npcaccessprobe --census [--order FILE | --arm-orders FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
     Console.WriteLine("    with --arm-orders: [--motion-cache DIR | --no-motion-cache] [--whole-synthetic-arms] [--reading whole|rooms]");
-    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--reading whole|rooms] [--inputs-only] [--heartbeat SECONDS] [--budget SECONDS] [--setups separate|shared] [--saved-results DIR [--saved-verify]] [--evaluated-rooms [--screen shape|bounds|none] [--rooms-only] [--screen-coverage]]");
+    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--reading whole|rooms] [--inputs-only] [--heartbeat SECONDS] [--budget SECONDS] [--setups separate|shared] [--saved-results DIR [--saved-verify]] [--evaluated-rooms [--screen shape|bounds|none] [--rooms-only] [--screen-coverage]] [--base FILE [--fix-plugin NAME]...]");
     Console.WriteLine("npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]");
     Console.WriteLine("npcaccessprobe --open-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]");
     Console.WriteLine("npcaccessprobe --undo-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR (--cells A,B | --cells-file FILE) [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]");
@@ -116,7 +120,7 @@ try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
     bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, undoCost = false, endStates = false, oneWay = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
-    var extra = new HashSet<string>(StringComparer.Ordinal);
+    var extra = new HashSet<string>(StringComparer.Ordinal); var fixes = new List<string>();
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
@@ -133,16 +137,19 @@ try
         if (flag == "--inputs-only") { inputsOnly = true; continue; }
         if (flag == "--saved-verify") { savedVerify = true; continue; }
         if (flag is "--no-room-table" or "--input-shares" or "--compare-walks" or "--diagnostic-calibration" or "--every-room-outdoors" or "--look-past-head-room") { extra.Add(flag); continue; }
+        if (flag == "--fix-plugin" && i + 1 < args.Length && !args[i + 1].StartsWith("--")) { fixes.Add(args[++i]); continue; }
         if (flag == "--evaluated-rooms") { evaluated = true; continue; }
         if (flag == "--screen-coverage") { coverage = true; continue; }
         if (flag == "--rooms-only") { roomsOnly = true; continue; }
         if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--order" or "--primitive-solidity" or "--cells"
-                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading" or "--heartbeat" or "--budget" or "--memory-at" or "--setups" or "--saved-results" or "--screen")
+                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading" or "--heartbeat" or "--budget" or "--memory-at" or "--setups" or "--saved-results" or "--screen" or "--base")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
     string Need(string key) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v
         : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : openCost ? "open-cost" : undoCost ? "undo-cost" : endStates ? "end-states" : oneWay ? "one-way-links" : "census")} run.");
+    if (fixes.Count > 0 && !values.ContainsKey("--base")) throw new InvalidDataException("--fix-plugin names a plugin added or taken away as the fix since an earlier run, so it needs --base with that run's npc-access.json.");
+    if (values.ContainsKey("--base") && (!check || inputsOnly || roomsOnly || coverage)) throw new InvalidDataException("--base answers an earlier result from this run's own, so it goes with --check and without --inputs-only, --rooms-only and --screen-coverage.");
     if (writeArms)
     {
         var ao = AccessArmOrders.FromInPlaceRun(Need("--entry"), Need("--candidates"), Mo2Instance.Folders(Path.GetFullPath(Need("--instance"))).ModsDir);
@@ -160,6 +167,12 @@ try
     var folders = Mo2Instance.Folders(instance);
     var layout = Mo2OutputLayout.Of(instance, profile, game);
     if (OutputFolderPolicy.ReadOnlyWorkRefusal(output, layout) is { } refusal) throw new InvalidDataException(refusal);
+    if (values.TryGetValue("--base", out var beside) && AccessEarlierResult.LiesIn(beside, output))
+    {
+        // said here, not below: the same command run again would be refused again
+        Console.Error.WriteLine($"npcaccessprobe did not start: the earlier result {Path.GetFullPath(beside)} lies in the folder this scan writes to, {output}, and could be written over; give this scan a results folder of its own with --output.");
+        return 2;
+    }
     IReadOnlyList<PrimitiveMeasurement>? table = null; string tableHash = "none";
     if (values.TryGetValue("--primitive-solidity", out var tablePath)) (table, tableHash) = PrimitiveSolidity.ReadFile(tablePath);
     if (values.ContainsKey("--cells") && values.ContainsKey("--cells-file")) throw new InvalidDataException("--cells and --cells-file name the rooms twice; give one of them.");
@@ -269,7 +282,7 @@ try
                                           Evaluated = evaluated, Screen = screen, RoomsOnly = roomsOnly, ScreenCoverage = coverage,
                                           RoomTable = !extra.Contains("--no-room-table"), InputShares = extra.Contains("--input-shares"), EveryRoomOutdoors = extra.Contains("--every-room-outdoors"),
                                           MemoryAt = values.GetValueOrDefault("--memory-at")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-                                          CompareWalks = extra.Contains("--compare-walks"), PastHeadRoom = extra.Contains("--look-past-head-room"), Diagnostic = extra.Contains("--diagnostic-calibration") },
+                                          CompareWalks = extra.Contains("--compare-walks"), PastHeadRoom = extra.Contains("--look-past-head-room"), Base = values.TryGetValue("--base", out var earlier) ? Path.GetFullPath(earlier) : null, FixPlugins = fixes, Diagnostic = extra.Contains("--diagnostic-calibration") },
                                         Console.WriteLine);
         if (coverage) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses; {sum.Seconds:0.0} s; {Path.Combine(output, "screen-coverage.md")}"); return 0; }
         if (roomsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses in the rooms selected for the check, and none was checked; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "footprint.md")}"); return 0; }
