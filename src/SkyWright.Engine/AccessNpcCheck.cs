@@ -1729,8 +1729,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         string? sense = FurnitureEntrySides.Sense(_cal);
         if (sense is null || seat.Entries.Count == 0) return null;
         var centre = V(r.Position);
+        // of several markers one with navmesh at its height, so that the sides are those on the storey the seat is used from
+        var marker = seat.Entries.Select(e => e.Point).Where(p => Approach(g, seat.Ref, p, FurnitureEntrySides.Front(r.Rotation.Z), "", p, true).Level).FirstOrDefault(seat.Entries[0].Point);
         return SideNames.Select(s => Approach(g, seat.Ref, centre, FurnitureEntrySides.ApproachFrom(sense, r.Rotation.Z, 0, s.Flag.ToString())!.Value,
-                                              s.Word, seat.Entries[0].Point, seat.Entries.Any(e => e.Allowed.HasFlag(s.Flag)))).ToList();
+                                              s.Word, marker, seat.Entries.Any(e => e.Allowed.HasFlag(s.Flag)))).ToList();
     }
 
     static readonly (AccessEntrySides Flag, string Word)[] SideNames =

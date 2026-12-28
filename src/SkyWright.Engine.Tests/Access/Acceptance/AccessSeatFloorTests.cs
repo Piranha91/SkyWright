@@ -234,4 +234,31 @@ public class AccessSeatFloorTests
         Assert.True(o.Kind == AccessOutcomeKind.NotAssessed && reasons.Any(r => r.Code == NotAssessedCode.EntrySideSenseUnmeasured), all);
         Assert.True(reasons.Any(r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured) == up < 100, all);
     }
+
+    /// <summary>A seat with two markers, the first 400 units up where no navmesh is, the second at the floor's height, closed in on that floor but for a slot 24 units wide on its left. Under it lies a cellar
+    /// whose navmesh is nearer in plan and where another guest walks. The seat's sides are those on the floor it is used from: the slot is named as for the seat with the second marker alone.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void The_sides_of_a_seat_are_measured_on_the_floor_of_the_marker_that_has_navmesh(bool table)
+    {
+        var alone = Sides(false);
+        Assert.Equal("LastStretchUnmeasured: left piece, left, 24", alone);
+        Assert.Equal(alone, Sides(true));
+
+        string Sides(bool high)
+        {
+            using var s = new Scene($"Sc{(high ? "h" : "o")}{(table ? "t" : "n")}"); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+            RealShapes.Piece(s, room, "floor", [.. Flat(0)]);
+            m.Navmesh(room, new NavShape().AddGrid(0, 0, 512, 384, -200, 64).AddGrid(0, 0, 512, 384, 0, 16, (x, y) => x is >= 256 and < 304 && y is >= 192 and < 240));
+            var low = new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front");
+            var chair = s.L(m.Place(room, s.F.Chair("Two", high ? [low with { Offset = new Vector3(0, -2, 400) }, low] : [low]), new Vector3(288, 224, 0), MathF.PI), "chair01"); s.Focus(chair);
+            s.L(m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(72, 72, 0)), "guest"); s.L(m.Actor(room, s.F.Npc("Miner").Npc, new Vector3(72, 72, -200)), "miner");
+            var mod = s.F.Plugin("Box");
+            foreach (var (x, y, w, d, name) in new[] { (-8, -32, 64, 16, "front"), (-8, 32, 64, 16, "back"), (-32, 0, 16, 48, "right"), (56, 0, 16, 80, "left") })
+                s.L(mod.Solid(room, new Vector3(288 + x, 224 + y, 0), new Vector3(w, d, 200)), name + " piece");
+            var o = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)).Outcome;
+            var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason).OfType<NotAssessedReason>().Where(r => r.Code != NotAssessedCode.NpcUsePointOffWalkingGround).ToList();
+            return string.Join(" | ", said.Select(r => $"{r.Code}: {s.Sub(r.Parts.GetValueOrDefault("object", "-")).Split('(')[^1].TrimEnd(')')}, {r.Parts.GetValueOrDefault("side", "-")}, {r.Parts.GetValueOrDefault("width", "-")}").DefaultIfEmpty($"{o.Kind} at {o.Step}"));
+        }
+    }
 }
