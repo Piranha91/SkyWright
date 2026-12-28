@@ -199,7 +199,7 @@ public class AccessS2RulingsTests
 
     // ---- item 5: the rows of an earlier result -------------------------------------------------------------------------------
 
-    static (Scene S, FixtureRef[] Chairs, List<FixtureRef> Boxes, FixturePlugin Master, List<FixturePlugin> Plugins, FixturePlugin Fix) Alcoves(string prefix, bool boxCAlone = false)
+    internal static (Scene S, FixtureRef[] Chairs, List<FixtureRef> Boxes, FixturePlugin Master, List<FixturePlugin> Plugins, FixturePlugin Fix) Alcoves(string prefix, bool boxCAlone = false)
     {
         // Four alcoves along the north wall, each closed by its own plugin's box. Fix removes box A, leaves boxes B
         // and D, and replaces box C by a crate whose model cannot be read, in the same alcove mouth.

@@ -450,6 +450,73 @@ public sealed class AccessWords
              + (more == 0 ? "" : more == 1 ? " The reason for 1 more interaction is listed with it." : $" The reasons for {more} more interactions are listed with them.");
     }
 
+    /// <summary>One earlier warning at a recheck where changes that were proved only together are not all shown gone: nothing is said of all its changes at once, and each interaction has its own sentences.</summary>
+    internal string RecheckedTogether(AccessFinding f, IReadOnlyList<(UseStatus State, CauseStatus? Change)> uses, IReadOnlyList<(AccessRecheck.Joint? Joint, AccessMemberRecheck Answer, bool SayWho)> answers)
+    {
+        var said = answers.Select(x => x.Joint is { } j ? Together(f, j, x.Answer, x.SayWho) : x.Answer.State == AccessMemberState.ClearAgain ? "" : x.Answer.Words).Where(x => x.Length > 0).ToList();
+        int more = said.Distinct(StringComparer.Ordinal).Skip(NamedAtMost).Count();
+        return ((uses.Count == 1 ? "" : Became(uses)) + string.Concat(said.Distinct(StringComparer.Ordinal).Take(NamedAtMost).Select(x => " " + x))).TrimStart()
+             + (more == 0 ? "" : more == 1 ? " The reason for 1 more interaction is listed with it." : $" The reasons for {more} more interactions are listed with them.");
+    }
+
+    /// <summary>What a later scan shows of changes proved only together, for one interaction. A change is said to be there only where its record says so, and never to block for that.</summary>
+    string Together(AccessFinding f, AccessRecheck.Joint j, AccessMemberRecheck answer, bool sayWho)
+    {
+        var all = f.Units.Concat(j.Now.Proved.Concat(j.Now.Likely).SelectMany(r => r.Units)).DistinctBy(u => u.Identity).ToList();
+        string who = Who(j.Row.Use), place = At(j.Row.Use, j.Row.Cell), at = sayWho ? $"{place} for {who}" : place;
+        string Named(RepairUnit u) => this.Named(u, all);
+        string Opens(IEnumerable<AccessRepair> repairs) => Cap(string.Join(", or ", repairs.OrderBy(r => AccessCauses.RepairKey(r.Units), StringComparer.Ordinal).Select(r => Undoing(r.Units, Named))));
+        static bool Same(AccessRepair r, IReadOnlyList<RepairUnit> set) => AccessCauses.RepairKey(r.Units) == AccessCauses.RepairKey(set);
+        switch (j.State)
+        {
+            case AccessTogetherState.StillBlocked:
+                var again = j.Now.Proved.Where(r => j.Sets.Any(s => Same(r, s))).ToList();
+                return $"The way to {at} is still blocked. {Opens(again)} opens it." + string.Concat(j.Now.Likely.Where(l => again.Any(r => AccessCauses.Inside(l.Units, r.Units))).OrderBy(l => AccessCauses.RepairKey(l.Units), StringComparer.Ordinal).Select(Alone));
+            case AccessTogetherState.AnotherRepair:
+                var left = j.Units.Where(u => !j.Now.Proved.Any(r => r.Units.Any(x => x.Identity == u.Identity)));
+                return $"The way to {at} is still blocked. {Opens(j.Now.Proved)} opens it now, which is not the repair the earlier scan proved.{Stand(left)}";
+            case AccessTogetherState.OpenAgain: return $"{Cap(who)} can reach {place} again.{Stand(j.Units.Where(u => j.Records(u).State == AccessUnitState.There))}";
+            case AccessTogetherState.OneWayOnly: return $"One way to {at} is blocked and another is still clear.{Stand(j.Units)}";
+        }
+        if (j.Status.Use != UseStatus.NotMeasured || !j.InLater) return $"{answer.Words}{(j.InLater ? Stand(j.Units) : "")}";
+        // what still stands is said last, with what that leaves open
+        var there = j.Units.Where(u => j.Records(u) is { State: AccessUnitState.There, ChangedBy: null }).ToList(); string open = $"whether {(j.Row.Use.Kind == AccessCheckKind.PlayerAccess ? "the player can now reach" : who + " can now walk to")} {place} was not settled. {Sentence(j.Status.UseWhy ?? "The later result gives no reason.")}";
+        return (Stand(j.Units.Except(there)) + " " + (there.Count == 0 ? Cap(open) : $"{Stand(there).Trim().TrimEnd('.')}, and {open}")).TrimStart();
+
+        string Alone(AccessRepair l) => l.Unknown is { Code: NotAssessedCode.NpcWayRoundUnmeasured } way && way.Parts.TryGetValue("object", out var o)
+            ? $" {Cap(Undoing(l.Units, Named))} alone leaves an untested detour around {(all.FirstOrDefault(u => o.Contains($"({u.FormKey})", StringComparison.OrdinalIgnoreCase)) is { } unit ? Named(unit) : _names.Plain(o))}."
+            : $" Whether {Undoing(l.Units, Named)} alone opens it is not settled: {Sentence(l.Unknown!.Sentence)}";
+        string Stand(IEnumerable<RepairUnit> units) => Standing([.. units.Select(u => (Named(u), j.Records(u)))]);
+    }
+
+    /// <summary>What the records say of these changes, each sentence after a space: gone, switched off, not known, and there.</summary>
+    string Standing(IReadOnlyList<(string Name, AccessUnitNow Now)> units)
+    {
+        static string Are(int n) => n == 1 ? "is" : "are";
+        string Say(IEnumerable<(string Name, AccessUnitNow Now)> of, string what) => of.Select(x => x.Name).ToList() is { Count: > 0 } n ? $" {Cap(And(n))} {Are(n.Count)} {what}." : "";
+        IEnumerable<(string Name, AccessUnitNow Now)> In(AccessUnitState s) => units.Where(x => x.Now.State == s);
+        var unasked = In(AccessUnitState.NotKnown).Where(x => x.Now.Why is null).Select(x => x.Name).ToList();
+        return Say(In(AccessUnitState.Deleted), "no longer there") + Say(In(AccessUnitState.SwitchedOff), "switched off when the room loads")
+             + string.Concat(In(AccessUnitState.NotKnown).Select(x => x.Now.Why).OfType<string>().Where(w => w != AccessRecheck.TwoThings).Distinct(StringComparer.Ordinal).Select(w => " " + Sentence(w)))
+             + string.Concat(In(AccessUnitState.NotKnown).Where(x => x.Now.Why == AccessRecheck.TwoThings).Select(x => $" Whether {x.Name} is still there could not be established, because {x.Now.Why}."))
+             + (unasked.Count == 0 ? "" : $" Whether {And(unasked)} {Are(unasked.Count)} still there was not looked up.")
+             + string.Concat(In(AccessUnitState.There).Where(x => x.Now.ChangedBy is not null).GroupBy(x => _names.Mod(x.Now.ChangedBy!), StringComparer.OrdinalIgnoreCase).Select(g => Say(g, $"still in the load order, changed by {g.Key}")))
+             + Say(In(AccessUnitState.There).Where(x => x.Now.ChangedBy is null), "still there");
+    }
+
+    /// <summary>Beside a warning said to block no longer: which of its changes no interaction speaks of is switched off and not deleted.</summary>
+    internal string SwitchedOff(AccessFinding f, IEnumerable<RepairUnit> units) => Standing([.. units.DistinctBy(u => u.Identity).Select(u => (Named(u, f.Units), new AccessUnitNow(u.Identity, AccessUnitState.SwitchedOff)))]);
+
+    /// <summary>A change as a noun, with its reference where the object has no name in the game or another of these has the same.</summary>
+    string Named(RepairUnit u, IReadOnlyList<RepairUnit> beside) =>
+        u.Kind == RepairUnitKind.PlacedReference && AccessNames.Reference(u.FormKey) is { } id
+        && (!_names.HasName(u.FormKey) || beside.Any(x => x.Identity != u.Identity && x.Kind == u.Kind && _names.Object(x.FormKey) == _names.Object(u.FormKey))) ? $"{Plain(u)} ({id})" : Change(u);
+
+    /// <summary>"removing A and B together", with the word for what each change was.</summary>
+    static string Undoing(IReadOnlyList<RepairUnit> units, Func<RepairUnit, string> name) =>
+        And([.. units.OrderBy(u => u.Identity, StringComparer.Ordinal).GroupBy(u => u.Undo switch { UndoKind.NavmeshRemoved or UndoKind.ReferenceRemoved => "removing", UndoKind.ReferencePutBack => "putting back", _ => "undoing" })
+            .Select(g => $"{g.Key} {And([.. g.Select(name)])}")]) + (units.Count > 1 ? " together" : "");
+
     /// <summary>The answer of interactions that read the same, said once: one alone in its own sentence, several with how many there are of what.</summary>
     string Answer(IReadOnlyList<(AccessRow Row, AccessMemberRecheck Answer, bool SayWho)> same)
     {

@@ -462,8 +462,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         RowStatus Status(AccessRow row)
         {
             if (refused is not null) return AccessRecheck.Answer(row, null, null, refused);
-            return !now.TryGetValue(AccessIdentity.Use(row.Use), out var u) ? AccessRecheck.Answer(row, null, null, AccessRecheck.Missing(AccessRecheck.UnderAnotherPackage(row.Use, uses)))
-                : AccessRecheck.Answer(row, u, check.Of(u), gone: () => (Named(row) is { } unit ? Gone(unit) : default) with { Beside = AccessRecheck.Beside(row).Select(Unknown).FirstOrDefault(x => x is not null) });
+            if (!now.TryGetValue(AccessIdentity.Use(row.Use), out var u)) return AccessRecheck.Answer(row, null, null, AccessRecheck.Missing(AccessRecheck.UnderAnotherPackage(row.Use, uses)));
+            // with those of the use's other rows: every change of its proved repairs has its own record
+            var units = row.ProvedTogether?.SelectMany(x => x).Concat(rows.Where(r => AccessIdentity.Same.Equals(AccessIdentity.Use(r.Use), AccessIdentity.Use(row.Use))).Select(Named).OfType<RepairUnit>()).DistinctBy(x => x.Identity).OrderBy(x => x.Identity, StringComparer.Ordinal).Select(Record).ToList();
+            return AccessRecheck.Answer(row, u, check.Of(u), gone: () => (Named(row) is { } unit ? Gone(unit) : default) with { Beside = AccessRecheck.Beside(row).Select(Unknown).FirstOrDefault(x => x is not null) }) with { Units = units };
         }
 
         // whatever a change did to a placed object, whether it stands there now is not known where its switch could not be read; said in this setup's own spelling of the object, not in the earlier result's
@@ -481,6 +483,23 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return at switch
             {
                 AccessAtLoad.Deleted => new(AccessRecheck.Absent, null), AccessAtLoad.Off => new(AccessRecheck.SwitchedOff, null), _ => default,
+            };
+        }
+
+        // the same of one change of a set that was proved only together, with its presence where the records give it: what a warning over the whole set rests on
+        AccessUnitNow Record(RepairUnit unit)
+        {
+            AccessUnitNow NotKnown(string? why) => new(unit.Identity, AccessUnitState.NotKnown) { Why = why };
+            if (Unknown(unit) is { } unknown) return NotKnown(unknown);
+            if (unit is not { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } || !FormKey.TryFactory(unit.FormKey, out var k) || Arm(AccessArms.Combined).View is not { } view) return NotKnown(null);
+            string Open(string why) => $"Whether {view.Name(k)} is still there could not be established: {why}.";
+            if (view.CellOf(k) is not { } room || view.AtLoad(k) is not { } at) return NotKnown(Open("no room is known for it in this scan"));
+            if (!Read(room)) return NotKnown(Open($"{view.Place(room)} could not be read"));
+            return at switch
+            {
+                AccessAtLoad.Deleted => new(unit.Identity, AccessUnitState.Deleted), AccessAtLoad.Off => new(unit.Identity, AccessUnitState.SwitchedOff),
+                AccessAtLoad.On => new(unit.Identity, AccessUnitState.There) { ChangedBy = view.WinnerPlugin(k) is { } by && !AccessIdentity.SameSlot.Equals(by, unit.Plugin) ? by : null },
+                _ => NotKnown(null),
             };
         }
 
