@@ -732,6 +732,25 @@ public class AccessStartPlacesTests
         Assert.Equal(156, g.WalkingGroundSpan(g.Scene.Refs.Single(r => r.Key == wall.Key).Index)!.Value, 1f);
     }
 
+    /// <summary>The two parts of the room are joined by a way <paramref name="wide"/> units wide, made of triangles 16 units long: from one looked-at spot to the next a triangle is passed over, which the wider body's walk
+    /// does not take and the narrower one's does. Both bodies fit, so what stops the wider is not its width.</summary>
+    [Theory]
+    [InlineData(22, "width", "The navmesh is 22 units wide there. Whether NPCs cross there depends on the game's pathfinding.")]
+    [InlineData(60, "across", "room enough for an NPC's body. Whether NPCs get to Sp34x60Chair ")]
+    public void A_way_of_small_triangles_both_bodies_fit_is_not_said_to_stop_the_wider_one(int wide, string part, string words)
+    {
+        var nav = NavShape.Grid(0, 0, 448, 512, 0, 64).AddGrid(640, 0, 1024, 512, 0, 64);
+        void Add(Vector3 a, Vector3 b, Vector3 c) => nav.Triangles.Add((a, b, c, false));
+        Vector3 L(int x) => new(x, 161 - wide / 2, 0); Vector3 H(int x) => new(x, 161 + wide / 2, 0);
+        Vector3 At(float x, float y) => new(x, y, 0);
+        Add(At(448, 128), H(464), At(448, 192)); Add(At(448, 128), L(464), H(464));
+        for (int x = 464; x < 624; x += 16) { Add(L(x), L(x + 16), H(x + 16)); Add(L(x), H(x + 16), H(x)); }
+        Add(At(640, 128), At(640, 192), H(624)); Add(At(640, 128), H(624), L(624));
+        var said = Said("Sp34x" + wide, Cal.Test, nav, joined: true).Reason;
+        Assert.Equal(("NpcNarrowWalkingGroundUnmeasured", wide.ToString()), (said?.Code.ToString(), said?.Parts.GetValueOrDefault(part)));
+        Assert.Contains(words, said!.Sentence, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_strip_the_width_search_does_not_get_through_has_no_width()
     {

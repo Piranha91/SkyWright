@@ -457,7 +457,10 @@ public sealed record NotAssessedReason
             "Whether one of those ways is open depends on the shapes of those objects.")],
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = [(
             "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. How wide the navmesh is there could not be measured: it is too narrow for this check, or it folds or crosses over itself there.",
-            "Whether NPCs cross there depends on the game's pathfinding.")],
+            "Whether NPCs cross there depends on the game's pathfinding."), (
+            // wide enough for a body: the check's own spots are what stops its walk
+            "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. Together they are {across} units wide there, which is room enough for an NPC's body.",
+            "Whether NPCs get to {target} that way is not known, because this check could not follow it all the way.")],
         // the start or the target differs from before, or the way was cut before: no earlier way is claimed, and what differs is said
         [NotAssessedCode.NpcWayRoundUnmeasured] = [(
             "{object} stands on a short way over the navmesh to {target}, and another way there is still open; {change}.",

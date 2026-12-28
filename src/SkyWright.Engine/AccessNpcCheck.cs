@@ -1965,12 +1965,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, AccessPass.Generous, false, true), AccessPass.Strict)
             && g.UnlinkedStep(strictNow, AccessPass.Strict) is { } cut)
             return NotAssessedReason.Of(NotAssessedCode.RemovedLinkOnly, [("mod", g.PluginOf(g.Samples[cut.From].Tri)), ("place", place), ("target", targetName), .. Held(AccessBehaviours.NpcWalkingGroundUnlinkedEdges)]);
+        // thin triangles that together have room for a body are said to: what stops the walk there is this check's spots, not the navmesh
+        (string, string) Across(float wide) => (wide >= 2 * g.Body(AccessPass.Strict).Radius ? "across" : "width", Wide(wide));
         // a strip of walking ground too narrow for the raster: only the generous pass's strip crossing gets there
         var before = reachWith(AccessPass.Generous, null, false, false);
         var after = reachWith(AccessPass.Generous, null, true, false);
         if (!AtUse(before, AccessPass.Generous) && AtUse(after, AccessPass.Generous)
             && g.LimitTo(before, Goal(AccessPass.Generous), AccessPass.Generous, strips: true) is { } narrow)
-            return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, [("target", targetName), .. narrow.Width is { } wide ? new[] { ("width", Wide(wide)) } : [], ("place", place)]);
+            return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, [("target", targetName), .. narrow.Width is { } wide ? new[] { Across(wide) } : [], ("place", place)]);
         // a gap in the walking ground over an intact floor: only the generous pass's gap crossing gets there
         var crossing = reachWith(AccessPass.Generous, null, null, true);
         var walking = reachWith(AccessPass.Generous, null, null, false);
@@ -2073,6 +2075,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             && g.PlanDistance(new(stands[0].Edge.X, stands[0].Edge.Y), stands[0].Marker.Z, g.Body(AccessPass.Generous).StepUp) is { } away)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName), .. away >= 0.01f ? [("distance", Wide(away))] : Array.Empty<(string, string)>(),
                                         .. Held(AccessBehaviours.SeatEntryOffWalkingGround), .. NotAssessedReason.ForABed(g.Scene.Seats.FirstOrDefault(x => x.Ref == seatRef) is { } lies && IsBed(lies))]);
+        // the wider body gets there once the way over small triangles is followed on the navmesh itself: this check's looked-at spots stop it there, and not its width
+        if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, null, true, true), AccessPass.Strict))
+            return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, [("target", targetName),
+                .. g.LimitTo(strictNow, Goal(AccessPass.Strict), AccessPass.Strict, strips: true) is { Width: { } across } ? new[] { Across(across) } : [], ("place", place)]);
         // the solids that stop the wider body on a way the narrower one takes, or that nothing of that kind was found there
         var beside = strictNow.Count == 0 || !Joins() ? [] : Towards().SelectMany(x => x).Distinct().Take(3).Select(Solid).ToList();
         return NotAssessedReason.Of(NotAssessedCode.NpcWalkEndsBetweenBodies, ("target", targetName), ("place", place),
