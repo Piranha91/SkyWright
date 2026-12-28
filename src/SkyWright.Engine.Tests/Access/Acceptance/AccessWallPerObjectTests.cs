@@ -372,6 +372,56 @@ public class AccessWallPerObjectTests
         Assert.Equal((read, 6), (g.StepsRead, g.WaysWalked));
     }
 
+    /// <summary>Only the solids on one way to the goal are asked whether they close it. Whatever solid cuts the goal off is on that way, for each solid of the room, each place to start
+    /// from and each goal; and each solid named as on the way does cross a step between the two.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Every_solid_that_cuts_the_goal_off_is_on_the_one_way_taken(bool secondWay, bool halves)
+    {
+        var (s, chair, mod, wardrobe) = Room("Wo15", secondWay: secondWay, halves: halves);
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        int closet = g.Scene.Refs.Single(r => r.Key == wardrobe.Key).Index;
+        Vector3[] spots = [new(200, 150, 0), new(200, 450, 0), new(800, 100, 0), new(900, 256, 0), new(900, 450, 0)];
+        int cut = 0, asked = 0;
+        foreach (var a in spots)
+            foreach (var b in spots)
+            {
+                var inside = g.Near(a, 24, 64).ToHashSet(); var goal = g.Near(b, 24, 64);
+                Assert.NotEmpty(inside); Assert.NotEmpty(goal);
+                if (!AccessNpcGround.MayCutOff(inside, goal)) continue;
+                Assert.False(g.CutsOff(-1, inside, goal), "the premise fails: the navmesh does not join the two");
+                var on = g.OnOneWay(inside, goal);
+                foreach (var r in g.Scene.Refs)
+                {
+                    asked++;
+                    if (!g.CutsOff(r.Index, inside, goal)) continue;
+                    cut++;
+                    Assert.True(on.Contains(r.Index), $"{r.Key} cuts {b} off from {a} and is not on the way taken");
+                }
+                if (secondWay) Assert.DoesNotContain(closet, on);
+            }
+        Assert.True(asked > 0);
+        if (secondWay || halves) Assert.Equal(0, cut); else Assert.True(cut > 0, "the premise fails: the wardrobe cuts nothing off");
+    }
+
+    /// <summary>No way leads there at all: nothing is on it.</summary>
+    [Fact]
+    public void Where_no_way_leads_there_no_solid_is_on_one()
+    {
+        var (s, chair, mod, _) = Room("Wo16", gap: true);
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        var inside = g.Near(new Vector3(200, 256, 0), 24, 64).ToHashSet(); var goal = g.Near(new Vector3(900, 256, 0), 24, 64);
+        Assert.NotEmpty(inside); Assert.NotEmpty(goal);
+        Assert.True(g.CutsOff(-1, inside, goal));
+        Assert.Empty(g.OnOneWay(inside, goal));
+    }
+
     /// <summary>One set filled again with other samples is another place to start from: the answer for what it held before is not given.</summary>
     [Fact]
     public void A_set_of_samples_filled_again_gets_the_answer_of_what_it_holds_now()

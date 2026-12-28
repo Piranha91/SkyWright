@@ -697,6 +697,42 @@ public sealed partial class AccessNpcGround
     }
     readonly List<(int Count, System.Collections.BitArray Has)> _startedFrom = new();
 
+    /// <summary>The solids that cross one way from <paramref name="inside"/> to <paramref name="to"/>, a way crossed by as few steps with a solid on them as any; empty where no way leads there.
+    /// The steps are those <see cref="CutsOff"/> walks (<see cref="StepsFrom"/>). A solid that is not among them leaves this very way open, so it cannot be one that cuts the two off:
+    /// only of these is it worth asking.</summary>
+    public IReadOnlySet<int> OnOneWay(IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
+    {
+        var (by, order) = WaysFrom(inside);
+        var on = new HashSet<int>();
+        int at = to.Where(k => by[k] >= 0).DefaultIfEmpty(-1).MinBy(k => k < 0 ? 0 : order[k]);
+        for (; at >= 0 && by[at] != at; at = by[at]) on.UnionWith(StepsFrom(by[at]).First(x => x.To == at).Crossed);
+        return on;
+    }
+
+    /// <summary>For each sample come to from <paramref name="inside"/>, whatever solids stand in the way, the one before it (a sample of <paramref name="inside"/>: itself; -1: not come to) and
+    /// when it was come to: those behind fewer steps with a solid on them first. Kept as <see cref="PastSolid"/> is.</summary>
+    (int[] By, int[] Order) WaysFrom(IReadOnlySet<int> inside)
+    {
+        int from = StartedFrom(inside);
+        if (_waysFrom.TryGetValue(from, out var known)) return known;
+        int[] by = new int[_samples.Count], order = new int[_samples.Count]; Array.Fill(by, -1);
+        int count = 0; var q = new Queue<int>(); var behind = new List<(int To, int From)>();
+        void Come(int k, int before) { if (by[k] >= 0) return; by[k] = before; order[k] = count++; q.Enqueue(k); }
+        foreach (var k in inside) Come(k, k);
+        while (q.Count > 0)
+        {
+            while (q.TryDequeue(out var k))
+            {
+                if (InterruptNaming?.Invoke() == true) throw new NpcBudgetStop();   // the time is up in the walk for a way
+                foreach (var (to, crossed) in StepsFrom(k)) if (crossed.Length == 0) Come(to, k); else if (by[to] < 0) behind.Add((to, k));
+            }
+            foreach (var (to, k) in behind) Come(to, k);
+            behind.Clear();
+        }
+        return _waysFrom[from] = (by, order);
+    }
+    readonly Dictionary<int, (int[] By, int[] Order)> _waysFrom = new();
+
     /// <summary>How many walks past one solid were made.</summary>
     internal int WaysWalked { get; private set; }
 
