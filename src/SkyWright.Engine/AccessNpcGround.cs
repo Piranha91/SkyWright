@@ -556,9 +556,27 @@ public sealed partial class AccessNpcGround
     /// <summary>How many steps were read from the collision to tell which solids cross them.</summary>
     internal int StepsRead { get; private set; }
 
-    IEnumerable<int> StepsPast(int k, int owner)
+    IEnumerable<int> StepsPast(int k, int owner, bool standing = false)
     {
-        foreach (var (to, crossed) in StepsFrom(k)) if (Array.IndexOf(crossed, owner) < 0) yield return to;
+        foreach (var (to, crossed) in StepsFrom(k)) if (Array.IndexOf(crossed, owner) < 0 || standing && !Stands(owner, k, to)) yield return to;
+    }
+
+    /// <summary>Whether a solid has a part in the body's width on a step that comes down to where the generous body steps up, that height itself with it, or lower: read of this
+    /// solid alone, from the feet there, what the strict body steps up on left out. How high a body steps is measured to the top of what it climbs and says nothing of what it walks under:
+    /// it only chooses between the words for a thing that stands in the way and for one that hangs over it, the same for every body, and stops no one.</summary>
+    bool Stands(int owner, int from, int to)
+    {
+        var (p, q) = (_samples[from].P, _samples[to].P); Vector2 a = new(p.X, p.Y), b = new(q.X, q.Y);
+        float feet = MathF.Max(p.Z, q.Z), wide = MathF.Max(Body(AccessPass.Strict).Radius, 1e-3f);
+        var along = Vector2.DistanceSquared(a, b) < 1e-8f ? Vector2.UnitX : Vector2.Normalize(b - a);
+        var off = new Vector2(-along.Y, along.X) * wide; if (a == b) { a -= along * wide; b += along * wide; }
+        foreach (var h in Scene.Collision.Sheet(a, b, wide, feet + 1, feet + AccessNpcBody.StandingUnit))
+        {
+            var t = Scene.Collision.Triangles[h.Triangle];
+            if (t.Owner == owner && ClipToPlan([t.A, t.B, t.C], [a - off, b - off, b + off, a + off]) is { Length: > 0 } part
+                && !Body(AccessPass.Strict).StepsUp(part.Max(v => v.Z) - feet) && part.Min(v => v.Z) - feet <= Body(AccessPass.Generous).StepUp) return true;
+        }
+        return false;
     }
 
     /// <summary>For each step the strict walk is stopped at on a way from <paramref name="inside"/> to <paramref name="goal"/>, in order, the solids that stop it, asked
@@ -655,32 +673,33 @@ public sealed partial class AccessNpcGround
     /// <summary>Whether a solid can keep <paramref name="inside"/> from <paramref name="to"/> at all: not where one of them is come to already, nor where there is none.</summary>
     public static bool MayCutOff(IReadOnlySet<int> inside, IReadOnlyCollection<int> to) => to.Count > 0 && !to.Any(inside.Contains);
 
-    /// <summary>Whether a solid alone keeps every sample of <paramref name="inside"/> from every one of <paramref name="to"/>.</summary>
-    public bool CutsOff(int owner, IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
+    /// <summary>Whether a solid alone keeps every sample of <paramref name="inside"/> from every one of <paramref name="to"/>. <paramref name="standing"/>: by what of it
+    /// stands in the way, let past wherever it only hangs over it (<see cref="Stands"/>).</summary>
+    public bool CutsOff(int owner, IReadOnlySet<int> inside, IReadOnlyCollection<int> to, bool standing = false)
     {
         if (!MayCutOff(inside, to)) return false;
-        var past = PastSolid(owner, inside);
+        var past = PastSolid(owner, inside, standing);
         return !to.Any(k => past[k]);
     }
 
     /// <summary>The samples got to from <paramref name="inside"/> with this solid alone in the way: the uses of a room whose NPCs reach the same
     /// ground ask it of the same solids, so it is walked once for each. Kept under this room's own copy of what is in
     /// <paramref name="inside"/>, never under the caller's set, which the caller may fill again with other samples.</summary>
-    System.Collections.BitArray PastSolid(int owner, IReadOnlySet<int> inside)
+    System.Collections.BitArray PastSolid(int owner, IReadOnlySet<int> inside, bool standing)
     {
         int from = StartedFrom(inside);
-        if (_pastSolid.TryGetValue((owner, from), out var known)) return known;
+        if (_pastSolid.TryGetValue((owner, from, standing), out var known)) return known;
         WaysWalked++;
         var seen = new System.Collections.BitArray(_startedFrom[from].Has); var q = new Queue<int>(inside);
         while (q.Count > 0)
         {
             if (InterruptNaming?.Invoke() == true) throw new NpcBudgetStop();   // the time is up in the walk past a solid
-            foreach (var n in StepsPast(q.Dequeue(), owner))
+            foreach (var n in StepsPast(q.Dequeue(), owner, standing))
                 if (!seen[n]) { seen[n] = true; q.Enqueue(n); }
         }
-        return _pastSolid[(owner, from)] = seen;
+        return _pastSolid[(owner, from, standing)] = seen;
     }
-    readonly Dictionary<(int Owner, int From), System.Collections.BitArray> _pastSolid = new();
+    readonly Dictionary<(int Owner, int From, bool Standing), System.Collections.BitArray> _pastSolid = new();
 
     /// <summary>The number of the kept copy that holds exactly the samples of <paramref name="inside"/>, compared sample by sample.</summary>
     int StartedFrom(IReadOnlySet<int> inside)

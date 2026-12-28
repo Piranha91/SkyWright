@@ -146,8 +146,8 @@ public class AccessJointWarningTests
     [Fact]
     public void A_result_of_the_model_before_is_refused_and_clears_nothing()
     {
-        var a = Ar9.Value; Assert.Equal("access-model-15", a.After.Configuration!.ModelVersion);
-        var older = a.Before with { Configuration = a.Before.Configuration! with { ModelVersion = "access-model-14" } };
+        var a = Ar9.Value; Assert.Equal(AccessConfigurationIdentity.CurrentModelVersion, a.After.Configuration!.ModelVersion);
+        var older = a.Before with { Configuration = a.Before.Configuration! with { ModelVersion = "access-model-15" } };
         var r = AccessJoinStep.Recheck(AccessJoinFile.Write(Save(older, null)), File(a.After), NoPlayer, fixPlugins: [a.Fix]);
         var refused = r.Saved!.Recheck; Assert.NotNull(refused.Refusal);
         Assert.StartsWith("The two results were made by two versions of the access checks", refused.Refusal!.Text, StringComparison.Ordinal);
