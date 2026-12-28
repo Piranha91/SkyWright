@@ -546,7 +546,7 @@ internal static partial class SelfTestAccessJoin
             string? After(string name, string npc, Conflict[] navmesh, string want)
             {
                 using var after = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", npc).Navmesh(navmesh);
-                AccessJoinBundle.Step(after.D, earlier);
+                AccessJoinBundle.Step(after.D, AccessEarlier.ForSelfTest(earlier));
                 if (after.Defects() is { Count: > 0 } found) return $"{name}: the verifier found: {string.Join("; ", found)}";
                 var r = AccessJoinFile.ReadRecheck(File.ReadAllText(PyPath.Join(after.D, AccessJoinBundle.RecheckRel)))!.Recheck;
                 string got = string.Join(", ", r.Members.Select(m => $"{m.Identity.Split('|')[2][..6]} {m.State}").Distinct().Order(StringComparer.Ordinal))
@@ -591,7 +591,7 @@ internal static partial class SelfTestAccessJoin
             string earlier = PyPath.Join(before.D, AccessJoinBundle.FileRel);
             if (!File.Exists(earlier)) return "no earlier joined file was written";
             using var after = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A02")).Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A02"));
-            AccessJoinBundle.Step(after.D, earlier);
+            AccessJoinBundle.Step(after.D, AccessEarlier.ForSelfTest(earlier));
             string recheck = PyPath.Join(after.D, AccessJoinBundle.RecheckRel);
             if (!File.Exists(recheck)) return "no recheck was written";
             var r = AccessJoinFile.ReadRecheck(File.ReadAllText(recheck));
@@ -607,7 +607,7 @@ internal static partial class SelfTestAccessJoin
             using var refused = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A02"));
             string bad = PyPath.Join(refused.D, "not-a-join.json");
             File.WriteAllText(bad, "not JSON");
-            AccessJoinBundle.Step(refused.D, bad);
+            AccessJoinBundle.Step(refused.D, AccessEarlier.ForSelfTest(bad));
             var st = Ev.OrEmpty(refused.Manifest.Get("enrichmentStatus")).Get("access-recheck") as PyDict;
             return Require(st != null && Ev.Eq(st.Get("status"), "refused") && Ev.Eq(st.Get("sentence"), AccessJoinFile.NotJson), "the unreadable earlier file was not refused with its sentence")
                 ?? Require(!File.Exists(PyPath.Join(refused.D, AccessJoinBundle.RecheckRel)), "a refused recheck wrote a file");
@@ -622,7 +622,7 @@ internal static partial class SelfTestAccessJoin
             (string Said, string Rows) After(string npc, params string[] named)
             {
                 using var after = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", npc);
-                AccessJoinBundle.Step(after.D, earlier, named);
+                AccessJoinBundle.Step(after.D, AccessEarlier.ForSelfTest(earlier), named);
                 if (after.Defects() is { Count: > 0 } found) return ("the verifier found: " + string.Join("; ", found), "");
                 var r = AccessJoinFile.ReadRecheck(File.ReadAllText(PyPath.Join(after.D, AccessJoinBundle.RecheckRel)))!.Recheck;
                 var st = Ev.OrEmpty(Ev.OrEmpty(after.Manifest.Get("enrichmentStatus")).Get(AccessJoinBundle.RecheckStatusKey));

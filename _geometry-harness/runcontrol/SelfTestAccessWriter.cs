@@ -24,7 +24,7 @@ internal static partial class SelfTestAccessJoin
     {
         var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", npc);
         if (player != null) b.Check(AccessJoinBundle.PlayerCheck, "completed", player, inputs);
-        AccessJoinBundle.Step(b.D, earlier, registry: BothChecks);
+        AccessJoinBundle.Step(b.D, earlier == null ? null : AccessEarlier.ForSelfTest(earlier), registry: BothChecks);
         return b;
     }
 
@@ -33,6 +33,8 @@ internal static partial class SelfTestAccessJoin
         var found = b.Defects();
         return found.Any(f => f.Contains(what, StringComparison.Ordinal)) ? null : $"'{what}' was not found: [{string.Join("; ", found)}]";
     }
+
+    const string Apart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
 
     static string? Passes(Bundle b) => b.Defects() is { Count: > 0 } found ? "the verifier found: " + string.Join("; ", found) : null;
 
@@ -383,6 +385,14 @@ internal static partial class SelfTestAccessJoin
                 Edit(b, AccessJoinBundle.RecheckRel, n => n["recheck"]!["warnings"]![0]!["usesStillOut"] = 2);
                 return Finds(b, "access-recheck-content");
             });
+        });
+
+        test("access join R22: an earlier scan whose two checks measured different things is not compared, and the results say so", () =>
+        {
+            using var before = new Bundle(); ReadOtherInputs(before);
+            using var b = Joined(Npc("000A02"), earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel));
+            return Require(!File.Exists(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)), "a recheck was written")
+                ?? Require(AccessJoinBundle.Verify(b.D, b.Manifest, (_, _, _) => { })?.NotCompared == Apart, "the results do not say that nothing was compared") ?? Passes(b);
         });
 
         // a later result that does not say which switches it could not read, as those saved before that was kept: Repaired says that it read them all, so this is held here

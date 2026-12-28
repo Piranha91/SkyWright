@@ -124,7 +124,7 @@ public static class EvalCommands
         }
     }
 
-    internal const string FixNeedsBase = "bundle: --access-fix names a plugin added as the fix since an earlier run, so it needs --access-base with that run's joined access file.";
+    internal const string FixNeedsBase = "bundle: --access-fix names a plugin added as the fix since an earlier run, so it needs --access-base with that run's results folder.";
 
     public static int Run(string[] args)
     {

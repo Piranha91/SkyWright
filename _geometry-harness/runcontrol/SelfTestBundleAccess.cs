@@ -33,7 +33,7 @@ public static partial class SelfTestFinalize
 
     const string LostChair = "NPCs' walk to Other thing in Cell One is blocked.";
 
-    /// <summary>Makes that bundle and hands its folder on. <paramref name="earlier"/>: an earlier scan's joined file to answer; <paramref name="ran"/> false: the run's one access check had nothing to
+    /// <summary>Makes that bundle and hands its folder on. <paramref name="earlier"/>: an earlier scan's results folder to answer; <paramref name="ran"/> false: the run's one access check had nothing to
     /// check, so its joined file is made for that answer and is empty.</summary>
     static string? AccessBundle(PyDict ka, Func<string, string?> then, string? earlier = null, bool ran = true)
     {
@@ -79,7 +79,7 @@ public static partial class SelfTestFinalize
             try
             {
                 var args = new List<string> { "bundle", "--run", "." }; args.AddRange(Strings(c["args"]));
-                if (earlier != null) { t.Write("earlier.json", PyJson.Utf8(earlier)); args.AddRange(["--access-base", t.At("earlier.json")]); }
+                if (earlier != null) args.AddRange(["--access-base", earlier]);
                 var (exit, _, stderr) = WithEnv("WB_NAMES_READ", null, () => WithEnv("HOUSECARL_NEXUS_CATALOG_DIR", S(ka["catalogue"]),
                     () => StoreKept(PyPath.Join(t.Base, "runlog"), () => Clocked(() => In(t.Root, () => Captured(() => EvalCommands.Run(args.ToArray())))))));
                 if (exit != 0) return $"the bundle command ended with {exit}: {stderr}";

@@ -40,11 +40,7 @@ public static partial class SelfTestFinalize
         static string? NoOld(JsonNode said) => said.ToJsonString().Contains("An older version", StringComparison.Ordinal) ? "the older sentence is given" : null;
         static string Bytes(string dir) => string.Join("\n", Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != "verify.json").Order(StringComparer.Ordinal).Select(f => f + " " + Hashing.Sha256File(f)));
 
-        string? WithEarlier(Func<string, string?> then, bool ran = true)
-        {
-            string? first = null; AccessBundle(ka, dir => { first = File.ReadAllText(Path.Combine(dir, Join)); return null; });
-            return first == null ? "the earlier scan left no joined file" : AccessBundle(ka, then, first, ran);
-        }
+        string? WithEarlier(Func<string, string?> then, bool ran = true) => AccessBundle(ka, first => AccessBundle(ka, then, first, ran));
 
         Case("access answer: this version's own file is named with its bytes and needs no notice", () => AccessBundle(ka, dir =>
         {
@@ -93,29 +89,46 @@ public static partial class SelfTestFinalize
                     ?? Is("the files", said["files"], null) ?? Is("the recheck", said["recheck"], null);
             }));
 
-        const string Apart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
         const string Contradicts = "The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.",
                      Unread = "SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
-        foreach (var (what, sentence, damage) in new (string, string, Func<string, string>)[]
+        // this scan is asked to answer the scan in the folder "first", as damage leaves it: refused with the sentence, or answered where it is null
+        string? Asked(Action<string> damage, string? sentence, Func<string, string>? given = null) => AccessBundle(ka, first =>
         {
-            ("contradicts itself", Contradicts, text => { var n = JsonNode.Parse(text)!; n["join"]!["rows"]![0]!["use"]!["target"] = "0FFFFF:Chairs.esp"; return n.ToJsonString(); }),
-            ("another version made", OtherEarlier, text => { var n = JsonNode.Parse(text)!; n["schemaVersion"] = 2; return n.ToJsonString(); }),
-            ("holds a property twice", Unread, text => "{ \"schemaVersion\": 3," + text[(text.IndexOf('{') + 1)..]),
-            ("names no whole number as its format", Unread, text => { var n = JsonNode.Parse(text)!; n["schemaVersion"] = "broken"; return n.ToJsonString(); }),
-            ("holds two checks of other inputs", Apart, _ => SelfTestAccessJoin.ReadOtherInputs()),
-            ("cannot be read", Unread, text => text[..(text.Length / 2)]),
-        })
-            Case($"access answer: a comparison asked for with an earlier scan that {what} is said not to have been made, and this scan's findings are given", () =>
+            damage(first); string before = Whole(first);
+            return AccessBundle(ka, dir =>
             {
-                string? first = null; AccessBundle(ka, dir => { first = File.ReadAllText(Path.Combine(dir, Join)); return null; });
-                try { return first == null ? "the earlier scan left no joined file" : AccessBundle(ka, dir =>
-                {
-                    var (exit, said, defects) = Verified(dir);
-                    return Same("the defects", defects, "[]") ?? Same("the exit", exit, "0") ?? Is("what was not compared", said["recheck"]?["notChecked"], sentence) ?? Same("the lines", said["recheck"]!["lines"]!.ToJsonString(), "[]")
-                        ?? Listed(dir, said, "join", Join) ?? Listed(dir, said, "recheck", null) ?? Same("the lost chair in the results", said["results"]!["found"]!.AsArray().Count(x => x!.ToString().Contains(LostChair, StringComparison.Ordinal)).ToString(), "1");
-                }, damage(first)); }
-                catch (ArgumentException e) { return $"this scan's own findings are lost with the comparison ({e.GetType().Name})"; }
-            });
+                var (exit, said, defects) = Verified(dir);
+                return Same("the defects", defects, "[]") ?? Same("the exit", exit, "0") ?? Is("what was not compared", said["recheck"]?["notChecked"], sentence) ?? Same("whether it was answered", (said["files"]?["recheck"] != null).ToString(), (sentence == null).ToString())
+                    ?? (sentence == null ? null : Same("the lines", said["recheck"]!["lines"]!.ToJsonString(), "[]"))
+                    ?? Listed(dir, said, "join", Join) ?? Same("the lost chair in the results", said["results"]!["found"]!.AsArray().Count(x => x!.ToString().Contains(LostChair, StringComparison.Ordinal)).ToString(), "1")
+                    ?? Same("the earlier folder's files", Whole(first), before);
+            }, given?.Invoke(first) ?? first);
+        });
+        static string Whole(string dir) => string.Join("\n", Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(f => f + " " + Hashing.Sha256File(f)));
+        static Action<string> InJoin(Func<string, string> how) => dir => File.WriteAllText(Path.Combine(dir, Join), how(File.ReadAllText(Path.Combine(dir, Join))));
+        static Func<string, string> Node(Action<JsonNode> how) => text => { var n = JsonNode.Parse(text)!; how(n); return n.ToJsonString(); };
+
+        Case("access answer: an earlier results folder that verifies is compared, and no file in it changes", () => Asked(_ => { }, null));
+        foreach (var (what, sentence, damage) in new (string, string, Action<string>)[]
+        {
+            ("contradicts itself", Contradicts, InJoin(Node(n => n["join"]!["rows"]![0]!["use"]!["target"] = "0FFFFF:Chairs.esp"))),
+            ("another version made", OtherEarlier, dir => Change(dir, Join, n => n["schemaVersion"] = 2)),
+            ("holds a property twice", Unread, InJoin(text => "{ \"schemaVersion\": 3," + text[(text.IndexOf('{') + 1)..])),
+            ("names no whole number as its format", Unread, InJoin(Node(n => n["schemaVersion"] = "broken"))),
+            ("cannot be read", Unread, InJoin(text => text[..(text.Length / 2)])),
+            ("has lost its manifest", Unread, dir => File.Delete(Path.Combine(dir, "manifest.json"))),
+            ("no longer holds the check's own result as recorded", Contradicts, dir => File.AppendAllText(Directory.EnumerateFiles(dir, "npc-access.json", SearchOption.AllDirectories).Single(), " ")),
+        })
+            Case($"access answer: a comparison asked for with an earlier scan that {what} is said not to have been made, and this scan's findings are given", () => Asked(damage, sentence));
+
+        // what is left contradicts nothing inside the file: only its folder shows that a finding is gone
+        Case("access answer: an earlier scan whose lost chair was taken out with its counts is not compared", () => Asked(dir =>
+        {
+            InJoin(Node(n => { n["join"]!["rows"] = new JsonArray(); n["join"]!["warnings"] = new JsonArray(); foreach (string k in new[] { "warnings", "lostUses", "npcImpacts", "listedUnderSeveral" }) n["join"]!["totals"]![k] = 0; }))(dir);
+            var left = AccessJoinFile.ReadFile(Path.Combine(dir, Join)).Saved;
+            if (left is not { Join.Rows.Count: 0 } || AccessJoinFile.TotalsDisagreement(left) is not null) throw new InvalidOperationException("the fixture's file gives the removal away by itself");
+        }, Contradicts));
+        Case("access answer: an earlier findings file given without its results folder is not compared", () => Asked(_ => { }, Contradicts, first => Path.Combine(first, Join)));
 
         Case("access answer: a recheck is given in this version's sentences where the earlier file is there, and not at all where it is not", () => WithEarlier(dir =>
         {

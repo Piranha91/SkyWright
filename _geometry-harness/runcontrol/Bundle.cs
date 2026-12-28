@@ -13,10 +13,10 @@ public sealed class BundleArgs
     /// library to bundle a run of its own; runcontrol's own command never sets it).</summary>
     public bool CopyOnly;
     public List<string> ReaderEnv = [], ModName = [];
-    /// <summary>An earlier joined access file (bundle --access-base): the access join step also writes the recheck of every
+    /// <summary>An earlier scan's results folder (bundle --access-base), verified before it is used (<see cref="AccessEarlier"/>): the access join step also writes the recheck of every
     /// earlier row and warning against this run's checks.</summary>
     public string? AccessBase;
-    /// <summary>The plugin files added or taken away as the fix since that earlier file (bundle --access-fix, once each): the only
+    /// <summary>The plugin files added or taken away as the fix since that earlier scan (bundle --access-fix, once each): the only
     /// difference between the two selections the recheck accepts.</summary>
     public List<string> AccessFix = [];
     /// <summary>Another program's run folders whose files are written once and never changed, so the bundle hard-links
@@ -262,7 +262,7 @@ public static class Bundle
                         access = new PyDict { ["status"] = "refused", ["sentence"] = "The access join was not run because the bundle does not verify (see its verify.json)." };
                     else
                     {
-                        access = AccessJoinBundle.Step(outDir, a.AccessBase, a.AccessFix, a.Registry is { } named ? Registry.Load(named) : null);
+                        access = AccessJoinBundle.Step(outDir, a.AccessBase is { } results ? AccessEarlier.Take(results, outDir, AccessJoinBundle.EarlierVerifyRel) : null, a.AccessFix, a.Registry is { } named ? Registry.Load(named) : null);
                         if (access != null && VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
                         {
                             const string msg = "the access join was written but the bundle no longer verifies; see its verify.json";

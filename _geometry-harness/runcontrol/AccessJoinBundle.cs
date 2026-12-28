@@ -7,7 +7,7 @@ namespace RunControl;
 /// checks' ledger entries, receipts and result files from the bundle, joins them through the engine's
 /// <see cref="AccessJoinStep"/> (which calls <see cref="AccessJoin"/> and <see cref="AccessCauses"/>; nothing is grouped or
 /// counted here) and writes the joined file into the bundle as the enrichment <c>access-join</c>, with its statement in the
-/// manifest. Given an earlier joined file (bundle --access-base), it writes the recheck of every earlier row and warning beside
+/// manifest. Given an earlier scan whose results folder verified (<see cref="AccessEarlier"/>, bundle --access-base), it writes the recheck of every earlier row and warning beside
 /// it; the plugins named as the fix (--access-fix) alone may differ between the two selections. A run that planned neither check gets nothing; a check not planned, skipped, stopped, stale, absent or failed is stated
 /// with its reason and leaves the other's results in a view of one check only. <see cref="Verify"/> is verify-bundle's rule
 /// for the joined file.</summary>
@@ -24,6 +24,9 @@ public static class AccessJoinBundle
     /// <summary>Where a bundle holds the earlier scan's joined file that its recheck answers, byte for byte, so that the answers can be made again.</summary>
     public const string EarlierRel = "enrichment/access-join/earlier-access-join.json";
     const string EarlierRole = "earlier-join";
+
+    /// <summary>What verify-bundle said of the earlier results folder when it was compared, or refused.</summary>
+    public const string EarlierVerifyRel = "enrichment/access-join/earlier-verify.json";
 
     static (string Check, string Name, string Exe, string File) Of(AccessCheckKind kind) => kind == AccessCheckKind.NpcAccess
         ? (NpcCheck, "NPC check", "npcaccessprobe", "npc-access.json")
@@ -208,8 +211,8 @@ public static class AccessJoinBundle
     static string Lower(string sentence) => sentence.Length == 0 ? sentence : char.ToLowerInvariant(sentence[0]) + sentence[1..];
 
     /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run ran
-    /// neither access check (none planned, or left off) and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
-    public static PyDict? Step(string d, string? earlier, IReadOnlyList<string>? fixPlugins = null, PyDict? registry = null)
+    /// neither access check (none planned, or left off) and no earlier scan was named. A refusal writes nothing of the join and never throws.</summary>
+    public static PyDict? Step(string d, AccessEarlier? earlier, IReadOnlyList<string>? fixPlugins = null, PyDict? registry = null)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
         if (found.All(f => f is null or { State: AccessProgramState.Skipped }) && earlier == null) return null;
@@ -235,12 +238,17 @@ public static class AccessJoinBundle
         PyDict? recheckStatus = null;
         if (earlier != null)
         {
-            var before = AccessJoinFile.ReadFile(earlier);
-            if (before.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = before.Refusal };
+            if (earlier.Record is { } record) outputs.Add(EnrichCommit.Row(record, d, Kind, new PyDict { ["role"] = "earlier-verify", ["checkId"] = null, ["armId"] = null }));
+            string kept = PyPath.Join(d, EarlierRel);
+            if (earlier.Join is { } bytes) File.WriteAllBytes(kept, bytes);
+            string? refusal = earlier.Join == null ? earlier.Refusal : AccessJoinFile.ReadFile(kept).Refusal;
+            if (refusal != null)
+            {
+                File.Delete(kept);
+                recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = refusal };
+            }
             else
             {
-                string kept = PyPath.Join(d, EarlierRel);
-                File.WriteAllBytes(kept, File.ReadAllBytes(earlier));
                 var r = AccessJoinStep.Recheck(File.ReadAllText(kept), npc, player, Hashing.Sha256File(kept), names, fixPlugins);
                 if (r.Saved == null)
                 {
