@@ -232,6 +232,43 @@ public class AccessCountsTests
         Assert.Empty(made.Join.NotSettled); Assert.Equal(AccessProgramState.Ran, Assert.Single(made.Receipts, r => r.Kind == AccessCheckKind.PlayerAccess).State);
     }
 
+    /// <summary>The valid line's three uses, one judged and two of one reason, with one count below nought that another count makes up for: every sum stays right, so only the counts as saved show the damage.</summary>
+    static JsonObject Spoiled(string which) => new()
+    {
+        ["population"] = "hall", ["judged"] = which switch { "judged" => -1, "set aside" => 3, _ => 1 },
+        ["notAssessed"] = which == "reasons" ? new JsonObject { ["AReasonOfAnotherVersion"] = 3, ["AnotherSuchReason"] = -1 } : new JsonObject { ["AReasonOfAnotherVersion"] = 2 },
+        ["setAside"] = which switch { "judged" => new JsonObject { ["Mannequin"] = 2 }, "set aside" => new JsonObject { ["Mannequin"] = -2 }, _ => new JsonObject() },
+    };
+
+    [Theory]
+    [InlineData("reasons", false)] [InlineData("judged", false)] [InlineData("set aside", false)] [InlineData("totals", false)]
+    [InlineData("reasons", true)] [InlineData("judged", true)] [InlineData("set aside", true)] [InlineData("totals", true)]
+    public void A_joined_file_with_a_count_below_nought_that_another_makes_up_for_is_damaged(string which, bool inView)
+    {
+        var node = JsonNode.Parse(AccessJoinFile.Write(TwoOpen()))!; var join = node["join"]!; join["npcCoverage"] = new JsonArray(Spoiled("valid"));
+        if (inView) join["checkViews"] = new JsonArray(join.DeepClone());
+        var good = AccessJoinFile.Read(node.ToJsonString()); Assert.Null(good.Refusal); var line = Assert.Single((inView ? Assert.Single(good.Saved!.Join.CheckViews) : good.Saved!.Join).NpcCoverage);
+        Assert.Equal((1, 2, 0), (line.Judged, line.NotAssessed.Values.Sum(), line.SetAside.Count));
+        var held = inView ? join["checkViews"]![0]! : join;
+        if (which == "totals") held["totals"]!["notAssessed"] = Spoiled("reasons")["notAssessed"]!.DeepClone(); else held["npcCoverage"] = new JsonArray(Spoiled(which));
+        var read = AccessJoinFile.Read(node.ToJsonString());
+        Assert.Equal((AccessJoinFile.Damaged, true), (read.Refusal, read.Saved is null));
+    }
+
+    [Theory]
+    [InlineData("reasons")] [InlineData("judged")] [InlineData("set aside")] [InlineData("valid")]
+    public void The_join_step_refuses_a_checks_result_with_a_count_below_nought_that_another_makes_up_for(string which)
+    {
+        var config = Cfg("aaaa") with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], [])) };
+        var node = JsonNode.Parse(AccessJson.Write(new ResultBuilder(AccessCheckKind.NpcAccess, config).NotAssessedAt(Npc("000A01"), AccessStep.WalkingGroundAtUsePoint).NotAssessedAt(Npc("000A02"), AccessStep.WalkingGroundAtUsePoint).Accessible(Npc("000A03")).Build()))!;
+        node["coverage"] = new JsonArray(Spoiled(which));
+        AccessCheckFile File(AccessCheckKind kind, string text) => new(kind, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ReceiptId = "r", Program = "p", ProgramSha256 = "11", ResultPath = "npc-access.json", ResultSha256 = "aa", ResultText = text };
+        var made = AccessJoinStep.Make(File(AccessCheckKind.NpcAccess, node.ToJsonString()), File(AccessCheckKind.PlayerAccess, AccessJson.Write(new ResultBuilder(AccessCheckKind.PlayerAccess, config).Accessible(Player("000A01")).Build())), []);
+        var npc = Assert.Single(made.Receipts, r => r.Kind == AccessCheckKind.NpcAccess);
+        Assert.Equal(which == "valid" ? (AccessProgramState.Ran, null, 2) : (AccessProgramState.Failed, "The NPC check's result file npc-access.json could not be read as an access result, so its uses are not in this view.", 0), (npc.State, npc.Why, made.Join.NotSettled.Count));
+        Assert.Equal(AccessProgramState.Ran, Assert.Single(made.Receipts, r => r.Kind == AccessCheckKind.PlayerAccess).State);
+    }
+
     /// <summary>Two results that were not joined: each side's counts follow its own uses.</summary>
     [Fact]
     public void An_older_refused_joins_views_each_keep_their_own_counts()

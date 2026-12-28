@@ -285,8 +285,14 @@ public static class AccessStanding
 /// <summary>A coverage line: a population, how many were settled, how many were not by the code of their first reason
 /// (<see cref="AccessReasons"/> counts all of them), set aside by reason.</summary>
 public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
-                                    IReadOnlyDictionary<string, int> SetAside)
+                                    IReadOnlyDictionary<string, int> SetAside) : System.Text.Json.Serialization.IJsonOnDeserialized
 {
+    /// <summary>A line read from a file never holds a count below nought: no scan wrote one, and another count could make up for it in every sum.</summary>
+    void System.Text.Json.Serialization.IJsonOnDeserialized.OnDeserialized()
+    {
+        if (Judged < 0 || SetAside?.Values.Any(n => n < 0) == true) throw new System.Text.Json.JsonException("The saved access result counts fewer than no uses.");
+    }
+
     /// <summary>How many uses a run tried and how many of them it settled, in words: a use whose answer is "not settled" was tried and is never
     /// counted as judged. <paramref name="outcomes"/> are the uses by their outcome's kind.</summary>
     public static string Tried(string what, IReadOnlyDictionary<string, int> outcomes)
