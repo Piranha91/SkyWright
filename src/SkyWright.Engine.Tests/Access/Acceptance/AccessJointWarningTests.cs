@@ -93,6 +93,18 @@ public class AccessJointWarningTests
         Assert.True(AccessJoinFile.RecheckOfOtherVersion(old.ToJsonString()));
     }
 
+    /// <summary>A result of the model before heights were compared is another configuration's: nothing in it is answered from this one's, neither cleared nor blocked.</summary>
+    [Fact]
+    public void A_result_of_the_model_before_is_refused_and_clears_nothing()
+    {
+        var a = Ar9.Value; Assert.Equal("access-model-15", a.After.Configuration!.ModelVersion);
+        var older = a.Before with { Configuration = a.Before.Configuration! with { ModelVersion = "access-model-14" } };
+        var r = AccessJoinStep.Recheck(AccessJoinFile.Write(Save(older, null)), File(a.After), NoPlayer, fixPlugins: [a.Fix]);
+        var refused = r.Saved!.Recheck; Assert.NotNull(refused.Refusal);
+        Assert.StartsWith("The two results were made by two versions of the access checks", refused.Refusal!.Text, StringComparison.Ordinal);
+        Assert.All(refused.Warnings, w => Assert.False(w.Cleared)); Assert.All(refused.Rows.Values, s => Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured), (s.Cause, s.Use)));
+    }
+
     /// <summary>Takes the record of one object out of each status, or puts a copy of another's in its place; how many were changed.</summary>
     static int Edit(IEnumerable<JsonNode?> statuses, string of, string? by)
     {

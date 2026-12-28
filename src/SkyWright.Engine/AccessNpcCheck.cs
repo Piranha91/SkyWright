@@ -746,7 +746,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var use = c.Use;
         if (NamedForNoPerson(c) is { } nobodys) return nobodys;
         var comb = Measure(AccessArms.Combined, c);
-        bool headRoomOpen = _head.Code is not null;
+        bool headRoomOpen = _head.Code is not null; var judgedFor = _head.Basis;
         var proof = Proved(AccessArms.Combined, c, comb).Strict;
         var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
         // a use no record ties an NPC to says so, whatever its outcome
@@ -769,7 +769,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         AccessUseResult Told(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
             Outcome = nobody is { } said ? AtTarget(o, comb.Strict) with { TiedToNobody = said } : AtTarget(o, comb.Strict), PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
-            Covers = CoverOf(c, comb.Strict?.ReachedFrom ?? []),
+            Covers = CoverOf(c, comb.Strict?.ReachedFrom ?? []), HeadRoom = judgedFor,
             Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : o.Kind == AccessOutcomeKind.Lost ? BlockedLandings(c) : [],
             Assessment = o.Kind switch
             {
@@ -800,7 +800,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, proof!, cg), loss.From, cs, cg);
         if (cg.Failed is null)
         {
-            bool again = cs.Why is { } stop && (headRoomOpen || stop.Code == NotAssessedCode.NpcHeadRoomUnmeasured);
+            bool again = cs.Why is { } stop && (headRoomOpen || stop.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcDefaultHeightMissing);
             return Done(again && input.PastHeadRoom ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp) with { WalkedPastHeadRoom = again ? input.PastHeadRoom : null };
         }
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
@@ -1056,7 +1056,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // what a named actor is, is asked of the setup that is measured: another setup's answer says nothing of this one
         if (cell is not null && NoPerson(c, actors) is { } what && view.CellOf(actors![0].Actor) is not null) return new(null, null, null) { NoPerson = what, Named = actors[0].Name };
         if (cell is not null && PresenceUnread(view, c, actors) is { } mayBe) return new(null, null, null) { Unread = mayBe };
-        _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors);
+        _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors, view.PlayableHeights);
         _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(n => new AccessOpenFor(n))]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head) with { HeadRoomAside = headRoomAside };
         // the room's own starts are the NPCs the order read lists for the use; one it leaves out (a creature, a mannequin) is no start
@@ -2329,14 +2329,17 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var o = g.Scene.Refs[at.Owner];
         // plan 13.55 (1): the reason names the NPC the row does not speak for, and carries the calibration's sentences
-        var code = _head.Code ?? NotAssessedCode.NpcHeadRoomUnmeasured;
-        string who = _head.OpenFor.Count > 0 ? Names(_head.OpenFor) : actor;
+        var code = _head.Code ?? _head.OpenCode ?? NotAssessedCode.NpcHeadRoomUnmeasured;
+        // judged by height: the ones this height leaves open
+        var those = _head.OpenCode is null ? _head.OpenFor : _head.OpenAt(at.Height);
+        string who = those.Count > 0 ? Names(those) : actor;
         // a faction that owns the target has no body: it is said as the owner, apart from the NPCs whose height was not read
         var npcs = _head.OpenFor.Where(o => !o.Faction).ToList(); string? owner = _head.OpenFor.FirstOrDefault(o => o.Faction)?.Name;
         // how the object lies to the way to the target, by the rule that chose it
         (string, string)[] lies = by switch
         { AccessNpcGround.HeadRoomChoice.LeadsOn => [NotAssessedReason.OnOneApproach], AccessNpcGround.HeadRoomChoice.NoRouteShown => [NotAssessedReason.AtTheEdge], AccessNpcGround.HeadRoomChoice.AtStart => unshown!, _ => [] };
-        (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : code == NotAssessedCode.NpcListUnread ? [("actor", _head.Outside!.Name), ("why", _head.Outside.ListNotRead!.TrimEnd('.'))] : owner is null ? [("actor", who)] : npcs.Count == 0 ? [("actor", owner), (NotAssessedReason.OwnerPart, owner), NotAssessedReason.MembersNotListed] : [("actor", Names(npcs)), ("faction", owner), (NotAssessedReason.OwnerPart, owner), NotAssessedReason.MembersNotListed];
+        (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : code == NotAssessedCode.NpcDefaultHeightMissing ? [("unread", _head.DefaultsMissing!)] : code == NotAssessedCode.NpcHeadRoomUnmeasured && _head.OpenCode is not null && _head.TallerThanMeasured is { } tall ? AccessHeightInference.Apart(tall.Scale, _head.TallestMeasured) is var (its, most) ? [("actor", tall.Name.Name), ("scale", its), ("tallest", most)] : []
+            : code == NotAssessedCode.NpcListUnread ? [("actor", _head.Outside!.Name), ("why", _head.Outside.ListNotRead!.TrimEnd('.'))] : owner is null ? [("actor", who)] : npcs.Count == 0 ? [("actor", owner), (NotAssessedReason.OwnerPart, owner), NotAssessedReason.MembersNotListed] : [("actor", Names(npcs)), ("faction", owner), (NotAssessedReason.OwnerPart, owner), NotAssessedReason.MembersNotListed];
         return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", at.Height.ToString("R", CultureInfo.InvariantCulture)), ("target", target), (NotAssessedReason.ChosenPart, by.ToString()), .. whose, .. lies,
                                            .. NotAssessedReason.HeldOpen(_head.Band)]);
     }

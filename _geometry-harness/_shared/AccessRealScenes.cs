@@ -419,6 +419,9 @@ public sealed class AccessReadArmView : IAccessArmView
     public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) =>
         !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell)).Uses;
 
+    public AccessPlayableHeights? PlayableHeights => (_heights ??= new(() => _read.PlayableHeights(_set))).Value;
+    Lazy<AccessPlayableHeights?>? _heights;
+
     public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) =>
         FormKey.TryFactory(use.Use.Target, out var target) && _read.LastOf(target) is { Interior: true } l
             ? _read.ActorsOf(use, View(l.Cell), _named ??= _read.NamedTargets(_set)) : null;

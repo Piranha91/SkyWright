@@ -15,6 +15,40 @@
     "npc.closed-door",
     "player.slope-terrain"
   ],
+  "inferences": [
+    {
+      "id": "npc.head-room.by-height",
+      "from": "npc.head-room",
+      "status": "inferred",
+      "quantity": "the height of a solid's settled underside above the level floor from which an NPC of a load-time scale walks under it, and at which one is stopped, inferred for bodies the measured row does not name",
+      "rule": "A body walks under whatever a taller body was measured to walk under, and is stopped under whatever stopped a shorter one. No proportional formula. A scale is an end of a range within four single-precision steps; heights of objects have no tolerance. A forced move past the solid counts as stopped.",
+      "conditions": [
+        "a settled underside",
+        "across the full width of the way",
+        "level ground",
+        "an NPC at a walk"
+      ],
+      "passes": [
+        {
+          "underside": 131,
+          "upTo": 1.03
+        },
+        {
+          "underside": 136,
+          "upTo": 1.339
+        }
+      ],
+      "stop": {
+        "underside": 128,
+        "from": 0.927,
+        "upTo": 1.339
+      },
+      "stopUse": "No answer rests on the stop yet: it needs a passage shown to be one, and an object over a start or one that can be walked round is none.",
+      "agreed": "coordinator and reviewer, 2026-12-28, on the counts of npc.head-room",
+      "limits": "Not for an NPC that runs, for a scale outside these ranges, or for a whole way from one passage. The measured row keeps its own counts and speaks for its named bodies only.",
+      "date": "2026-12-28"
+    }
+  ],
   "behaviours": [
     {
       "id": "npc.step-up",

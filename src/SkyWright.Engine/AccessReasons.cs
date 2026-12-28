@@ -31,7 +31,7 @@ public static class AccessReasons
     public static string? NotLookedPast(IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? made)
     {
         if (made is { PastHeadRoom: null })
-            return uses.SelectMany(u => Of(u.Outcome)).Any(r => r.Reason.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse)
+            return uses.SelectMany(u => Of(u.Outcome)).Any(r => r.Reason.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse or NotAssessedCode.NpcDefaultHeightMissing)
                 ? "This result does not record whether the check also looked for obstacles past head room the lab has not measured." : null;
         int n = uses.Count(u => u.WalkedPastHeadRoom == false);
         return n == 0 ? null : FormattableString.Invariant($"For {n:N0} of them the check skipped the extra walk past the head room, which shows what else blocks the way; the setting \"look past head room\" (--look-past-head-room) turns it on.");

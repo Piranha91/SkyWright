@@ -83,6 +83,8 @@ public enum NotAssessedCode
     NpcNoneTiedToUse,
     /// <summary>The same where a levelled list picks the NPC and what the list can place was not all read.</summary>
     NpcListUnread,
+    /// <summary>The same where the default heights of the load order's playable adults, which every use is judged for at least, are not known.</summary>
+    NpcDefaultHeightMissing,
     /// <summary>A use by a room's NPCs where every actor the records tie to it is an animal or a monster: this check judges people only.</summary>
     NpcOnlyCreatures,
     /// <summary>A use by a room's NPCs where the only actor the records tie to it comes from a levelled list that holds no NPC: there is nobody to judge it for.</summary>
@@ -254,7 +256,7 @@ public sealed record NotAssessedReason
     public const string OwnerPart = "owner";
     /// <summary>The reasons that name an object an NPC may be too tall for.</summary>
     public static readonly IReadOnlySet<NotAssessedCode> HeadRoomCodes = new HashSet<NotAssessedCode>
-        { NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread };
+        { NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread, NotAssessedCode.NpcDefaultHeightMissing };
 
     /// <summary>The parts that say how the object of a head-room reason lies to a way to the target.</summary>
     static readonly string[] HowItLies = ["approach", "edge", "starter", "door", "link", "only"];
@@ -366,7 +368,7 @@ public sealed record NotAssessedReason
     }
 
     // head room is saved as it was measured and rounded only in the sentence: 129 u reads apart from the lab's 128 u
-    string Values(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse or NotAssessedCode.NpcListUnread
+    string Values(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse or NotAssessedCode.NpcListUnread or NotAssessedCode.NpcDefaultHeightMissing
         && Height(Parts["height"]) is { } h ? MathF.Round(h).ToString(CultureInfo.InvariantCulture)
         // an NPC with no name of its own is still an NPC to the reader: said by the plugin that adds it, while the part keeps its key
         : earlier && !(Parts.TryGetValue(m.Groups[1].Value, out var held) && !string.IsNullOrWhiteSpace(held)) ? EarlierDefaults.GetValueOrDefault(m.Groups[1].Value, "it")
@@ -450,6 +452,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeadRoomUnmeasured] =
         [
             .. Unlinked("", "Whether {actor}, walking there, can get under {object} depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there."),
+            // an NPC, or the tallest playable adult, taller than every body measured
+            .. Unlinked(" The head room that {actor} would need is not known, because no walk was measured in the game for a body that tall: the tallest measured was {tallest} times the usual height, and this one is {scale} times.",
+            "So whether such an NPC walks under {object} is open.", withLinked: true),
             // an NPC whose body the lab did not measure (AccessSentences.HeadRoomBodyUnmeasured): the nearest it did, that height on another
             // body, or a kind of body never measured
             ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
@@ -468,6 +473,8 @@ public sealed record NotAssessedReason
             "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and for any other NPC who comes to use {target} on which NPC that is; nothing is said here for an NPC that runs there.", withLinked: true)],
         [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" No NPC is tied to {target} in the records read.",
             "Head room was judged for no one, so whether an NPC walks under {object} depends on which NPCs come to use {target}."),
+        [NotAssessedCode.NpcDefaultHeightMissing] = Unlinked(" How tall an adult NPC may be is not known, because {unread}.",
+            "Whether NPCs walk under {object} depends on that height."),
         [NotAssessedCode.NpcListUnread] = Unlinked(" Who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, can get under {object} depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
         // furniture whose only near navmesh is more than a step over or under its markers
@@ -883,6 +890,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeadRoomUnmeasured] = ["object", "mod", "height", "actor"],
         [NotAssessedCode.NpcHeightUnread] = ["object", "mod", "height", "actor"],
         [NotAssessedCode.NpcNoneTiedToUse] = ["object", "mod", "height", "target"],
+        [NotAssessedCode.NpcDefaultHeightMissing] = ["object", "mod", "height", "target", "unread"],
         [NotAssessedCode.NpcListUnread] = ["object", "mod", "height", "actor", "why"],
         [NotAssessedCode.NpcOnlyCreatures] = ["kinds", "target"],
         [NotAssessedCode.NpcListEmpty] = ["list", "target"],
@@ -1041,6 +1049,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNoneTiedToUse] = (
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}, and no NPC is tied to {target} in the records read.",
             "Head room was judged for no one, so whether an NPC walks under it depends on which NPCs come to use {target}."),
+        [NotAssessedCode.NpcDefaultHeightMissing] = (
+            "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}. How tall an adult NPC may be is not known, because {unread}.",
+            "Whether NPCs walk under {object} depends on that height."),
         [NotAssessedCode.NpcListUnread] = (
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}, and who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, gets under it depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
@@ -1226,7 +1237,7 @@ public static class NotAssessedOrder
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.UndoLeavesObjects, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.ReasonNotNamed, NotAssessedCode.BlameSearchLimit, NotAssessedCode.RepairSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
-        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWalkEndsBetweenBodies, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcOtherWayUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread, NotAssessedCode.NpcNarrowingUnmeasured,
+        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWalkEndsBetweenBodies, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcOtherWayUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread, NotAssessedCode.NpcDefaultHeightMissing, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcOnlyCreatures, NotAssessedCode.NpcListEmpty, NotAssessedCode.NpcPresenceUnread, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead, NotAssessedCode.NpcNotAPerson, NotAssessedCode.NpcKindUnread, NotAssessedCode.NpcNoPersonBefore,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,

@@ -49,7 +49,7 @@ public sealed partial class AccessOrderRead
     // what a placed actor's height is read from (plan 13.55 (3)): every plugin's version of each NPC's traits, race heights
     // and levelled NPC lists, so a subset of the plugins reads its own winners
     readonly Dictionary<FormKey, List<(int P, NpcTraits N)>> _npcTraits = new();
-    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child)>> _races = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child, bool Playable)>> _races = new();
     // whom a use by the room's NPCs speaks for (plan 13.70 (3), (4)): each plugin's owner of each placed object (XOWN), the
     // factions by editor id, and the keywords named ActorTypeNPC (a humanoid's race carries one; stateprobe's humanoid rule)
     readonly Dictionary<(int P, FormKey Ref), FormKey> _owners = new();
@@ -230,7 +230,7 @@ public sealed partial class AccessOrderRead
     }
 
     internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
-    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child);
+    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child, bool Playable);
     /// <summary>One plugin's version of a levelled list of NPCs: whether that version deletes it, and what its entries name, each once (null: an entry that names nothing). No entry at all is a list known to be empty.</summary>
     internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries);
     internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
@@ -299,7 +299,7 @@ public sealed partial class AccessOrderRead
                     break;
                 case IRaceGetter race:
                     e.Records.Add(new RaceRecord(race.FormKey, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
-                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? [], race.Flags.HasFlag(Race.Flag.Child)));
+                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? [], race.Flags.HasFlag(Race.Flag.Child), race.Flags.HasFlag(Race.Flag.Playable)));
                     break;
                 case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID)); break;
                 case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
@@ -338,7 +338,7 @@ public sealed partial class AccessOrderRead
             switch (rec)
             {
                 case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); break;
-                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child)); break;
+                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child, r.Playable)); break;
                 case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); break;
                 case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
                 case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId, l.Deleted, l.Entries)); break;
@@ -1043,6 +1043,9 @@ public sealed partial class AccessOrderRead
         }
         return (new AccessPossibleNpcs(first, all.Count, [.. bodies.Values.Select(b => new AccessPossibleBody(b.Body, b.Of))], [.. apart.OrderBy(x => x.Of).ThenBy(x => x.Kind)]), apart.Any(x => x.Kind == AccessSpokenForKind.Creature), null);
     }
+
+    /// <summary>The least and greatest default height of <paramref name="set"/>'s playable adult races, by their winning records, or why they are not known.</summary>
+    public AccessPlayableHeights PlayableHeights(PluginSet set) => AccessPlayableHeights.Of(_races.SelectMany(r => Last(r.Value, x => x.P, set, out var v) ? new[] { (r.Key, v.EditorId, Names[v.P], v.Playable, v.Child, v.Deleted, v.Male, v.Female) } : []));
 
     bool IsChild(NpcTraits n, PluginSet set) => Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
 

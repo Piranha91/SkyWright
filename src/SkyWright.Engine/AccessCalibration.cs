@@ -928,7 +928,7 @@ public sealed partial class AccessCalibration
     /// <summary>A scale in words: enough places that two placements the row tells apart are not printed alike.</summary>
     static string Scale(float v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
 
-    static string Describe(AccessActorScope a) =>
+    internal static string Describe(AccessActorScope a) =>
         $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")}{(a.Sex is { } s ? s == AccessNpcSex.Female ? " female" : " male" : "")} of {RaceWords(a)}, race height {Scale(a.RaceHeight)}, "
         + $"own height setting {Scale(a.OwnHeight)} and placed scale {Scale(a.PlacedScale)}, so load-time scale {Scale(a.LoadScale)}"
         + (a.LoadedScale is { } read && Scale(read) != Scale(a.LoadScale) ? $" by these numbers and {Scale(read)} as the game loaded it, " : ", ")
@@ -1059,7 +1059,7 @@ public sealed partial class AccessCalibration
                 if (entries.GetValueOrDefault(e.OpenBecauseOf!) is not { NotSettled: not null })
                     throw Refuse(source, $"'{e.Id}' is held open by '{e.OpenBecauseOf}', which does not say what is not settled");
             CheckAttemptsIn(entries, source);
-            return new AccessCalibration(sha, purpose, entries);
+            return new AccessCalibration(sha, purpose, entries) { HeadRoomByHeight = ByHeight(root, purpose, source) };
         }
     }
 
