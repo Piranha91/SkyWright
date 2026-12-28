@@ -354,7 +354,7 @@ public static class AccessCauses
                 string id = AccessIdentity.Row(u.Result.Use, unit.Cause);
                 if (rows.ContainsKey(id)) continue;
                 rows[id] = new AccessRow(id, u.Result.Use, unit.Cause, UnderOf(findings, u.Key, unit), u.Result.Outcome, null)
-                { PreviousState = u.Result.PreviousState, Cell = u.Result.Cell, OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)), Likely = r.Strength == RepairStrength.Likely ? r.Unknown : null,
+                { PreviousState = u.Result.PreviousState, Cell = u.Result.Cell, NavmeshesBefore = AccessNavmeshProof.Of(u.Proved), OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)), Likely = r.Strength == RepairStrength.Likely ? r.Unknown : null,
                   ProvedTogether = r.Strength == RepairStrength.Likely && u.Proved.Where(p => Inside(r.Units, p.Units)).OrderBy(p => RepairKey(p.Units), StringComparer.Ordinal).Select(p => Sorted(p.Units)).ToList() is { Count: > 0 } with ? with : null };
             }
         }

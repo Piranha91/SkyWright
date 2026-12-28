@@ -1027,6 +1027,9 @@ public sealed record AccessRepair(string UseKey, string Setup, AccessStep Claime
     /// way is then the one the earlier setup had, proved by its own strict walk.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool AsBefore { get; init; }
 
+    /// <summary>For a proved repair that puts a navmesh back to what it was: that navmesh in the very scene the proof walked, one for each such change. A change with none here has none that a later scan can compare.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessNavmeshState>? NavmeshesBefore { get; init; }
+
     /// <summary>The tested combination, as the row states it: the units' FormKeys in the order the search undid them.</summary>
     public string Combination => string.Join(" + ", Units.Select(u => u.FormKey));
 
@@ -1264,10 +1267,14 @@ public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy 
 
     /// <summary>For a cause that was proved only together with others: what the later scan's own records say of each change of those sets, its own among them. Null: nothing was looked up.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessUnitNow>? Units { get; init; }
+
+    /// <summary>For a cause cleared because its navmesh edit was put back: the evidence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessNavmeshMatch? Navmesh { get; init; }
 }
 
-/// <summary>What a load order's records say of an object a mod had added, when its room loads. There is presence alone: neither that it blocks, nor where it stands.</summary>
-public enum AccessUnitState { Deleted, SwitchedOff, There, NotKnown }
+/// <summary>What a load order's records say of an object a mod had added, when its room loads. There is presence alone: neither that it blocks, nor where it stands. PutBack: of a navmesh edit, that the navmesh's walkable surface and connections are
+/// those the earlier proof walked.</summary>
+public enum AccessUnitState { Deleted, SwitchedOff, There, NotKnown, PutBack }
 
 /// <summary>The record of one change (<see cref="RepairUnit.Identity"/>) in a later scan.</summary>
 public sealed record AccessUnitNow(string Unit, AccessUnitState State)
@@ -1277,6 +1284,9 @@ public sealed record AccessUnitNow(string Unit, AccessUnitState State)
 
     /// <summary>For one that is there: the plugin whose version of it wins, where that is not the one that had added it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? ChangedBy { get; init; }
+
+    /// <summary>For one that is put back: the evidence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessNavmeshMatch? Navmesh { get; init; }
 }
 
 /// <summary>A movement setup (plan 2.6 step 3): "ordinary" or a calibrated jump-mod setup, with the mods it stands for.</summary>

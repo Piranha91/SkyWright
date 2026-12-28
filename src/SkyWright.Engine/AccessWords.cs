@@ -484,7 +484,7 @@ public sealed class AccessWords
         return (Stand(j.Units.Except(there)) + " " + (there.Count == 0 ? Cap(open) : $"{Stand(there).Trim().TrimEnd('.')}, and {open}")).TrimStart();
 
         string Alone(AccessRepair l) => this.Alone(l, all);
-        string Stand(IEnumerable<RepairUnit> units) => Standing([.. units.Select(u => (Named(u), j.Records(u)))]);
+        string Stand(IEnumerable<RepairUnit> units) => Now([.. units.Select(u => (Named(u), j.Records(u)))]);
     }
 
     /// <summary>The line of one change of a warning whose changes were proved only together: what became of that change by its own record, and what it was proved to block with. Null: the row is not one of those changes.</summary>
@@ -497,7 +497,7 @@ public sealed class AccessWords
         var mine = j.Sets.Where(s => s.Count > 1 && s.Any(u => u.Identity == its.Identity)).ToList(); if (mine.Count == 0) return null;
         // this scan's proof is said only where it proved that very set again
         var again = j.State != AccessTogetherState.StillBlocked ? [] : mine.Where(s => j.Now.Proved.Any(r => AccessCauses.RepairKey(r.Units) == AccessCauses.RepairKey(s))).ToList();
-        string became = Standing([(Name(its), j.Records(its))]).TrimStart();
+        string became = Now([(Name(its), j.Records(its))]).TrimStart();
         if (again.Count > 0)
             return $"{became} This scan proved that it blocks the way to {at} together with {string.Join(", or with ", again.Select(s => And([.. s.Where(u => u.Identity != its.Identity).OrderBy(u => u.Identity, StringComparer.Ordinal).Select(Name)])))}."
                  + string.Concat(j.Now.Likely.Where(l => l.Units.Count == 1 && l.Units[0].Identity == its.Identity).Select(l => Alone(l, all)));
@@ -515,6 +515,10 @@ public sealed class AccessWords
             ? $" {Cap(Undoing(l.Units, Named))} alone leaves an untested detour around {(all.FirstOrDefault(u => o.Contains($"({u.FormKey})", StringComparison.OrdinalIgnoreCase)) is { } unit ? Named(unit) : _names.Plain(o))}."
             : $" Whether {Undoing(l.Units, Named)} alone opens it is not settled: {Sentence(l.Unknown!.Sentence)}";
     }
+
+    /// <summary>What a later scan shows of these changes, each sentence after a space: what the records say of the objects (<see cref="Standing"/>), and each navmesh edit that is put back, with no more than was compared.</summary>
+    string Now(IReadOnlyList<(string Name, AccessUnitNow Now)> units) => Standing([.. units.Where(x => x.Now.State != AccessUnitState.PutBack)])
+        + string.Concat(units.Where(x => x.Now.State == AccessUnitState.PutBack).Select(x => $" {Cap(x.Name)} is put back: {char.ToLowerInvariant(AccessNavmeshProof.PutBack[0])}{AccessNavmeshProof.PutBack[1..]}"));
 
     /// <summary>What the records say of these changes, each sentence after a space: gone, switched off, not known, and there.</summary>
     string Standing(IReadOnlyList<(string Name, AccessUnitNow Now)> units)

@@ -37,6 +37,25 @@ public class AccessS2EvidenceAndCoverageTests
                      sb.ToString());
     }
 
+    /// <summary>Case 24 with the earlier result given to the later check: the navmesh is shown to be as it was before the cut, so the cut is cleared, and chair20 is still not measured, with its own reason.</summary>
+    [Fact]
+    public void Case24_with_the_earlier_result_the_cut_is_shown_put_back_and_chair20_stays_not_measured()
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var fix = StrandedHall.Restore(s, hall, strip);
+        s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-48, -8, 0), new Vector3(48, 8, 128))), new Vector3(1664, 296, 0)), "crate");
+        var before = s.Run(Cal.Test, [s.F.Master, strip]);
+        var after = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip, fix], baseResult: before.Npc) with { FixPlugins = [fix.FileName] });
+        var rec = AccessRecheck.Of(before.Join, after, null, fixPlugins: [fix.FileName]);
+        Assert.Null(rec.Refusal);
+        var chair20 = Assert.Single(rec.Rows, r => r.Key.Contains(chairs[19].Key.ToString(), StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured, AccessStep.OnTheWay), (chair20.Cause, chair20.Use, chair20.LastFailingStep));
+        Assert.Equal(after.Uses.Single(u => u.Use.Target == chairs[19].Key.ToString()).Outcome.Reason!.Sentence, chair20.UseWhy);
+        var w = Assert.Single(rec.Warnings);
+        Assert.Equal((true, 19, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
+    }
+
     [Fact]
     public void Case25_two_tasks_swapped_at_equal_totals_are_caught_by_identity_and_duplicates_are_flagged()
     {

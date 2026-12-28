@@ -450,7 +450,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     IReadOnlyList<AccessRow> Answers(AccessCheckResult earlier, AccessCheckResult done)
     {
         var uses = done.Uses; var check = new AccessRepairCheck(done);
-        var rows = AccessCauses.Findings([earlier]).Rows.Where(r => r.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+        var found = AccessCauses.Findings([earlier]); var states = new Dictionary<(string Cell, FormKey Navmesh), (AccessNavmeshState? State, string? Why)>();
+        var rows = found.Rows.Where(r => r.Use.Kind == AccessCheckKind.NpcAccess).ToList();
         // any difference refuses, the mods compared among them, but for the plugins the caller names as the fix
         var refused = Refused(earlier, done, input.FixPlugins);
         var now = uses.GroupBy(u => AccessIdentity.Use(u.Use), AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First(), AccessIdentity.Same);
@@ -464,8 +465,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (refused is not null) return AccessRecheck.Answer(row, null, null, refused);
             if (!now.TryGetValue(AccessIdentity.Use(row.Use), out var u)) return AccessRecheck.Answer(row, null, null, AccessRecheck.Missing(AccessRecheck.UnderAnotherPackage(row.Use, uses)));
             // with those of the use's other rows: every change of its proved repairs has its own record
-            var units = row.ProvedTogether?.SelectMany(x => x).Concat(rows.Where(r => AccessIdentity.Same.Equals(AccessIdentity.Use(r.Use), AccessIdentity.Use(row.Use))).Select(Named).OfType<RepairUnit>()).DistinctBy(x => x.Identity).OrderBy(x => x.Identity, StringComparer.Ordinal).Select(Record).ToList();
-            return AccessRecheck.Answer(row, u, check.Of(u), gone: () => (Named(row) is { } unit ? Gone(unit) : default) with { Beside = AccessRecheck.Beside(row).Select(Unknown).FirstOrDefault(x => x is not null) }) with { Units = units };
+            var units = row.ProvedTogether?.SelectMany(x => x).Concat(rows.Where(r => AccessIdentity.Same.Equals(AccessIdentity.Use(r.Use), AccessIdentity.Use(row.Use))).Select(Named).OfType<RepairUnit>()).DistinctBy(x => x.Identity).OrderBy(x => x.Identity, StringComparer.Ordinal).Select(x => Record(row, x)).ToList();
+            return AccessRecheck.Answer(row, u, check.Of(u), gone: () => (Named(row) is { } unit ? Gone(row, unit) : default) with { Beside = AccessRecheck.Beside(row).Select(Unknown).FirstOrDefault(x => x is not null) }) with { Units = units };
         }
 
         // whatever a change did to a placed object, whether it stands there now is not known where its switch could not be read; said in this setup's own spelling of the object, not in the earlier result's
@@ -474,9 +475,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
         // measured absence: the combined setup's own records of the reference the mod had added delete it or switch it off, and the room they give it was read. That the scene of the room holds no such object is
         // no evidence: one whose switch could not be read may be left out of it
-        AccessCauseNow Gone(RepairUnit unit)
+        AccessCauseNow Gone(AccessRow row, RepairUnit unit)
         {
             if (Unknown(unit) is { } unknown) return new() { Unknown = unknown };
+            if (unit.Kind == RepairUnitKind.NavmeshRecord) return PutBack(row, unit) is var (match, why) && match is not null ? new(AccessNavmeshProof.PutBack, null) { Navmesh = match } : new() { NotShown = why };
             if (unit is not { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } || !FormKey.TryFactory(unit.FormKey, out var k) || Arm(AccessArms.Combined).View is not { } view) return default;
             if (view.CellOf(k) is not { } room || view.AtLoad(k) is not { } at) return new(null, "no room is known for it in this scan");
             if (!Read(room)) return new(null, $"{view.Place(room)} could not be read");
@@ -487,10 +489,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
 
         // the same of one change of a set that was proved only together, with its presence where the records give it: what a warning over the whole set rests on
-        AccessUnitNow Record(RepairUnit unit)
+        AccessUnitNow Record(AccessRow row, RepairUnit unit)
         {
             AccessUnitNow NotKnown(string? why) => new(unit.Identity, AccessUnitState.NotKnown) { Why = why };
             if (Unknown(unit) is { } unknown) return NotKnown(unknown);
+            if (unit.Kind == RepairUnitKind.NavmeshRecord) return PutBack(row, unit) is var (match, why) && match is not null ? new(unit.Identity, AccessUnitState.PutBack) { Navmesh = match } : NotKnown(why);
             if (unit is not { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } || !FormKey.TryFactory(unit.FormKey, out var k) || Arm(AccessArms.Combined).View is not { } view) return NotKnown(null);
             string Open(string why) => $"Whether {view.Name(k)} is still there could not be established: {why}.";
             if (view.CellOf(k) is not { } room || view.AtLoad(k) is not { } at) return NotKnown(Open("no room is known for it in this scan"));
@@ -501,6 +504,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 AccessAtLoad.On => new(unit.Identity, AccessUnitState.There) { ChangedBy = view.WinnerPlugin(k) is { } by && !AccessIdentity.SameSlot.Equals(by, unit.Plugin) ? by : null },
                 _ => NotKnown(null),
             };
+        }
+
+        // a navmesh edit put back: this setup's own winning records give the navmesh the state that the proved repairs of that very use walked. Which plugin gives it is not asked
+        (AccessNavmeshMatch? Match, string? Why) PutBack(AccessRow row, RepairUnit unit)
+        {
+            if (!AccessNavmeshProof.IsEdit(unit)) return (null, AccessNavmeshProof.Added);
+            if (AccessNavmeshProof.Kept(found.Findings, row, unit.Identity) is var (kept, none) && kept is null) return (null, none);
+            if (Arm(AccessArms.Combined).View is not { } view || !Read(kept.Cell) || view.Scene(kept.Cell) is not { } scene || !FormKey.TryFactory(unit.FormKey, out var k)) return (null, AccessNavmeshProof.Unread("its room could not be read"));
+            var (now, why) = states.TryGetValue((kept.Cell, k), out var had) ? had : states[(kept.Cell, k)] = AccessNavmeshState.Of(scene, k);
+            return now is null ? (null, AccessNavmeshProof.Unread(why!)) : now == kept ? (new(kept, now), null) : (null, AccessNavmeshProof.Differs);
         }
 
         bool Read(string cell) => _closed.Any(x => x.Arm == AccessArms.Combined && x.Cell == cell) || Ground(AccessArms.Combined, cell) is not null;

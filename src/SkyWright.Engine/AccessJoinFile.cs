@@ -58,7 +58,8 @@ public sealed record AccessRecheckRead(AccessRecheckSaved? Saved, string? Refusa
 public static class AccessJoinFile
 {
     /// <summary>The shape of both files; a file of any other is refused, never brought forward. Raised at the first change by which a file of the number before would change an answer
-    /// or be credited with a repair without being refused. A part whose absence is read as not recorded keeps the number, as the part of a head-room reason that says how its object was chosen does. 3: what an interaction's outcome rests on is written in full
+    /// or be credited with something it does not show, without being refused. A part whose absence is read as not recorded keeps the number, as the part of a head-room reason that says how its object
+    /// was chosen does, and so does one whose absence is itself refused in words, as the navmesh states of a change do. 3: what an interaction's outcome rests on is written in full
     /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for). 4: a recheck holds the record of each change that was proved only together with others; one without
     /// them could call such a warning cleared while one of the changes still stood.</summary>
     public const int SchemaVersion = 4;
