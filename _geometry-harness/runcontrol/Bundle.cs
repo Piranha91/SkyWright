@@ -182,6 +182,8 @@ public static class Bundle
         var (plan, why) = EvalStore.LoadPlan(run);
         if (plan == null) return Refuse(why!);
         string outDir = string.IsNullOrEmpty(a.Out) ? PyPath.Join(run, "bundle") : PyPath.Str(a.Out);
+        // before anything is written: an earlier scan is never overwritten by the one compared with it
+        if (a.AccessBase is { } compared && AccessEarlier.Overlap(compared, outDir) is { } overlap) return Refuse(overlap);
         if (a.ModName.FirstOrDefault(x => !x.Contains('=')) is string badName)
             return Refuse($"--mod-name takes PLUGIN=NAME, got {PyText.Repr(badName)}");
         var ledger = new Ledger(run, plan);

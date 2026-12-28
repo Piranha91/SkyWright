@@ -426,13 +426,13 @@ public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
     /// <summary>Why the comparison with an earlier scan that was asked for was not made; null: it was made, or none was asked for.</summary>
     internal string? NotCompared { get; set; }
 
-    /// <summary>Adds "writer", and for a bundle that is <paramref name="complete"/> "results", "recheck" and "files": each file with the bytes that were checked.</summary>
-    public void AddTo(PyDict access, bool complete)
+    /// <summary>Adds "writer", and for a bundle that is <paramref name="complete"/> "results", "recheck" and "files": each file with the digest its bytes were checked against (<paramref name="held"/>), never one taken again from the disk.</summary>
+    public void AddTo(PyDict access, bool complete, IReadOnlyDictionary<string, string> held)
     {
         access["writer"] = writer switch { AccessWriter.Same => "same", AccessWriter.Another => "another", _ => "unknown" };
         if (!complete || Join is not { } join) return;
         if (AccessJoinBundle.Results(dir, join.Shown, AccessJoinCheck.Notice(writer)) is { } results) access["results"] = results;
-        PyDict Checked(string rel) => new() { ["path"] = rel, ["sha256"] = Hashing.Sha256File(PyPath.Join(dir, rel)) };
+        PyDict Checked(string rel) => new() { ["path"] = rel, ["sha256"] = held.GetValueOrDefault(rel) };
         var files = new PyDict { ["join"] = Checked(join.Path) };
         if (Recheck is { } r)
         {

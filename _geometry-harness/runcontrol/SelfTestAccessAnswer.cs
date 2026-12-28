@@ -130,6 +130,28 @@ public static partial class SelfTestFinalize
         }, Contradicts));
         Case("access answer: an earlier findings file given without its results folder is not compared", () => Asked(_ => { }, Contradicts, first => Path.Combine(first, Join)));
 
+        Case("access answer: a comparison whose results would be written into the earlier scan's folder, or around it, is refused before anything is written", () => AccessBundle(ka, first =>
+        {
+            string before = Whole(first), parent = Path.GetDirectoryName(first)!;
+            foreach (string at in new[] { first, Path.Combine(first, "new"), parent, first.ToUpperInvariant().Replace('\\', '/') + "/" })
+            {
+                var (exit, _, stderr) = Captured(() => EvalCommands.Run(["bundle", "--run", parent, "--out", at, "--no-names", "--access-base", first]));
+                if ((Same($"what is said of {at}", (exit, stderr.Contains($"This scan's results folder ({PyPath.Str(at)}) and the earlier scan's ({first}) overlap, so writing one would change the other; choose another folder for this scan's results.", StringComparison.Ordinal)).ToString(), "(2, True)")
+                    ?? Same("the earlier folder's files", Whole(first), before)) is { } wrong) return wrong;
+            }
+            return Same("a folder beside it", AccessEarlier.Overlap(first, first + "-new") ?? "apart", "apart");
+        }));
+
+        // a file changed after it was hashed: its words are the same, so only the digest first checked tells the two apart
+        Case("access answer: an earlier findings file replaced while its folder is verified is not compared", () => AccessBundle(ka, first =>
+        {
+            using var t = new Temp("access-replaced");
+            AccessEarlier Taken(Action? meanwhile) => AccessEarlier.Take(first, t.Root, "taken.json", meanwhile);
+            string file = Path.Combine(first, Join); byte[] was = File.ReadAllBytes(file);
+            if (Taken(null).Join is not { } bytes || !bytes.SequenceEqual(was)) return "the control was not taken as it was";
+            return Same("the refusal", Taken(() => File.AppendAllText(file, " ")).Refusal, Contradicts);
+        }));
+
         Case("access answer: a recheck is given in this version's sentences where the earlier file is there, and not at all where it is not", () => WithEarlier(dir =>
         {
             var mine = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, Recheck)))!; string sentence = mine["recheck"]!["warnings"]!.AsArray().Concat(mine["recheck"]!["members"]!.AsArray()).First()!["words"]!.ToString();

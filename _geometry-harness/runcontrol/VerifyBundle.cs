@@ -35,8 +35,8 @@ public static class VerifyBundle
 
     /// <summary>Verifies the bundle and writes the result. quiet: nothing is printed (bundle's own in-process checks).</summary>
     /// <remarks><paramref name="accessJoinPending"/>: the bundle is still being assembled and its access join step has not run,
-    /// so its joined file is not missing yet.</remarks>
-    public static int Run(string dir, string? outFile = null, bool quiet = false, bool accessJoinPending = false)
+    /// so its joined file is not missing yet. <paramref name="hashed"/>: called once every listed file has been hashed, for a self-test that changes one after that.</remarks>
+    public static int Run(string dir, string? outFile = null, bool quiet = false, bool accessJoinPending = false, Action? hashed = null)
     {
         string d = PyPath.Str(dir);
         string At(object? rel) => PyPath.Join(d, Ev.Str(rel));
@@ -45,6 +45,7 @@ public static class VerifyBundle
         var mismatched = new List<object?>();
         long ok = 0, identityCount = 0;
         var memo = new HashMemo();
+        var held = new Dictionary<string, string>(StringComparer.Ordinal);   // each listed file whose bytes were the recorded ones, with that digest
         object? guarantee = null;
         var recordExclusions = new PyDict();
         var receiptOutputs = new List<object?>();
@@ -83,8 +84,9 @@ public static class VerifyBundle
                 if (!Ev.Exists(p)) { missing.Add(e["path"]); continue; }
                 string? got = memo.Sha256(p);
                 if (!Ev.Eq(got, e["sha256"])) mismatched.Add(new PyDict { ["path"] = e["path"], ["recorded"] = e["sha256"], ["found"] = got });
-                else ok++;
+                else { ok++; held[Ev.Str(e["path"])] = got!; }
             }
+            hashed?.Invoke();
 
             var plan = Loaded(At("plan.json"));
             // Older bundles did not copy this input. Do not reject them for lacking it.
@@ -319,7 +321,7 @@ public static class VerifyBundle
         {
             verify["accessChecks"] = access;
             // the results themselves only from a bundle that is whole
-            joined?.AddTo(access, complete);
+            joined?.AddTo(access, complete, held);
         }
         // only a bundle that has such rows says so: every other bundle's verify.json is as it was
         if (complete && recordExclusions.Count > 0) verify["recordExclusions"] = recordExclusions;
