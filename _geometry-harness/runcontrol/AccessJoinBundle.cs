@@ -385,10 +385,14 @@ public static class AccessJoinBundle
             string keptRel = Ev.Str(kept["path"]), earlier = PyPath.Join(d, keptRel);
             string? sha = File.Exists(earlier) ? Hashing.Sha256File(earlier) : null;
             if (sha == null || sha != saved.EarlierSha256)
+            {
                 defect("access-recheck-earlier", keptRel, "the earlier scan's joined file in this bundle is missing or is not the one the recheck answers");
+                return;
+            }
             // the later receipts are part of what is compared
-            else if (AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, sha, names, saved.Recheck.FixPlugins).Saved is not { } remade)
-                defect("access-recheck-earlier", keptRel, "the earlier scan's joined file in this bundle cannot be read, so the answers to it could not be made again and compared");
+            var made = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, sha, names, saved.Recheck.FixPlugins);
+            if (made.Saved is not { } remade)
+                defect("access-recheck-earlier", keptRel, $"the answers to the earlier scan's joined file in this bundle could not be made again and compared: {made.Refusal!.TrimEnd('.')}");
             else if (AccessJoinCheck.Disagreement(text, remade, writer) is { } other) defect(content, at, $"{wrong}: {other}");
             else answer.Recheck = (at, remade, AccessJoinCheck.AnswersNotice(writer));
         }

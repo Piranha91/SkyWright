@@ -46,7 +46,7 @@ public static class AccessJoinCheck
         catch (Exception e) when (DoesNotFit(e)) { return "the joined file or a check's own result does not have the form this version reads"; }
     }
 
-    static bool DoesNotFit(Exception e) => e is JsonException or InvalidOperationException or NullReferenceException or ArgumentException or FormatException or OverflowException or NotSupportedException or KeyNotFoundException;
+    internal static bool DoesNotFit(Exception e) => e is JsonException or InvalidOperationException or NullReferenceException or ArgumentException or FormatException or OverflowException or NotSupportedException or KeyNotFoundException;
 
     static string? Compared(string saved, AccessJoinSaved remade, IReadOnlyDictionary<AccessCheckKind, string?> results, AccessNames names, AccessWriter writer)
     {

@@ -349,21 +349,54 @@ public static class AccessCauses
                 };
                 continue;
             }
-            // the likely repairs beside a proved one are causes too, said to be likely; a proved set round a likely one adds no cause of its own
-            foreach (var r in u.Own.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Concat(u.Likely.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal)))
-                foreach (var unit in Sorted(r.Units))
-                {
-                    string id = AccessIdentity.Row(u.Result.Use, unit.Cause);
-                    if (rows.ContainsKey(id)) continue;
-                    string? finding = findings.FirstOrDefault(f => f.Units.Any(x => x.Identity == unit.Identity) && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == u.Key))?.FindingId
-                                      ?? findings.FirstOrDefault(f => f.PartialRepairs.Any(p => p.Uses.Contains(u.Key) && p.Units.Any(x => x.Identity == unit.Identity)))?.FindingId
-                                      ?? findings.FirstOrDefault(f => f.LikelyRepairs?.Any(l => l.Uses.Contains(u.Key) && l.Units.Any(x => x.Identity == unit.Identity)) == true)?.FindingId;
-                    rows[id] = new AccessRow(id, u.Result.Use, unit.Cause, finding, u.Result.Outcome, null)
-                    { PreviousState = u.Result.PreviousState, Cell = u.Result.Cell, OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)), Likely = r.Strength == RepairStrength.Likely ? r.Unknown : null,
-                      ProvedTogether = r.Strength == RepairStrength.Likely && u.Proved.Where(p => Inside(r.Units, p.Units)).OrderBy(p => RepairKey(p.Units), StringComparer.Ordinal).Select(p => Sorted(p.Units)).ToList() is { Count: > 0 } with ? with : null };
-                }
+            foreach (var (r, unit, _) in CausesOf(u.Proved, u.Likely, r => r.Units))
+            {
+                string id = AccessIdentity.Row(u.Result.Use, unit.Cause);
+                if (rows.ContainsKey(id)) continue;
+                rows[id] = new AccessRow(id, u.Result.Use, unit.Cause, UnderOf(findings, u.Key, unit), u.Result.Outcome, null)
+                { PreviousState = u.Result.PreviousState, Cell = u.Result.Cell, OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)), Likely = r.Strength == RepairStrength.Likely ? r.Unknown : null,
+                  ProvedTogether = r.Strength == RepairStrength.Likely && u.Proved.Where(p => Inside(r.Units, p.Units)).OrderBy(p => RepairKey(p.Units), StringComparer.Ordinal).Select(p => Sorted(p.Units)).ToList() is { Count: > 0 } with ? with : null };
+            }
         }
         return rows.Values.ToList();
+    }
+
+    /// <summary>The changes a use with a proved repair has a row for, in the order the rows are made, each with its repair. The likely repairs beside a proved one are causes too, said to be likely; a proved set round a
+    /// likely one adds no cause of its own.</summary>
+    static IEnumerable<(T Repair, RepairUnit Unit, bool Likely)> CausesOf<T>(IReadOnlyList<T> proved, IReadOnlyList<T> likely, Func<T, IReadOnlyList<RepairUnit>> units) =>
+        proved.Where(p => !likely.Any(l => Inside(units(l), units(p)))).OrderBy(r => RepairKey(units(r)), StringComparer.Ordinal).Select(r => (Repair: r, Likely: false))
+              .Concat(likely.OrderBy(r => RepairKey(units(r)), StringComparer.Ordinal).Select(r => (Repair: r, Likely: true))).SelectMany(x => Sorted(units(x.Repair)).Select(u => (x.Repair, u, x.Likely)));
+
+    /// <summary>The warning a row of this use and change stands under, or null.</summary>
+    static string? UnderOf(IReadOnlyList<AccessFinding> findings, string use, RepairUnit unit) =>
+        (findings.FirstOrDefault(f => f.Units.Any(x => x.Identity == unit.Identity) && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == use))
+         ?? findings.FirstOrDefault(f => f.PartialRepairs.Any(p => p.Uses.Contains(use) && p.Units.Any(x => x.Identity == unit.Identity)))
+         ?? findings.FirstOrDefault(f => f.LikelyRepairs?.Any(l => l.Uses.Contains(use) && l.Units.Any(x => x.Identity == unit.Identity)) == true))?.FindingId;
+
+    /// <summary>What of a saved join's rows is not what its warnings give, in one sentence, or null: every interaction under a warning has the rows <see cref="Rows"/> writes for its repairs, each of the interaction and change its identity names, under the same warning,
+    /// with the changes it was proved together with, as proved or only likely, and lost at the same step; and no other row names a change or a warning. A row of no known cause under no warning is an interaction for which no change was singled out.</summary>
+    internal static string? RowsDisagreement(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows)
+    {
+        var expected = new SortedDictionary<string, (string? Under, string Others, bool Likely, AccessOutcome Outcome)>(StringComparer.Ordinal);
+        foreach (var g in warnings.SelectMany(f => f.Impacts.Select(i => (Finding: f, Impact: i, Use: AccessIdentity.Use(i.Use)))).GroupBy(x => x.Use, StringComparer.Ordinal))
+        {
+            var (finding, impact, use) = g.First();
+            if (impact.Repairs.Count == 0) { expected[AccessIdentity.Row(impact.Use, null)] = (finding.FindingId, "", false, impact.Outcome); continue; }
+            var likely = (finding.LikelyRepairs ?? []).Where(l => l.Uses.Contains(use)).Select(l => l.Units).ToList();
+            foreach (var (repair, unit, only) in CausesOf(impact.Repairs, likely, r => r))
+                expected.TryAdd(AccessIdentity.Row(impact.Use, unit.Cause), (UnderOf(warnings, use, unit), RepairKey(repair.Where(x => x.Identity != unit.Identity)), only, impact.Outcome));
+        }
+        if (rows.FirstOrDefault(r => r.Identity != AccessIdentity.Row(r.Use, r.Cause == AccessIdentity.UnknownCause ? null : r.Cause)) is { } renamed)
+            return $"The joined file's row {renamed.Identity} is about another interaction or change, {AccessIdentity.Use(renamed.Use)} and {renamed.Cause}.";
+        var got = rows.ToDictionary(r => r.Identity, StringComparer.Ordinal);
+        foreach (var (id, want) in expected)
+            if (!got.TryGetValue(id, out var row)) return $"The joined file has no row {id}, which its warning {want.Under} rests on.";
+            else if (row.FindingId != want.Under) return $"The joined file puts the row {id} under {row.FindingId ?? "no warning"} and its warnings put it under {want.Under ?? "none"}.";
+            else if (RepairKey(row.OtherUnits) != want.Others) return $"The joined file's row {id} does not name the changes that its warning proves together with it.";
+            else if (row.Likely is not null != want.Likely) return $"The joined file's row {id} and its warning do not agree on whether its change is proved or only likely.";
+            else if (row.Outcome.Kind != want.Outcome.Kind || row.Outcome.Step != want.Outcome.Step) return $"The joined file's row {id} ends at {row.Outcome.Step} and its warning says {want.Outcome.Step}.";
+        return rows.FirstOrDefault(r => !expected.ContainsKey(r.Identity) && (r.FindingId is not null || r.Cause != AccessIdentity.UnknownCause)) is { } stray
+             ? $"The joined file has the row {stray.Identity}, which none of its warnings gives." : null;
     }
 
     static AccessImpact Impact(LostUse u, string repairedBy, IEnumerable<RepairUnit> alsoNeeds) =>

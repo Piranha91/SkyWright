@@ -65,6 +65,7 @@ public static class AccessJoinFile
     public const string OneCheck = "findings in this check";
     public const string NoResultLabel = "no count: neither check left a result in this run";
     public const string EarlierNotJoined = "The earlier saved access findings file holds two results that were not joined, so its warnings are not compared with this run; name the access-join.json of a bundle whose two checks were joined, or that ran one check.";
+    public const string EarlierContradicts = "The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
     public const string RefusedLabel = "no combined count: the two checks' results were not joined, so each check's findings are listed under its own label";
 
     public const string CutShort = "The saved access findings file is cut short, so nothing in it is read; make the bundle again to write it whole.";
@@ -199,13 +200,20 @@ public static class AccessJoinFile
     }
 
     /// <summary>The validator's rule on a saved join (brief S3b turn 2 item 4): its totals equal what its warnings, rows and
-    /// uses not lost give (recomputed by the join's own rule), and a combined count stands only on a verified join. Null when
+    /// uses not lost give (recomputed by the join's own rule), its rows are those its warnings rest on, and a combined count stands only on a verified join. Null when
     /// they agree, else one sentence naming the first total that differs.</summary>
     public static string? TotalsDisagreement(AccessJoinSaved saved)
     {
+        // a list that is there and empty of anything a reader can use (null) is no form a scan writes
+        try { return Compared(saved); }
+        catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { return "The joined file lacks something that its totals or its warnings rest on."; }
+    }
+
+    static string? Compared(AccessJoinSaved saved)
+    {
         // a refused join's views of one check each hold their own totals
         foreach (var v in saved.Join.CheckViews)
-            if (TotalsDisagreement(saved with { Join = v, CombinedWarnings = null }) is { } inView) return inView;
+            if (Compared(saved with { Join = v, CombinedWarnings = null }) is { } inView) return inView;
         var j = saved.Join;
         var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess, j.Checks);
         var got = j.Totals;
@@ -215,6 +223,7 @@ public static class AccessJoinFile
             ids.GroupBy(x => x, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? $"The joined file lists the {what} {g.Key} {g.Count()} times." : null;
         return Twice("row", j.Rows.Select(r => r.Identity))
             ?? Twice("interaction that keeps access", j.KeepsAccess)
+            ?? AccessCauses.RowsDisagreement(j.Warnings, j.Rows)
             ?? Diff("warnings", got.Warnings, want.Warnings)
             ?? Diff("lost uses", got.LostUses, want.LostUses)
             ?? Diff("NPC impacts", got.NpcImpacts, want.NpcImpacts)
@@ -296,7 +305,7 @@ public static class AccessJoinStep
     /// <summary>A recheck of an earlier saved join against the checks' later results (plan 2.10): every earlier row and warning
     /// answered by <see cref="AccessRecheck.Of"/>, which takes the checks' own answers to earlier rows and never reads a repair
     /// from an absent row; a check that did not run cleanly answers nothing. Refused in one sentence when the earlier file
-    /// cannot be read.</summary>
+    /// cannot be read or contradicts itself.</summary>
     public static AccessRecheckRead Recheck(string earlierText, AccessCheckFile npc, AccessCheckFile player, string? earlierSha256 = null, AccessNames? names = null,
                                             IReadOnlyList<string>? fixPlugins = null)
     {
@@ -306,6 +315,8 @@ public static class AccessJoinStep
         var (p, ps) = Receipt(player);
         var before = earlier.Saved.Join;
         if (before.CheckViews.Count > 0) return new(null, AccessJoinFile.EarlierNotJoined);
+        // an answer rests on the rows of its warning, so a row that is gone or stands under none would be a repair nobody measured
+        if (AccessJoinFile.TotalsDisagreement(earlier.Saved) is not null) return new(null, AccessJoinFile.EarlierContradicts);
         // a result that names no configuration identity is not compared as if it were the same one (AccessRecheck.Refusal)
         AccessSentence? unnamed = null;
         AccessCheckResult? Named(AccessReceipt now, AccessConfigurationIdentity? then)
@@ -316,7 +327,10 @@ public static class AccessJoinStep
                             AccessConfigurationIdentity.SideBySideOpen);
             return null;
         }
-        var r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names, fixPlugins);
+        AccessRecheckResult r;
+        // whatever else the earlier file lacks costs the comparison, never the scan that asked for it
+        try { r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names, fixPlugins); }
+        catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { return new(null, AccessJoinFile.EarlierContradicts); }
         r = r with { Refusal = r.Refusal ?? unnamed };
         string sha = earlierSha256 ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(earlierText)));
         return new(new AccessRecheckSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.RecheckKind, sha, [ns, ps], r), null);

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using HarnessShared;
 using SkyWright.Engine;
 
 namespace RunControl;
@@ -242,9 +243,101 @@ internal static partial class SelfTestAccessJoin
             Edit(before, AccessJoinBundle.FileRel, n => n["join"]!["warnings"]![0]!["words"]!["title"] = "Said otherwise."); WrittenBy(before, "another");
             using var b = Joined(Repaired(("000A01", []), ("000A02", [Crate])), earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel));
             if (!File.Exists(PyPath.Join(b.D, AccessJoinBundle.RecheckRel))) return "no recheck was written";
-            var w = AccessJoinFile.ReadRecheck(File.ReadAllText(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)))!.Recheck.Warnings.Single();
-            return Require(w is { UsesWorkAgain: 1, UsesStillOut: 1 }, $"the recheck gives {w.UsesWorkAgain} that work again and {w.UsesStillOut} still blocked") ?? Passes(b);
+            var r = AccessJoinFile.ReadRecheck(File.ReadAllText(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)))!.Recheck; var w = r.Warnings.Single();
+            string chairs = string.Join(", ", r.Members.OrderBy(m => m.Identity, StringComparer.Ordinal).Select(m => $"{m.Identity} {m.State}"));
+            string Row(string chair) => AccessIdentity.Row(Chair(AccessCheckKind.NpcAccess, chair), Crate.Cause);
+            return Require(w is { Cleared: false, UsesWorkAgain: 1, UsesStillOut: 1 }, $"the recheck gives {w.UsesWorkAgain} that work again and {w.UsesStillOut} still blocked, cleared {w.Cleared}")
+                ?? Require(chairs == $"{Row("000A01")} {AccessMemberState.ClearAgain}, {Row("000A02")} {AccessMemberState.StillBlocked}", "the chairs read: " + chairs) ?? Passes(b);
         });
+
+        // an earlier scan whose joined file lost part of what a warning rests on, its warning, impacts and counts kept: what is left could read as a repair of all of it
+        const string NullChanges = "with a row whose other changes are null";
+        const string Contradicts = "The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+        string twoChairs = Repaired(("000A01", [Crate]), ("000A02", [Crate])), oneAgain = Repaired(("000A01", []), ("000A02", [Crate])), twoCauses = Either(RepairStrength.Proved, "000A01", Crate, Barrel);
+        string twoChanges = Repaired(("000A01", [Crate, Barrel])), oneChair = Repaired(("000A01", [Crate]));
+        // the later scan: the chair still out of reach, no change found that helps it
+        static string StillOut(AccessStep step)
+        {
+            var use = Lost(Chair(AccessCheckKind.NpcAccess, "000A01"));
+            return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [use with { Outcome = use.Outcome with { Step = step } }], [], []) { SwitchesNotRead = [] });
+        }
+        static JsonNode RowOf(JsonNode n, string chair, RepairUnit cause) => n["join"]!["rows"]!.AsArray().Single(r => r!["identity"]!.ToString() == AccessIdentity.Row(Chair(AccessCheckKind.NpcAccess, chair), cause.Cause))!;
+        foreach (var (what, earlierNpc, laterNpc, damage) in new (string, string, string, Action<JsonNode>)[]
+        {
+            ("without the row of one of its two chairs", twoChairs, oneAgain, n => n["join"]!["rows"]!.AsArray().Remove(RowOf(n, "000A02", Crate))),
+            ("with the row of one of its two chairs under no warning", twoChairs, oneAgain, n => RowOf(n, "000A02", Crate)["findingId"] = null),
+            ("with one chair's row about another chair", twoChairs, Repaired(("000A01", []), ("000A02", [Crate]), ("000A03", [])), n => RowOf(n, "000A02", Crate)["use"]!["target"] = Chair(AccessCheckKind.NpcAccess, "000A03").Target),
+            ("with a row that no longer names the other change it was proved with", twoChanges, StillOut(AccessStep.SweepIntoSeat), n => RowOf(n, "000A01", Crate)["otherUnits"] = new JsonArray()),
+            ("with one chair's proved change called only likely", twoChairs, oneAgain,
+                n => RowOf(n, "000A02", Crate)["likely"] = JsonNode.Parse(AccessJson.Write(NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "000A02:Chairs.esp"), ("width", "64"), ("place", "the doorway"))))),
+            ("with a row that ends at an earlier step", oneChair, StillOut(Lost(Chair(AccessCheckKind.NpcAccess, "000A01")).Outcome.Step), n => RowOf(n, "000A01", Crate)["outcome"]!["step"] = "Start"),
+            (NullChanges, twoChairs, oneAgain, n => RowOf(n, "000A02", Crate)["otherUnits"] = null),
+            ("without one of the two causes of its one chair", twoCauses, twoCauses, n => n["join"]!["rows"]!.AsArray().Remove(RowOf(n, "000A01", Barrel))),
+        })
+        {
+            test($"access join R17: an earlier scan's warning {what} is not compared, and nothing is called fixed", () =>
+            {
+                using var before = Joined(earlierNpc); Edit(before, AccessJoinBundle.FileRel, damage);
+                Bundle made;
+                try { made = Joined(laterNpc, earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel)); }
+                catch (Exception e) { return $"this scan's own findings are lost with the comparison ({e.GetType().Name})"; }
+                using var b = made;
+                if (AccessJoinFile.ReadFile(PyPath.Join(b.D, AccessJoinBundle.FileRel)).Saved is null) return "this scan's own findings are not there";
+                var said = PyValue.Dict(PyValue.Dict(b.Manifest["enrichmentStatus"])[AccessJoinBundle.RecheckStatusKey]);
+                return Require(!File.Exists(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)), "a recheck was written: " + Ev.Str(said.Get("sentence")))
+                    ?? Require(Ev.Eq(said.Get("status"), "refused") && Ev.Eq(said.Get("sentence"), Contradicts),
+                               $"the recheck says ({Ev.Str(said.Get("status"))}): {Ev.Str(said.Get("sentence"))}") ?? Passes(b);
+            });
+
+            // the folder as a version that took such an earlier file left it: file, hash and answers fit each other
+            test($"access join R18: a results folder whose answers rest on an earlier warning {what} is refused", () =>
+            {
+                using var before = Joined(earlierNpc); using var b = Joined(laterNpc, earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel));
+                if (Passes(b) is { } unfit) return "before the damage " + unfit;
+                Edit(b, EarlierRel, damage);
+                string kept = PyPath.Join(b.D, EarlierRel), recheck = PyPath.Join(b.D, AccessJoinBundle.RecheckRel);
+                var saved = AccessJoinFile.ReadRecheck(File.ReadAllText(recheck))!;
+                // no version could make answers from a row whose list is null, so there the answers stay those of the whole file
+                var made = what == NullChanges ? saved.Recheck : AccessRecheck.Of(AccessJoinFile.Read(File.ReadAllText(kept)).Saved!.Join, AccessJson.Read<AccessCheckResult>(laterNpc), null, AccessNamesFile.In(b.D));
+                File.WriteAllText(recheck, AccessJoinFile.WriteRecheck(saved with { EarlierSha256 = Hashing.Sha256File(kept), Recheck = made }));
+                try { return Finds(b, "contradict themselves"); }
+                catch (Exception e) { return $"the folder is not refused, its verification stops ({e.GetType().Name})"; }
+            });
+        }
+
+        test("access join R21: an earlier scan whose rows are whole and whose list of read shapes is null costs the comparison, not this scan", () =>
+        {
+            using var before = Joined(twoChairs); Edit(before, AccessJoinBundle.FileRel, n => n["join"]!["npcConfiguration"]!["shapes"] = null);
+            if (AccessJoinFile.ReadFile(PyPath.Join(before.D, AccessJoinBundle.FileRel)).Saved is not { } read || AccessJoinFile.TotalsDisagreement(read) is not null) return "the fixture's earlier scan is refused before it is compared";
+            Bundle made;
+            try { made = Joined(oneAgain, earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel)); }
+            catch (Exception e) { return $"this scan's own findings are lost with the comparison ({e.GetType().Name})"; }
+            using var b = made; var said = PyValue.Dict(PyValue.Dict(b.Manifest["enrichmentStatus"])[AccessJoinBundle.RecheckStatusKey]);
+            return Require(AccessJoinFile.ReadFile(PyPath.Join(b.D, AccessJoinBundle.FileRel)).Saved is not null && !File.Exists(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)), "this scan's findings are not there, or a recheck is")
+                ?? Require(Ev.Eq(said.Get("sentence"), Contradicts), "the recheck says: " + Ev.Str(said.Get("sentence"))) ?? Passes(b);
+        });
+
+        test("access join R20: two changes proved only together are not called fixed when the chair is lost further on with neither shown to be out of the way", () =>
+        {
+            using var before = Joined(twoChanges); using var b = Joined(StillOut(AccessStep.SweepIntoSeat), earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel));
+            var r = AccessJoinFile.ReadRecheck(File.ReadAllText(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)))!.Recheck;
+            return Require(r.Rows.Count == 2 && r.Rows.Values.All(s => s.Cause == CauseStatus.NotMeasured && s.Use == UseStatus.StillOutOfReach) && r.Warnings.Count == 2 && r.Warnings.All(w => !w.Cleared),
+                           "the answers are: " + string.Join(", ", r.Rows.Select(x => $"{x.Key} {x.Value.Cause} {x.Value.Use}"))) ?? Passes(b);
+        });
+
+        foreach (var (what, npc, rows) in new[]
+        {
+            ("one interaction for which no change was singled out", Npc("000A01"), 1), ("one interaction with two likely repairs", Either(RepairStrength.Likely, "000A01", Crate, Barrel), 1),
+            ("one interaction with two causes in one warning", twoCauses, 2), ("one interaction with two causes in two warnings", Repaired(("000A01", [Crate, Barrel])), 2),
+        })
+            test($"access join R19: an earlier scan with {what} is compared", () =>
+            {
+                using var before = Joined(npc); string earlier = PyPath.Join(before.D, AccessJoinBundle.FileRel);
+                int had = AccessJoinFile.ReadFile(earlier).Saved!.Join.Rows.Count;
+                if (had != rows) return $"the fixture's earlier scan has {had} rows, expected {rows}";
+                using var b = Joined(npc, earlier: earlier);
+                return Require(File.Exists(PyPath.Join(b.D, AccessJoinBundle.RecheckRel)), "no recheck was written") ?? Passes(b);
+            });
 
         test("access join R7: a warning that counts one interaction fewer than its answers is found without the earlier file", () => Unkept(b =>
         {
