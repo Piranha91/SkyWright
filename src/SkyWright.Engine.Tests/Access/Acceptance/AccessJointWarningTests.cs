@@ -150,7 +150,7 @@ public class AccessJointWarningTests
         var older = a.Before with { Configuration = a.Before.Configuration! with { ModelVersion = "access-model-14" } };
         var r = AccessJoinStep.Recheck(AccessJoinFile.Write(Save(older, null)), File(a.After), NoPlayer, fixPlugins: [a.Fix]);
         var refused = r.Saved!.Recheck; Assert.NotNull(refused.Refusal);
-        Assert.StartsWith("The two results were made by two versions of the access checks", refused.Refusal!.Text, StringComparison.Ordinal);
+        Assert.Equal("The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings.", refused.Refusal!.Text);
         Assert.All(refused.Warnings, w => Assert.False(w.Cleared)); Assert.All(refused.Rows.Values, s => Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured), (s.Cause, s.Use)));
     }
 

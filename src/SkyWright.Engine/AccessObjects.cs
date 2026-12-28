@@ -45,8 +45,9 @@ public static class AccessObjects
     public static IReadOnlyList<WarningRecheck> AnsweredWarnings(AccessRecheckResult r) =>
         r.Refusal is null ? r.Warnings : r.Warnings.Where(w => Answered(r).Any(m => m.FindingId == w.FindingId)).ToList();
 
-    /// <summary>Why a recheck compared nothing, or not both checks, or null.</summary>
-    public static string? NotCompared(AccessRecheckResult r) => r.Refusal is not { } why ? null : Answered(r).Count == 0 ? $"{AccessJoinFile.NoneCompared} {why.Text}" : why.Text;
+    /// <summary>Why a recheck compared nothing, or not both checks, with what to do where a new scan of the earlier load order would be compared; or null.</summary>
+    public static string? NotCompared(AccessRecheckResult r) => r.Refusal is not { } why ? null
+        : (Answered(r).Count == 0 ? $"{AccessJoinFile.NoneCompared} " : "") + why.Text + (AccessConfigurationIdentity.SettledByThisVersion(why) ? " To compare the scans, scan the earlier load order again with this version of SkyWright." : "");
 
     /// <summary>What stands over a recheck that holds lines whose record does not say which interaction they are about, or null.</summary>
     public static string? WithoutIdentity(AccessRecheckResult r) => Answered(r).Any(m => AccessIdentity.UseOf(m.Identity) is null)

@@ -194,8 +194,8 @@ public class AccessLinesTests
 
     /// <summary>An earlier scan whose access was measured in another way: the results give that reason and answer none of its warnings, although every chair is reachable in the later scan. The earlier file is this version's with another model's name in it.</summary>
     [Theory]
-    [InlineData(false), InlineData(true)]
-    public void An_earlier_scan_measured_in_another_way_is_not_answered_and_the_results_say_why(bool onlyLikely)
+    [InlineData(false, true, false), InlineData(true, true, false), InlineData(false, true, true), InlineData(true, true, true), InlineData(false, false, true), InlineData(true, false, true)]
+    public void An_earlier_scan_measured_in_another_way_is_not_answered_and_the_results_say_why(bool onlyLikely, bool model, bool calibration)
     {
         var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
         AccessJoinSaved Scan(AccessCheckResult r) => AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, r), player, []);
@@ -206,8 +206,11 @@ public class AccessLinesTests
             AccessLines.Of(AccessRows.Of(Scan(now)) with { Recheck = AccessJoinStep.Recheck(earlier, AccessSaved.File(AccessCheckKind.NpcAccess, now), player).Saved!.Recheck }, Nothing);
         int alone = AccessLines.Of(AccessRows.Of(Scan(now)), Nothing).Count;
         Assert.Contains(Shown(saved).Skip(alone), l => l.Text.Contains(onlyLikely ? "No longer lost: its way was measured open. Which change had closed it was never confirmed." : "clear again", StringComparison.Ordinal));   // the same scans, measured alike, are answered
-        Assert.Equal([$"No NPC warnings were compared or marked fixed. The two results were made by two versions of the access checks (another-model and {here}). {AccessConfigurationIdentity.SideBySideOpen}"],
-            Shown(saved.Replace(here, "another-model")).Skip(alone).Select(l => l.Text));
+        string other = model ? saved.Replace(here, "another-model") : saved;
+        if (calibration) { string made = System.Text.RegularExpressions.Regex.Replace(other, "(\"calibrationSha256\": *\")[^\"]*", "$1another-calibration"); Assert.NotEqual(other, made); other = made; }
+        string said = model ? "No NPC warnings were compared or marked fixed. The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings. To compare the scans, scan the earlier load order again with this version of SkyWright."
+                            : "No NPC warnings were compared or marked fixed. The access calibration file differs between the two results. A use that differs between the two results may differ because of that and not because of the load orders, so their rows are not shown side by side. To compare the scans, scan the earlier load order again with this version of SkyWright.";
+        Assert.Equal([said], Shown(other).Skip(alone).Select(l => l.Text));
     }
 
     /// <summary>Two named NPCs at one chair, one or both missing from the later scan: each has a line of its own that says whose it is.</summary>

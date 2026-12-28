@@ -177,7 +177,7 @@ public static partial class SelfTestFinalize
             return AccessBundle(ka, first => AccessBundle(ka, dir =>
             {
                 var said = Ev.OrEmpty(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("recheck"));
-                return Same("what was not compared", Not(dir), $"No NPC warnings were compared or marked fixed. The two results were made by two versions of the access checks (another-model and {Model}). {AccessConfigurationIdentity.SideBySideOpen}")
+                return Same("what was not compared", Not(dir), "No NPC warnings were compared or marked fixed. The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings. To compare the scans, scan the earlier load order again with this version of SkyWright.")
                     ?? Same("the answers", Ev.Items(said.Get("lines")).Count().ToString(), "0");
             }, first), npc: made => made.Contains(Model, StringComparison.Ordinal) ? made.Replace(Model, "another-model") : throw new InvalidOperationException("the result names no model"));
         });

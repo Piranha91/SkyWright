@@ -291,6 +291,19 @@ public class AccessContractTests
         Assert.Contains("The movement setup differs: ordinary in the first result, better-jumping-ng in the second.", AccessConfigurationIdentity.RefuseComparison(a, Id(setup: Setup("better-jumping-ng")))?.Text);
     }
 
+    /// <summary>Another version of the model is the reason given whatever else differs with it, and its own name is never said. A calibration file or a table of shapes that differs within one version is said as that and as nothing more.</summary>
+    [Theory]
+    [InlineData(true, false, false, "The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings.")]
+    [InlineData(true, true, true, "The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings.")]
+    [InlineData(false, true, true, "The access calibration file differs between the two results." + O)]
+    [InlineData(false, false, true, "The table of collision shapes SkyWright measured differs between the two results." + O)]
+    public void A_difference_in_versions_is_said_only_where_the_version_differs(bool model, bool calibration, bool shapes, string said)
+    {
+        var other = Id(calibration ? "bbbb" : "aaaa") with { ModelVersion = model ? "access-model-0" : AccessConfigurationIdentity.CurrentModelVersion, MarkerTableSha256 = shapes ? "00" : "87de8aee" };
+        Assert.Equal(said, AccessConfigurationIdentity.RefuseComparison(Id(), other)?.Text);
+        Assert.Equal(said, AccessConfigurationIdentity.RefuseComparison(other, Id())?.Text);
+    }
+
     [Fact]
     public void The_serialization_is_unambiguous()
     {

@@ -458,7 +458,7 @@ public class AccessJoinFileTests
         var kept = AccessObjects.Answered(r); Assert.NotEmpty(kept);
         Assert.Equal(r.Members.Where(m => !AccessIdentity.UseOf(m.Identity)!.StartsWith("npc", StringComparison.OrdinalIgnoreCase)), kept);
         Assert.All(kept, m => Assert.Equal(AccessMemberState.NotMeasured, m.State));
-        Assert.Equal(r.Refusal.Text, AccessObjects.NotCompared(r));
+        Assert.Equal(r.Refusal.Text + " To compare the scans, scan the earlier load order again with this version of SkyWright.", AccessObjects.NotCompared(r));
         // which check that was belongs to the saved recheck: a file with the reason alone does not fit together
         Assert.Null(AccessJoinCheck.OwnDisagreement(r));
         Assert.Equal("the recheck does not say both why a check was not compared and which one", AccessJoinCheck.OwnDisagreement(r with { NotCompared = null }));

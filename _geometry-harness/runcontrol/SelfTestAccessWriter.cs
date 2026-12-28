@@ -421,20 +421,25 @@ internal static partial class SelfTestAccessJoin
             return Require(without == None, "without warnings it says: " + without) ?? Require(with.Length > 0 && !with.Contains(None, StringComparison.Ordinal), "with a warning it says: " + with);
         });
 
+        foreach (string differs in new[] { "model", "model and calibration", "calibration" })
         foreach (bool onlyLikely in new[] { false, true })
-        test($"access join R25: an earlier scan of another model is not answered where its change was {(onlyLikely ? "only likely" : "proved")}, and the reason is given once", () =>
+        test($"access join R25: an earlier scan of another {differs} is not answered where its change was {(onlyLikely ? "only likely" : "proved")}, and the reason is given once", () =>
         {
             const string Model = AccessConfigurationIdentity.CurrentModelVersion;
             string? Of(string first)
             {
                 using var before = Joined(first); string file = PyPath.Join(before.D, AccessJoinBundle.FileRel);
                 if (AccessJoinFile.ReadFile(file).Saved is not { Join.Warnings.Count: > 0 }) return "the earlier scan has no warning";
-                File.WriteAllText(file, File.ReadAllText(file).Replace(Model, "another-model"));
+                string was = File.ReadAllText(file), made = differs.StartsWith("model", StringComparison.Ordinal) ? was.Replace(Model, "another-model") : was;
+                if (differs.EndsWith("calibration", StringComparison.Ordinal)) made = System.Text.RegularExpressions.Regex.Replace(made, "(\"calibrationSha256\": *\")[^\"]*", "$1another-calibration");
+                if (made == was || made.Contains("another-calibration", StringComparison.Ordinal) != differs.EndsWith("calibration", StringComparison.Ordinal)) return "the earlier file was not changed as the case says";
+                File.WriteAllText(file, made);
                 using var b = Joined(Repaired(("000A01", [])), earlier: file);
                 var access = new PyDict(); AccessJoinBundle.Verify(b.D, b.Manifest, (_, _, _) => { })!.AddTo(access, complete: true, new Dictionary<string, string>());
                 var said = Ev.OrEmpty(access.Get("recheck")); string lines = string.Join("|", Ev.Items(said.Get("lines")).Select(Ev.Str));
                 return Require(lines.Length == 0, "it answers: " + lines) ?? Require(Ev.Str(said.Get("notChecked") ?? "nothing") is var why
-                    && why == $"No NPC warnings were compared or marked fixed. The two results were made by two versions of the access checks (another-model and {Model}). {AccessConfigurationIdentity.SideBySideOpen}", "the reason is: " + why) ?? Passes(b);
+                    && why == (differs == "calibration" ? "No NPC warnings were compared or marked fixed. The access calibration file differs between the two results. A use that differs between the two results may differ because of that and not because of the load orders, so their rows are not shown side by side. To compare the scans, scan the earlier load order again with this version of SkyWright."
+                            : "No NPC warnings were compared or marked fixed. The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings. To compare the scans, scan the earlier load order again with this version of SkyWright."), "the reason is: " + why) ?? Passes(b);
             }
             return Of(onlyLikely ? Either(RepairStrength.Likely, "000A01", Crate, Barrel) : Repaired(("000A01", [Crate])));
         });

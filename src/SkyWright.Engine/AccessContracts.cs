@@ -1391,6 +1391,16 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     /// <summary>What a refusal or a mismatch between two results leaves open, the same for every difference.</summary>
     public const string SideBySideOpen = "A use that differs between the two results may differ because of that and not because of the load orders, so their rows are not shown side by side.";
 
+    /// <summary>The refusal where the two results name different versions of the access model, whatever else differs with it: the calibration and the table of measured shapes change with the version. The versions' own names mean nothing to a modder.</summary>
+    public static readonly AccessSentence OtherChecks = new("The two scans used different versions of SkyWright's access checks.", "A change in the checks could explain a difference in the warnings.");
+
+    /// <summary>The same version with another calibration file, or with another table of measured shapes: that is all that is known of the two.</summary>
+    public static readonly AccessSentence OtherCalibration = new("The access calibration file differs between the two results.", SideBySideOpen),
+                                          OtherShapes = new("The table of collision shapes SkyWright measured differs between the two results.", SideBySideOpen);
+
+    /// <summary>Whether the refusal comes from SkyWright's own files, so that a scan of the earlier load order with this version can be compared.</summary>
+    public static bool SettledByThisVersion(AccessSentence refusal) => refusal == OtherChecks || refusal == OtherCalibration || refusal == OtherShapes;
+
     /// <summary>What a run's own fault leaves open.</summary>
     public const string KeptApartOpen = "Which one the game uses was not determined, so this run's access results are kept apart from other runs'.";
 
@@ -1403,19 +1413,15 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b, IReadOnlyList<string> fixPlugins)
     {
         if ((a.Problem() ?? b.Problem()) is { } own) return own;
-        string? d =
-            !string.Equals(a.CalibrationSha256, b.CalibrationSha256, StringComparison.OrdinalIgnoreCase)
-                ? "The access calibration file differs between the two results" : null;
-        d ??= !string.Equals(a.Setup.Setup?.Name, b.Setup.Setup?.Name, StringComparison.Ordinal) || a.Setup.How != b.Setup.How
+        if (a.ModelVersion != b.ModelVersion) return OtherChecks;
+        if (!string.Equals(a.CalibrationSha256, b.CalibrationSha256, StringComparison.OrdinalIgnoreCase)) return OtherCalibration;
+        string? d = !string.Equals(a.Setup.Setup?.Name, b.Setup.Setup?.Name, StringComparison.Ordinal) || a.Setup.How != b.Setup.How
                 ? $"The movement setup differs: {SetupName(a.Setup)} in the first result, {SetupName(b.Setup)} in the second" : null;
         d ??= ModsChange("movement setup's mods", a.Setup.Setup?.Mods, b.Setup.Setup?.Mods);
         d ??= ModsChange("climbing or vaulting mods", a.Setup.UncalibratedClimbingMods, b.Setup.UncalibratedClimbingMods);
         d ??= SettingChange(a.Setup, b.Setup);
         d ??= SetupFileChange(a.Setup, b.Setup);
-        d ??= !string.Equals(a.MarkerTableSha256, b.MarkerTableSha256, StringComparison.OrdinalIgnoreCase)
-                ? "The table of collision shapes SkyWright measured differs between the two results" : null;
-        d ??= a.ModelVersion != b.ModelVersion
-                ? $"The two results were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})" : null;
+        if (d is null && !string.Equals(a.MarkerTableSha256, b.MarkerTableSha256, StringComparison.OrdinalIgnoreCase)) return OtherShapes;
         d ??= a.PastHeadRoom == b.PastHeadRoom ? null
             : a.PastHeadRoom is null || b.PastHeadRoom is null ? "One of the two results does not say whether its NPC check looked for other obstacles past head room the lab has not measured"
             : $"The NPC check looked for other obstacles past head room the lab has not measured in the {(a.PastHeadRoom == true ? "first" : "second")} result and not in the other";
