@@ -297,7 +297,7 @@ public class AccessCase7UnassessedAndRecheckTests
         fix.Remove(boxes[2]);
         s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256))), new Vector3(896, 392, 0)), "crate");
         var before = s.Run(half, Cal.Test, [s.F.Master, .. plugins]);
-        var after = s.Input(Cal.Test, [s.F.Master, .. plugins, fix]);
+        var after = s.Input(Cal.Test, [s.F.Master, .. plugins, fix], baseResult: before.Npc) with { FixPlugins = [fix.FileName] };
         var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), half == Half.Both ? PlayerAccessCheck.Run(after) : null, fixPlugins: [fix.FileName]);
         Assert.Null(rec.Refusal);
         int each = half == Half.Both ? 2 : 1;

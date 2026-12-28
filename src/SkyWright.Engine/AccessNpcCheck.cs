@@ -25,6 +25,9 @@ public static class NpcAccessCheck
     /// moves are proved equal to (brief S2 turn 10 item (2)); the answers are the same, only the work differs.</summary>
     public static AccessCheckResult Run(AccessCheckInput input, bool savedMoves) => Run(input, new NpcAccessOptions { SavedMoves = savedMoves });
 
+    /// <summary><paramref name="whole"/> with the rows of the input's earlier result answered (NpcAccessRun.Answered).</summary>
+    public static AccessCheckResult AnswerEarlier(AccessCheckInput input, AccessCheckResult whole) => new NpcAccessRun(input).Answered(whole);
+
     /// <summary>The check with the caller's options: progress per use, and a budget at which it stops, keeping every use judged
     /// so far and leaving each remaining one open with the budget's reason.</summary>
     public static AccessCheckResult Run(AccessCheckInput input, NpcAccessOptions options)
@@ -429,6 +432,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return input.Base is { } earlier ? answered with { BaseAnswers = Answers(earlier, answered) } : answered;
     }
 
+    /// <summary>A result put together from more than this run's own rooms (rooms whose saved result is used among them), with every row of
+    /// <see cref="AccessCheckInput.Base"/> answered from all of it. Whether an object is gone is looked up in this run's own records, never taken from a saved answer.</summary>
+    public AccessCheckResult Answered(AccessCheckResult whole) => input.Base is { } earlier ? whole with { BaseAnswers = Answers(earlier, whole) } : whole;
+
+    static string? Refused(AccessCheckResult earlier, AccessCheckResult now, IReadOnlyList<string> fix)
+    {
+        if (earlier.Configuration is not { } was) return "The earlier result does not name the configuration it ran on.";
+        return now.Configuration is { } here ? AccessConfigurationIdentity.RefuseComparison(was, here, fix)?.Text : "This result does not name the configuration it ran on.";
+    }
+
     /// <summary>Every row of an earlier result answered by this run (plan 13.110 ruling 2, <see cref="AccessCheckInput.Base"/>): the
     /// cause still blocks (it is in a proved repair of the use now, or the same loss still has no isolated cause); it no longer
     /// blocks (the use works, or gets past the step it was lost at and the cause alone had repaired it); it is no longer present
@@ -438,10 +451,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var uses = done.Uses; var check = new AccessRepairCheck(done);
         var rows = AccessCauses.Findings([earlier]).Rows.Where(r => r.Use.Kind == AccessCheckKind.NpcAccess).ToList();
-        // any difference refuses, the mods compared among them; a fix added to them is comparable once the comparison itself is
-        // told which plugins are the fix
-        var refused = earlier.Configuration is { } was ? AccessConfigurationIdentity.RefuseComparison(was, Identity())?.Text
-            : "The earlier result does not name the configuration it ran on.";
+        // any difference refuses, the mods compared among them, but for the plugins the caller names as the fix
+        var refused = Refused(earlier, done, input.FixPlugins);
         var now = uses.GroupBy(u => AccessIdentity.Use(u.Use), AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First(), AccessIdentity.Same);
         // the change a row names, from the repairs of that very use whose evidence holds, proved or likely: what is saved badly there, or for another use, says nothing of it
         var proof = new AccessRepairCheck(earlier);
