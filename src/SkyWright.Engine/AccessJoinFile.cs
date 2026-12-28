@@ -72,9 +72,16 @@ public static class AccessJoinFile
     public const string EarlierUnread = "SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.",
                         EarlierApart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
 
-    /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for. A sentence that already says that nothing was compared, the NPC check's own among them, is shown as it is.</summary>
+    /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for. What the reader said of a file it could not read is about that file and not for a modder, and has a sentence of its own here; every other reason, one this version does not know among them, is shown as it was given.</summary>
     public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, OtherVersion => EarlierOtherVersion,
-        AccessCheckResult.ComparisonContradictsItself => AccessCheckResult.ComparisonContradictsItself, { } said when said.Contains("othing was compared with", StringComparison.Ordinal) || said.Contains(NoneCompared, StringComparison.Ordinal) => said, _ => EarlierUnread };
+        { } said when !string.IsNullOrWhiteSpace(said) && !OfReading(said) => said, _ => EarlierUnread };
+
+    // what Read and ReadFile say of a file they could not use, whole sentences only: their fixed ones, and the four that are made with a path or a number. Another version has its own sentence above
+    static bool OfReading(string said) => said is CutShort or NotJson or NotThisKind or Damaged || MadeByReading.IsMatch(said);
+    static readonly System.Text.RegularExpressions.Regex MadeByReading = new(@"^(?:The saved access findings file .+ could not be opened \(.+\); check that it exists and that no other program holds it\."
+        + @"|Interaction \d+ of the \d+ not settled in the saved access findings file (?:is empty|does not say which object it is with|has no result|gives no reason), so nothing in the file is read; make the bundle again to write it\."
+        + @"|The (?:NPC|player) check's counts of interactions not settled are missing from the saved access findings file, so nothing in the file is read; make the bundle again to write it\."
+        + @"|The joined access file counts -?\d+ interactions not settled for the reason \w+ and lists at least \d+, so its counts are wrong; run the scan again\.)\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Singleline);
 
     internal const string NoneCompared = "No NPC warnings were compared or marked fixed.";
     /// <summary>What is said when the earlier scan's folder holds other results than the ones that were opened and chosen.</summary>

@@ -491,4 +491,18 @@ public class AccessJoinFileTests
         Assert.All(r.Recheck.Rows.Values, s => Assert.Equal(CauseStatus.StillBlocks, s.Cause));
         Assert.DoesNotContain(r.Recheck.Warnings, w => w.Cleared);
     }
+
+    /// <summary>A reason for no comparison is said as it was given, also one this version has no sentence for: it is never turned into a fault of reading a file. What the reader says of a file it could not read has its own sentence.</summary>
+    [Fact]
+    public void A_reason_not_known_to_this_version_is_shown_as_it_was_given()
+    {
+        foreach (string given in new[] { "The two scans were made on two computers.", "Two NPC results in the saved access findings file use different units.", AccessCheckResult.ComparisonContradictsItself, AccessJoinFile.EarlierNoNpcCheck, AccessJoinFile.EarlierChanged("X:/a") })
+            Assert.Equal(given, AccessJoinFile.NotCompared(given));
+        Assert.Equal((AccessJoinFile.EarlierApart, AccessJoinFile.EarlierOtherVersion), (AccessJoinFile.NotCompared(AccessJoinFile.EarlierNotJoined), AccessJoinFile.NotCompared(AccessJoinFile.OtherVersion)));
+        foreach (string? unread in new[] { null, "", AccessJoinFile.CutShort, AccessJoinFile.NotJson, AccessJoinFile.NotThisKind, AccessJoinFile.Damaged, AccessJoinFile.CannotOpen("X:/a", "it does not exist"), AccessJoinFile.Read("{}").Refusal,
+                     "Interaction 2 of the 3 not settled in the saved access findings file gives no reason, so nothing in the file is read; make the bundle again to write it.",
+                     "The NPC check's counts of interactions not settled are missing from the saved access findings file, so nothing in the file is read; make the bundle again to write it.",
+                     "The joined access file counts 1 interactions not settled for the reason NpcOnlyCreatures and lists at least 2, so its counts are wrong; run the scan again." })
+            Assert.Equal(AccessJoinFile.EarlierUnread, AccessJoinFile.NotCompared(unread));
+    }
 }

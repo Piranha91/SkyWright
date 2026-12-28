@@ -421,6 +421,14 @@ internal static partial class SelfTestAccessJoin
             return Require(without == None, "without warnings it says: " + without) ?? Require(with.Length > 0 && !with.Contains(None, StringComparison.Ordinal), "with a warning it says: " + with);
         });
 
+        test("access join R26: why an earlier scan was not compared is given as the bundle holds it, also where this version does not know the reason", () =>
+        {
+            const string Given = "The two scans were made on two computers.";
+            using var b = Joined(Npc("000A01")); var m = b.Manifest; PyValue.Dict(m["enrichmentStatus"])[AccessJoinBundle.RecheckStatusKey] = new PyDict { ["status"] = "refused", ["sentence"] = Given };
+            var access = new PyDict(); AccessJoinBundle.Verify(b.D, m, (_, _, _) => { })!.AddTo(access, complete: true, new Dictionary<string, string>());
+            return Require(Ev.Str(Ev.OrEmpty(access.Get("recheck")).Get("notChecked") ?? "nothing") is var why && why == Given, "the reason is: " + why);
+        });
+
         foreach (string differs in new[] { "model", "model and calibration", "calibration" })
         foreach (bool onlyLikely in new[] { false, true })
         test($"access join R25: an earlier scan of another {differs} is not answered where its change was {(onlyLikely ? "only likely" : "proved")}, and the reason is given once", () =>
