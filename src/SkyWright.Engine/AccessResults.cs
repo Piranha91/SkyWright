@@ -199,7 +199,7 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => !IsPlayer && !IsOpen && !HasAWay;
 
     /// <summary>The player, who owns the target by its record: no NPC, so no walk is missing and none is open.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsPlayer => Mutagen.Bethesda.Plugins.FormKey.TryFactory(Actor, out var k) && AccessPlayer.Is(k);
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsPlayer => AccessPlayer.Is(Actor);
 
     /// <summary>Nothing says whether the walk gets there: none was measured, or it is not assessed, or a mod changed the target's state.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => !IsPlayer && Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;

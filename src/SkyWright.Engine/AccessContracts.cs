@@ -88,8 +88,6 @@ public static class AccessActors
     public const string Player = "player";
     /// <summary>The class "NPCs who are in or enter this room": a use no package or alias names (plan 2.5 step 2).</summary>
     public const string NpcsInRoom = "npcs-in-room";
-    /// <summary>The player's own record, which a check names where the player owns an object. The game's name for it is not the word a sentence uses for the player.</summary>
-    public const string PlayerRecord = "000007:Skyrim.esm";
     public static bool IsToken(string s) => s is Player or NpcsInRoom;
 }
 

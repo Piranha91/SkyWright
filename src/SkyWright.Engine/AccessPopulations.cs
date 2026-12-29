@@ -136,6 +136,8 @@ public static class AccessPlayer
 {
     public static readonly FormKey Record = FormKey.Factory("000007:Skyrim.esm"), Reference = FormKey.Factory("000014:Skyrim.esm");
     public static bool Is(FormKey? key) => key is { } k && (k == Record || k == Reference);
+    /// <summary>The same for a key as a result saves it; text that is no key is not the player.</summary>
+    public static bool Is(string? key) => FormKey.TryFactory(key, out var k) && Is(k);
 }
 
 /// <summary>The bodies of the NPCs in a faction that owns a target, each different one once and named by one NPC that has it: those the plugins put into it, and those a quest alias can. <paramref name="Gap"/>: what keeps them from all being

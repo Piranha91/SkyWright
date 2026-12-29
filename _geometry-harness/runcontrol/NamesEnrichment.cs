@@ -44,7 +44,7 @@ public static class NamesEnrichment
     // What the access sentences name (AccessNames): the object, room and NPC of every use that is not simply clear, and each
     // placed object or base record of its repairs. A navmesh has no name and a mesh file is no record. A use that is clear is named only by the row that says a named NPC's walk is
     // open or blocked: its object and room, and that NPC and the room it starts in (AccessStanding.Said).
-    static IEnumerable<string> AccessKeys(object? doc)
+    internal static IEnumerable<string> AccessKeys(object? doc)
     {
         if (doc is not PyDict r || r.Get("kind") is not string kind || !AccessResultKinds.Contains(kind)) yield break;
         foreach (var u in Ev.Items(r.Get("uses")))
@@ -54,7 +54,7 @@ public static class NamesEnrichment
                 var said = Ev.Items(Ev.G(u, "namedElsewhere")).Where(n => !GetsThere(Ev.G(n, "outcome"))).ToList();
                 if (said.Count == 0) continue;
                 foreach (var v in said.SelectMany(n => new[] { Ev.G(n, "actor"), SkyWright.Engine.AccessNames.RoomOf(Ev.G(n, "startsIn") as string) }).Append(Ev.G(Ev.G(u, "use"), "target")).Append(Ev.G(u, "cell")))
-                    if (IsFormKey(v) && !SkyWright.Engine.AccessIdentity.SameSlot.Equals((string)v!, SkyWright.Engine.AccessActors.PlayerRecord)) yield return (string)v!;
+                    if (IsFormKey(v) && !SkyWright.Engine.AccessPlayer.Is((string)v!)) yield return (string)v!;
                 continue;
             }
             var use = Ev.OrEmpty(Ev.G(u, "use"));
