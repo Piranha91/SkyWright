@@ -55,7 +55,7 @@ public static class AccessObjects
         foreach (var one in its.Where(u => u.Outcome.AlsoWithheldBy.Count > 0).Select(u => u.Use.Target.Trim()).Distinct(AccessIdentity.SameSlot))
         {
             var uses = its.Where(u => AccessIdentity.SameSlot.Equals(u.Use.Target.Trim(), one)).ToList();
-            var said = uses.SelectMany(u => u.Outcome.AlsoWithheldBy.Select(w => (Use: u, AccessWords.Said(w.Reason, names).Text)).Distinct().Where(x => u.Outcome.Reason is not { } first || AccessWords.Said(first, names).Text != x.Text)).ToList();
+            var said = uses.SelectMany(u => u.Outcome.AlsoWithheldBy.Select(w => (Use: u, AccessWords.Said(w.Reason, u, names).Text)).Distinct().Where(x => u.Outcome.Reason is not { } first || AccessWords.Said(first, u, names).Text != x.Text)).ToList();
             foreach (var same in said.GroupBy(x => x.Text, StringComparer.Ordinal))
                 foreach (string of in same.Count() == uses.Count ? [Named(uses[0], names)] : same.Select(x => Named(x.Use, names, words.Who(x.Use.Use), words.Apart(x.Use.Use, uses.Select(u => u.Use).ToList()))))
                     yield return $"Also not settled for {of}: {same.Key}";

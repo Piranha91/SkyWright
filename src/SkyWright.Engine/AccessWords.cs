@@ -439,8 +439,16 @@ public sealed class AccessWords
     /// <summary>What the uses of a group share, as a modder reads it: the first of a reason's values that names something; empty when none does.</summary>
     internal static string SharedBy(IReadOnlyDictionary<string, string> parts, AccessNames names) => names.Plain(Sharing.Select(parts.GetValueOrDefault).FirstOrDefault(s => s is not null) ?? "");
 
-    /// <summary>A reason as a modder reads it, of one interaction.</summary>
-    internal static AccessSentence Said(NotAssessedReason why, AccessNames names) => Said(why.Words, why, names);
+    /// <summary>A reason of <paramref name="u"/> as a modder reads it.</summary>
+    internal static AccessSentence Said(NotAssessedReason why, AccessUseResult u, AccessNames names)
+    {
+        var said = InTheirRoom(why, [u], names);
+        return Said(said.Words, said, names);
+    }
+
+    /// <summary>The reason to say of all of <paramref name="uses"/>: their own room by its name (<see cref="AccessNames.InRoom"/>), where all were saved in one room and under one id. Where the reason speaks of the room of only some of them, the saved id stays.</summary>
+    static NotAssessedReason InTheirRoom(NotAssessedReason why, IReadOnlyList<AccessUseResult> uses, AccessNames names) =>
+        uses.All(u => u.PlaceName == uses[0].PlaceName && AccessIdentity.SameSlot.Equals(u.Cell.Trim(), uses[0].Cell.Trim())) ? names.InRoom(why, uses[0].PlaceName, uses[0].Cell) : why;
 
     static AccessSentence Said(AccessSentence words, NotAssessedReason why, AccessNames names) => new(names.Plain(words.Established, why), names.Plain(words.StillOpen, why));
 
@@ -455,13 +463,14 @@ public sealed class AccessWords
                 var members = g.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
                 var first = members[0].Outcome.Reason!;
                 int objects = AccessIdentity.PerObject(members, m => m.Use).Count;
-                var words = first.With(first.Parts.Select(p => (p.Key, p.Key switch
+                var room = InTheirRoom(first, members, names);
+                var words = room.With(room.Parts.Select(p => (p.Key, p.Key switch
                 {
                     "target" => objects == 1 ? p.Value : $"these {objects} objects",
                     "actor" => members.All(m => m.Outcome.Reason!.Parts[p.Key] == p.Value) ? p.Value : "each NPC here",
                     _ => p.Value,
                 })).ToArray()).Words;
-                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), Said(words, first, names),
+                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), Said(words, room, names),
                                                  members.Select(m => AccessIdentity.Use(m.Use)).ToList());
             })
             .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal).ToList();
