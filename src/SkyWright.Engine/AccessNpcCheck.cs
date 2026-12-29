@@ -2328,10 +2328,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             bool Closes(int w) => strictNow.Count > 0 && mayClose && Joins() && (on ??= g.OnOneWay(strictNow, goal)).Contains(w) && g.DepthAcrossWay(w) is not null && g.CutsOff(w, strictNow, goal);
             bool Between(int w) => there.Count == 0 || there.Any(k => stands.Any(a => g.StoppersOn(g.Samples[k].P, a.Stand, AccessPass.Strict, seatRef, unread: false).Contains(w)));
             NotAssessedReason Wall(int w, bool onAWay = false) => Closes(w)
-                ? NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
-                    ("depth", Num(g.DepthAcrossWay(w)!.Value)), ("target", targetName), ("actor", _walkers ?? actor))
+                ? NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, [("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
+                    ("depth", Num(g.DepthAcrossWay(w)!.Value)), ("target", targetName), ("actor", _walkers ?? actor), .. AccessDoorWords.Of(g.Scene, w)])
                 : NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, [("object", view.Name(g.Scene.Refs[w].Key)),
-                    ("mod", g.Scene.Refs[w].Plugin), ("target", targetName), .. g.WalkingGroundSpan(w) switch
+                    ("mod", g.Scene.Refs[w].Plugin), ("target", targetName), .. AccessDoorWords.Of(g.Scene, w), .. g.WalkingGroundSpan(w) switch
                     { null => new[] { ("why", g.FootprintOf(w) is null ? NotAssessedReason.WhyNoOutline : NotAssessedReason.WhyTooSmall) }, 0 => [], { } wide => [("width", Num(wide))] },
                     onAWay ? ("met", g.RoomsOwn(w) ? NotAssessedReason.OneWayTriedOwn : NotAssessedReason.OneWayTried) : (NotAssessedReason.AtUsePart, NotAssessedReason.AtUse)]);
             // a solid where the body stands to enter the seat
@@ -2371,7 +2371,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     }
 
     NotAssessedReason Closed(AccessNpcGround g, IAccessArmView view, (int W, float Depth) x, string targetName, string actor) =>
-        NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[x.W].Key)), ("mod", g.Scene.Refs[x.W].Plugin), ("depth", Num(x.Depth)), ("target", targetName), ("actor", _walkers ?? actor));
+        NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, [("object", view.Name(g.Scene.Refs[x.W].Key)), ("mod", g.Scene.Refs[x.W].Plugin), ("depth", Num(x.Depth)), ("target", targetName), ("actor", _walkers ?? actor), .. AccessDoorWords.Of(g.Scene, x.W)]);
 
     /// <summary>The solids <see cref="ClosedWay"/> asks about that cross the whole way, whether they stand in it or hang over it, each with its depth, worked out one at a time as they are asked for.</summary>
     static IEnumerable<(int W, float Depth)> AcrossTheWay(AccessNpcGround g, IReadOnlySet<int> strictNow, HashSet<int> goal, int seatRef)

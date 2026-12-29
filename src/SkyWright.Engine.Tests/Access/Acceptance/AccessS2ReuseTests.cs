@@ -267,11 +267,32 @@ public class AccessS2ReuseTests
         if (edit != "none") Assert.Contains(OwnChanged, then.Ran.Of(then.Hall).Why);
     }
 
+    /// <summary>What a sentence says of a door is read from the door's record, so a saved room is judged again where only that a door starts open, its lock or its owner changed.</summary>
+    [Theory]
+    [InlineData("none")] [InlineData("starts open")] [InlineData("lock")] [InlineData("owner")]
+    public void A_saved_room_is_judged_again_where_only_what_a_door_s_record_says_changed(string edit)
+    {
+        using var store = new AccessSavedRunTests.StoreDir();
+        (AccessSavedRunTests.Ran Ran, string Hall) Once(bool changed)
+        {
+            var s = new Scene("S2dr"); using var _s = s;
+            var hall = s.BuildHall(); var m = s.F.Master;
+            var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+            var (guest, gp) = s.F.Npc("Guest", chair); s.L(m.Actor(hall, guest, new Vector3(256, 256, 0)), "guest"); s.L(gp[0], "guest task");
+            m.DoorOf(hall, s.F.InteriorDoorBase, new Vector3(700, 100, 0), 0, startsOpen: changed && edit == "starts open", level: changed && edit == "lock" ? Mutagen.Bethesda.Skyrim.LockLevel.RequiresKey : null, owner: changed && edit == "owner" ? guest : null);
+            var b = s.F.Plugin("Base"); b.Solid(hall, new Vector3(300, 100, 0), new Vector3(32, 32, 32));
+            return (Run(s, [m, b], store), hall.Cell.ToString());
+        }
+        var first = Once(false); Assert.False(first.Ran.Of(first.Hall).Reused);
+        var then = Once(true);
+        Assert.True((edit == "none") == then.Ran.Of(then.Hall).Reused, $"{edit}: reused {then.Ran.Of(then.Hall).Reused}, {then.Ran.Of(then.Hall).Why}");
+    }
+
     /// <summary>A room saved before the strict body took its full width between two samples (access-model-4), or before an object of no known size
     /// withheld its room (access-model-5), is measured again, and a room saved by this model is not.</summary>
     [Theory]
     [InlineData("access-model-4")] [InlineData("access-model-5")] [InlineData("access-model-7")] [InlineData("access-model-8")] [InlineData("access-model-9")] [InlineData("access-model-10")] [InlineData("access-model-11")] [InlineData("access-model-12")]
-    [InlineData("access-model-1")] [InlineData("access-model-13")] [InlineData("access-model-15")] [InlineData("access-model-16")] [InlineData("access-model-17")] [InlineData("access-model-18")] [InlineData("access-model-22")] [InlineData("access-model-23")] [InlineData("access-model-24")]   // the first of the other branch and the last of this one before the two were put together
+    [InlineData("access-model-1")] [InlineData("access-model-13")] [InlineData("access-model-15")] [InlineData("access-model-16")] [InlineData("access-model-17")] [InlineData("access-model-18")] [InlineData("access-model-22")] [InlineData("access-model-23")] [InlineData("access-model-24")] [InlineData("access-model-25")]   // the first of the other branch and the last of this one before the two were put together
     public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh(string earlier)
     {
         var s = new Scene("S2old");

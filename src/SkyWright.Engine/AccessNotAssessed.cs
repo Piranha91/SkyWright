@@ -225,6 +225,8 @@ public sealed record NotAssessedReason
             if (!SaysHowItLies(chosen, dict.ContainsKey))
                 throw new ArgumentException($"the not-assessed reason {code} does not say how its object was chosen, or was given parts that say otherwise ({chosen ?? "nothing"}: {string.Join(", ", dict.Keys)})");
         }
+        // what the records say of a door is saved with the reason and chooses its words
+        var door = AccessDoorWords.Take(code, dict);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
         if (code == NotAssessedCode.NpcWallUnmeasured && dict.ContainsKey(AtUsePart)) want.Add(AtUsePart);
@@ -237,6 +239,11 @@ public sealed record NotAssessedReason
             form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(bed ? dict.Keys.Except(beside) : dict.Keys));
             if (form is null)
                 throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
+        }
+        if (door is not null)
+        {
+            form = AccessDoorWords.Words(code, form ?? Templates[code], door) ?? form;
+            foreach (var (n, v) in door) dict.Add(n, v);
         }
         if (far) dict.Add(ReachedPart, reached!);
         if (chosen is not null) dict.Add(ChosenPart, chosen);

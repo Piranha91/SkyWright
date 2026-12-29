@@ -26,6 +26,18 @@ public sealed partial class FixturePlugin
         return new FixtureRef(r.FormKey, doorBase, room, at, yaw);
     }
 
+    /// <summary>A door of <paramref name="doorBase"/> whose record says whether it starts open, with an optional lock level (and key) and an optional owner.</summary>
+    public FixtureRef DoorOf(FixtureRoom room, FormKey doorBase, Vector3 at, float yaw, bool startsOpen = false, LockLevel? level = null, FormKey? key = null, FormKey? owner = null, float scale = 1)
+    {
+        var r = Ref(NewKey(), doorBase, at, yaw, scale);
+        r.IsOpenByDefault = startsOpen;
+        if (level is { } l) r.Lock = new LockData { Level = l };
+        if (key is { } k) r.Lock!.Key.SetTo(k);
+        if (owner is { } o) r.Owner.SetTo(o);
+        Cell(room).Persistent.Add(r);
+        return new FixtureRef(r.FormKey, doorBase, room, at, yaw);
+    }
+
     /// <summary>Place a reference initially disabled by its own placer (not an override).</summary>
     public FixtureRef PlaceDisabled(FixtureRoom room, FormKey baseKey, Vector3 at, float yaw = 0)
     {
