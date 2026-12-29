@@ -698,9 +698,8 @@ public sealed partial class AccessOrderRead
                     if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, actor, PackageName(pk), pk);
         var uniquePlacement = actors.Where(a => a.Value.Npc is not null).GroupBy(a => a.Value.Npc!.Value).Where(g => g.Count() == 1)
                                     .ToDictionary(g => g.Key, g => g.Single().Key);
-        foreach (var (_, versions) in _aliases)
+        foreach (var al in WinningAliases(set))
         {
-            if (!Last(versions, x => x.P, set, out var al)) continue;
             string origin = $"{al.Quest ?? "quest"} alias {al.Name}";
             FormKey? actor = al.Forced is { } f && actors.ContainsKey(f) ? f
                            : al.Unique is { } u && uniquePlacement.TryGetValue(u, out var up) ? up : null;

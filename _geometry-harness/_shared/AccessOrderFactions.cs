@@ -16,6 +16,13 @@ public sealed partial class AccessOrderRead
 
     string FactionName(FormKey f) => $"the faction {_factions.GetValueOrDefault(f) ?? f.ToString()} ({f})";
 
+    /// <summary>The aliases of each quest's winning record: an alias only an earlier version holds gives nothing and sends nobody, and neither does a deleted quest.</summary>
+    IEnumerable<(int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages, IReadOnlyList<FormKey> Factions)> WinningAliases(PluginSet? set)
+    {
+        foreach (var ((quest, _), versions) in _aliases)
+            if (Last(versions, x => x.P, set, out var a) && Last(_questVersions.GetValueOrDefault(quest), x => x.P, set, out var q) && !q.Deleted && q.P == a.P) yield return a;
+    }
+
     FactionIndex FactionsOf(PluginSet set)
     {
         if (_factionIndex.TryGetValue(set.Key, out var had)) return had;
@@ -28,10 +35,8 @@ public sealed partial class AccessOrderRead
                 Note(ix.By, f, (npc, from.Select(s => s.Factions.Where(x => x.Faction == f).Select(x => (sbyte?)x.Rank).Max()).ToList(), list, why));
             if (missing && ix.Placed.Contains(npc)) ix.Unknown.Add((npc, why!));
         }
-        // the winning quest record decides: an alias only an earlier version holds gives nothing, and neither does a deleted quest
-        foreach (var ((quest, _), versions) in _aliases)
-            if (Last(versions, x => x.P, set, out var a) && Last(_questVersions.GetValueOrDefault(quest), x => x.P, set, out var q) && !q.Deleted && q.P == a.P)
-                foreach (var f in a.Factions.Distinct()) Note(ix.Aliases, f, ($"the quest alias {a.Name} of {a.Quest ?? "a quest without an editor ID"}", a.Forced, a.Unique));
+        foreach (var a in WinningAliases(set))
+            foreach (var f in a.Factions.Distinct()) Note(ix.Aliases, f, ($"the quest alias {a.Name} of {a.Quest ?? "a quest without an editor ID"}", a.Forced, a.Unique));
         return _factionIndex[set.Key] = ix;
     }
 

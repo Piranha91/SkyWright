@@ -267,6 +267,21 @@ public class AccessFactionOwnersTests
         AccessOrderRead before = o.Read(o.M), after = o.Read(o.M, later); Assert.Equal((136f, null), Of(o.Judge(read: before))); Assert.Equal((131f, null), Of(o.Judge(read: after)));
     }
 
+    /// <summary>The same record decides whom an alias's package sends to a chair: both setups are read by themselves, and the earlier one out of the reading of both.</summary>
+    [Theory]
+    [InlineData("another alias")]
+    [InlineData("no aliases")]
+    [InlineData("deleted")]
+    public void The_winning_quest_decides_whom_an_alias_sends_to_an_object(string how)
+    {
+        using var o = new Order(); var ann = o.Npc("Ann", 1); o.Alias("Innkeeper", o.Guild, ann.FormKey); o.M.Mod.Quests.Single().Aliases[0].PackageData.Add(new FormLink<IPackageGetter>(o.F.Npc("Carrier", o.Chair).Packages[0]));
+        var later = o.F.Plugin("Later"); var q = (Quest)o.M.Mod.Quests.Single().DeepCopy();
+        if (how != "deleted") q.Aliases.Clear(); else q.IsDeleted = true; if (how == "another alias") q.Aliases.Add(new QuestAlias { ID = 2, Name = "Other" }); later.Mod.Quests.Add(q);
+        AccessOrderRead before = o.Read(o.M), after = o.Read(o.M, later);
+        Assert.Contains(o.Chair.Key, before.NamedTargets()); Assert.Contains(o.Chair.Key, after.NamedTargets(new AccessOrderRead.PluginSet("without Later", new HashSet<int> { 0 })));
+        Assert.DoesNotContain(o.Chair.Key, after.NamedTargets());
+    }
+
     [Fact]
     public void A_faction_the_winning_record_deletes_is_not_one_known_to_be_empty()
     {
