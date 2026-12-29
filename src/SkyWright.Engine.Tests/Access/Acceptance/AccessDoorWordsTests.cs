@@ -110,6 +110,26 @@ public class AccessDoorWordsTests
         Assert.Contains("Chair", why.Sentence, StringComparison.Ordinal);
     }
 
+    /// <summary>A saved result of this version that holds a fact no record can hold is damaged: it is reported as every other damaged result is, and never read as a lock, a named key or an owner.</summary>
+    [Theory]
+    [InlineData("none", null)]
+    [InlineData("locklevel", "-1")] [InlineData("locklevel", "999")] [InlineData("locklevel", "a lot")]
+    [InlineData("lockkey", "a brass key")] [InlineData("lockkey", "Null")]
+    [InlineData("doorowner", "Erikur")] [InlineData("doorowner", "000000:Skyrim.esm")]
+    [InlineData("starts", "ajar")] [InlineData("lock", "maybe")] [InlineData("lock", "maybe", false)]   // the last with no level or key beside it, so that only the value is wrong
+    public void A_saved_fact_of_a_door_that_no_record_can_hold_is_a_damaged_result(string fact, string? value, bool locked = true)
+    {
+        var u = new AccessUseResult(ResultBuilder.Npc("000A01"), "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay,
+            Made(true, [.. (locked ? Locked("75", "000D09:Dw.esp") : Closed).Where(p => p.Item1 != "doorowner"), ("doorowner", "000D07:Dw.esp")])), [], [], [], null, "test", []);
+        string file = AccessJoinFile.Write(AccessNamedWalkCase.Saved(AccessNamedWalkCase.Of(u)));
+        if (value is null) { Assert.Null(AccessJoinFile.Read(file).Refusal); return; }
+        string edited = System.Text.RegularExpressions.Regex.Replace(file, $"\"{fact}\":(\\s*)\"[^\"]*\"", $"\"{fact}\":$1\"{value}\"");
+        Assert.NotEqual(file, edited);
+        var read = AccessJoinFile.Read(edited);
+        Assert.True(read.Saved is null, "a result that holds " + fact + " '" + value + "' is read as it stands");
+        Assert.Equal(AccessJoinFile.Damaged, read.Refusal);
+    }
+
     /// <summary>What the check records of an object across the only way of a hall, read from the plugins, with the words it had before for everything that is no door.</summary>
     static (NotAssessedReason Why, AccessOutcomeKind Kind, string Name) Hall(string name, Func<Scene, FixtureRoom, FixtureRef> put)
     {

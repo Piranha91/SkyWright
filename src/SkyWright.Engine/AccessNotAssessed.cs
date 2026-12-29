@@ -849,6 +849,8 @@ public sealed record NotAssessedReason
                 return EarlierQuestions.TryGetValue(parts.GetValueOrDefault("part") ?? "", out var asked)
                     ? Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it could not answer " + asked), ("missing", "measured cause"), ("question", "whether this use was lost"))
                     : Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it did not settle this use"), ("missing", "reason for that"), ("question", "what on the way was open"));
+            // the facts of a door are this version's own: one no record can hold is damage, and nothing an earlier version meant
+            if (AccessDoorWords.Damage(c, parts) is { } damage) throw new System.Text.Json.JsonException($"A saved reason holds a fact of a door that no scan writes: {damage}.");
             // the 0 an earlier version saved here stood for an object with no navmesh under the line down its middle, and as well for one it had measured nothing of
             bool zero = c == NotAssessedCode.NpcWallUnmeasured && parts.GetValueOrDefault("width") == "0";
             // a solid saved before the result told on what ground it is named
