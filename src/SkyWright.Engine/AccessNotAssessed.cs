@@ -781,7 +781,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NoProvenRoot] = ("that no way into {place} begins where the player can start", "starting place", "where the ways it followed began"),
         [NotAssessedCode.EntranceUnresolved] = ("that the door {object} leads somewhere no matching door was found", "destination", "where the door leads"),
         [NotAssessedCode.DoorFollowDepth] = ("that its search into {place} stopped at the most doors it follows", "count of doors", "how far the search reached"),
-        [NotAssessedCode.OriginNotFollowed] = ("that {actor} starts outside the rooms followed to {target}", "starting place", "where {actor} starts"),
+        [NotAssessedCode.OriginNotFollowed] = ("that {actor} is placed outside the rooms followed to {target}", "place", "where {actor} is placed"),
         [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts off the navmesh", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartObstructed] = ("that {actor} starts inside {object}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartShutOff] = ("that {object} stands between the place where {actor} starts and the navmesh round it", "starting place", "where {actor} starts"),
@@ -1165,8 +1165,8 @@ public sealed record NotAssessedReason
             "The way into {place} was followed through {doors} doors, the most this scan follows.",
             "Whether {target} can be reached from further away depends on the doors beyond those."),
         [NotAssessedCode.OriginNotFollowed] = (
-            "{actor} starts at {start}, which lies outside the rooms followed to {target}.",
-            "Whether {actor} gets to {target} depends on the way from {start}."),
+            "{actor} is placed {start}, and the way from there to {target} was not followed, because this check does not read outdoor ground.",
+            "Whether {actor} gets to {target} depends on that way."),
         [NotAssessedCode.NpcStartOffWalkingGround] = (
             "{actor} starts at {start}, at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below.",
             "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the navmesh."),
@@ -1445,11 +1445,12 @@ public static class AccessSentences
 
     /// <summary>What a result for the NPCs in a room leaves out: an NPC a record ties to the target who starts elsewhere. Where the same action on the target has a row for that NPC, the row is named, with why it is
     /// not assessed where it is not; else whose walk was not followed, or that no placement of the NPC was read. <paramref name="room"/>: for the one NPC that owns the target, whether the head room asked for takes that NPC's height into
-    /// account; null where the NPC asks for no room here, so that the result says nothing about that NPC at all. <paramref name="atLoad"/>: what the records say of the NPC when the room loads; only one they show there starts there, and of any other the line says where the plugins place it.</summary>
-    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, AccessOutcome Outcome)> own, AccessNamedElsewhere? walked = null, bool? room = null, AccessAtLoad? atLoad = null)
+    /// account; null where the NPC asks for no room here, so that the result says nothing about that NPC at all. <paramref name="atLoad"/>: what the records say of the NPC when the room loads; only one they show there starts there, and of any other the line says where the plugins place it.
+    /// <paramref name="outdoors"/>: the plugins place the NPC outdoors, for which no answer about the room's load is read.</summary>
+    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, AccessOutcome Outcome)> own, AccessNamedElsewhere? walked = null, bool? room = null, AccessAtLoad? atLoad = null, bool outdoors = false)
     {
         string tie = owner && namedBy is not null ? $"owns {target} and is named for it by {namedBy}" : owner ? $"owns {target}" : $"is named for {target}{(namedBy is null ? "" : $" by {namedBy}")}";
-        string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and {(atLoad == AccessAtLoad.On ? "starts" : "is placed")} in {startsIn}.")}";
+        string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and {(outdoors ? "is placed outdoors" : $"{(atLoad == AccessAtLoad.On ? "starts" : "is placed")} in {startsIn}")}.")}";
         // every row of that NPC is reported: one through each package, and one of them may be assessed where another is not, or was not measured because the mods change when the target is there
         string One(AccessOutcome o) => o is { Kind: AccessOutcomeKind.NotAssessed, Reason: { } why } ? $"is not assessed there: {why.Sentence}"
             : o.Kind == AccessOutcomeKind.StateChanged ? AccessStanding.TargetChanged(name, target) : "is assessed there.";

@@ -53,6 +53,9 @@ public static class AccessActions
 public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTargetKind TargetKind, string Inclusion, AccessEvidenceClass Evidence,
                                         string? ActorPlace = null)
 {
+    /// <summary>Whether the records place the NPC of a named use outdoors, where this check reads no ground; false for one in a room and for one no plugin places.</summary>
+    public bool ActorOutdoors { get; init; }
+
     /// <summary>For a use named by a package, the package's form key: the row identity's key (plan 13.7), where the use's
     /// origin is the package's name a modder reads. Two packages may share an editor id; never their form keys.</summary>
     public FormKey? Package { get; init; }
@@ -116,6 +119,8 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool Owner { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NamedBy { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? StartsIn { get; init; }
+    /// <summary>The outdoor cell its placed record stands in (form key); null for one in a room, and for one no plugin places.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? OutdoorCell { get; init; }
     /// <summary>Whether its placed record says it starts dead: a dead body walks nowhere, so no way of its own is measured.</summary>
     public bool StartsDead { get; init; }
     /// <summary>For an actor a record names for a use whose own records say it is no person: a creature or a mannequin. Nothing of it is judged.</summary>
@@ -239,6 +244,8 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     public bool Owner { get; init; }
     public string? NamedBy { get; init; }
     public string? StartsIn { get; init; }
+    /// <summary>As <see cref="AccessUseActor.OutdoorCell"/>.</summary>
+    public string? OutdoorCell { get; init; }
     /// <summary>As <see cref="AccessUseActor.Faction"/>.</summary>
     public bool Faction { get; init; }
     /// <summary>As <see cref="AccessUseActor.Members"/>.</summary>
@@ -252,7 +259,7 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
         {
-            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, Faction = Faction, Members = Members, AsOwner = AsOwner,
+            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, OutdoorCell = OutdoorCell, Faction = Faction, Members = Members, AsOwner = AsOwner,
             Body = Body, NotReadWhy = Possible is not null ? null : NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
             NotAPerson = Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin ? Kind : null,
             Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,

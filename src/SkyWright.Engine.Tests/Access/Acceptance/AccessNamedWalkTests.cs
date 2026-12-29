@@ -104,6 +104,32 @@ public class AccessNamedWalkTests
         Assert.Contains($" and {says} in {cellar.EditorId}", Assert.Single(u.Covers, c => c.Contains(" owns ", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
+    /// <summary>An NPC the plugins place outdoors, like Ralof (02BF9E, XMarkerHeading 102083 of the Falkreath scan): no switch answer is read there, so neither sentence says the NPC starts there, and both say the same. What was not assessed is the way from there into the room.
+    /// An owner no package sends has a walk beside a clear interaction and none beside an open one; an NPC a package sends has a row, for an owner and for one who owns nothing.</summary>
+    [Theory]
+    [InlineData("owner", false)] [InlineData("owner", true)] [InlineData("sent", false)] [InlineData("sent owner", false)]
+    public void An_NPC_placed_outdoors_is_said_to_be_placed_there_in_both_sentences(string who, bool open)
+    {
+        using var h = new Hall("Nwu" + who.Length + (open ? "o" : "c"), open ? 130 : float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+        var npc = h.Person("NordRace o"); if (who.Contains("owner")) AccessPossibleNpcsTests.Own(h, npc); if (who.StartsWith("sent")) h.Record(npc).Packages.Add(new FormLink<IPackageGetter>(h.S.F.Npc("Carrier", h.Chair).Packages[0]));
+        var at = h.M.Actor(Cellar(h, door: true), npc, new Vector3(152, 136, 0)); h.Bar.MoveActorOutside(at, new Vector3(-700, 256, 0)); h.AskAll();
+        var r = NpcAccessCheck.Run(h.S.Input(open ? Cal.Shipped : Cal.Test, [h.M, h.Bar]) with { Cells = new HashSet<string>(StringComparer.Ordinal) { h.Room.Cell.ToString() } });
+        var u = RoomsOwn(h, r); var named = Assert.Single(u.NamedElsewhere); string chair = h.S.Name(h.Chair);
+        string beside = Assert.Single(u.Covers, c => c.Contains(h.Name(npc), StringComparison.Ordinal)); Assert.Contains(" and is placed outdoors. ", beside, StringComparison.Ordinal); Assert.DoesNotContain(" starts ", beside, StringComparison.Ordinal);
+        Assert.DoesNotContain("in the outdoors", beside, StringComparison.Ordinal); if (open) { Assert.Null(named.Why); return; }
+        var why = named.Why!; Assert.Equal(NotAssessedCode.OriginNotFollowed, why.Code); string actor = why.Parts["actor"];
+        string cell = Assert.Single(System.Text.RegularExpressions.Regex.Matches(why.Parts["start"], @"^outdoors \(([0-9A-F]{6}:.+)\)$")).Groups[1].Value; Assert.NotEqual(h.Room.Cell.ToString(), cell);
+        Assert.Equal($"{actor} is placed outdoors ({cell}), and the way from there to {chair} was not followed, because this check does not read outdoor ground. Whether {actor} gets to {chair} depends on that way.", why.Sentence);
+        // read with the scan's names, by the reason alone and beside the interaction it belongs to: outdoors is said with the place's name and without one
+        foreach (var (place, says) in new (AccessNamed?, string)[] { (null, "outdoors"), (new("Whiterun Plains", "WhiterunExt"), "outdoors, in Whiterun Plains"), (new(null, "WhiterunExt"), "outdoors, in WhiterunExt") })
+        {
+            var known = new Dictionary<string, AccessNamed> { [at.Key.ToString()] = new("Ralof", null), [npc.ToString()] = new("Ralof", null), [h.Chair.Key.ToString()] = new("Oak Chair", null) }; if (place is not null) known[cell] = place;
+            string want = $"Ralof is placed {says}, and the way from there to Oak Chair was not followed, because this check does not read outdoor ground. Whether Ralof gets to Oak Chair depends on that way.";
+            var names = new AccessNames(known); Assert.Equal(want, names.Plain(why)); Assert.EndsWith(want, names.PlainAbout(beside, named), StringComparison.Ordinal); Assert.Contains(" and is placed outdoors. ", names.PlainAbout(beside, named), StringComparison.Ordinal);
+        }
+        Assert.EndsWith(why.Sentence, beside, StringComparison.Ordinal); Assert.Equal(who.StartsWith("sent"), r.Uses.Any(x => x.Use.ActorOrClass == at.Key.ToString() && x.Outcome.Reason?.Sentence == why.Sentence));
+    }
+
     /// <summary>The owner's walk is part of what the use costs and is done before the use is told as finished; and a stop in the middle of it leaves the use unfinished, with what was established for the room's NPCs, and is
     /// not used again at the next scan.</summary>
     [Theory]

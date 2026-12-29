@@ -810,7 +810,7 @@ public sealed partial class AccessOrderRead
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
                                                             $"{origin} {(origins.Count == 1 ? "names" : "name")} it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
                                                             n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
-                                     { Package = n.Package, OriginName = origin, Actors = [NamedActor(a, origin, combined.Set)] });
+                                     { ActorOutdoors = n is { ActorCell: not null, ActorInterior: false }, Package = n.Package, OriginName = origin, Actors = [NamedActor(a, origin, combined.Set)] });
                 }
             }
         }
@@ -1228,6 +1228,7 @@ public sealed partial class AccessOrderRead
             {
                 Owner = ties.Contains("owner of the target"), AsOwner = ties.Contains("owner of the target") ? OwnerBody(r, targetName, set) : null, NamedBy = namedBy.Count == 0 ? null : string.Join(" and ", namedBy),
                 StartsIn = LastOf(r.FormKey) is not { } at ? null : at.Interior ? $"{CellEditorId(at.Cell) ?? at.Cell.ToString()} ({at.Cell})" : "the outdoors",
+                OutdoorCell = LastOf(r.FormKey) is { Interior: false } outside ? outside.Cell.ToString() : null,
             });
         }
         if (unplaced is not null) list.Add(unplaced);

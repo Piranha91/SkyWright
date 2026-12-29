@@ -148,6 +148,9 @@ public sealed class AccessNames
     public string Plain(string text, NotAssessedReason? why, string? actor = null)
     {
         var npcs = (why?.Parts.GetValueOrDefault("actor") is { } said ? AloneInAList.Matches(said).Select(m => m.Groups["key"].Value) : []).Concat(actor is not null && !AccessActors.IsToken(actor) ? AloneInAList.Matches(actor.Trim()).Select(m => m.Groups["key"].Value) : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // an outdoor place with a name is still said to be outdoors
+        if (why is { Code: NotAssessedCode.OriginNotFollowed } && why.Parts.GetValueOrDefault("start") is { } start && Room(start) is { } cell)
+            text = text.Replace(start, _records.TryGetValue(cell.Groups["key"].Value, out var place) && !(string.IsNullOrWhiteSpace(place.Name) && string.IsNullOrWhiteSpace(place.EditorId)) ? $"{cell.Groups["id"].Value}, in {Place(cell.Groups["key"].Value)}" : cell.Groups["id"].Value, StringComparison.Ordinal);
         text = KeyAndKey.Replace(text, m => m.Groups["key"].Value);
         text = IdAndKey.Replace(text, m => _records.TryGetValue(m.Groups["key"].Value, out var r) && !string.IsNullOrWhiteSpace(r.Name) ? r.Name.Trim() : m.Groups["id"].Value);
         text = BareKey.Replace(text, m => !npcs.Contains(m.Groups["key"].Value) ? Object(m.Groups["key"].Value)

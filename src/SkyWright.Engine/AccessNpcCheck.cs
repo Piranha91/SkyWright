@@ -607,7 +607,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var own = rows[(c.Use.Target, c.Use.Action, a.Actor.ToString())].OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
                 .Select(u => (u.OriginName ?? u.Use.OriginOrPackage, u.Outcome)).ToList();
             yield return AccessSentences.DoesNotCover(a.Name, view.Name(t), a.StartsIn, a.Owner, a.NamedBy, own, own.Count > 0 ? null : named.First(n => n.Actor == a.Actor.ToString()),
-                a.AsOwner is not { } asks || asks.Bodies.Count == 0 && asks.Gap is null ? null : asks.Gap is null && its.HeadRoom is not null, view.AtLoad(a.Actor)).Text;
+                a.AsOwner is not { } asks || asks.Bodies.Count == 0 && asks.Gap is null ? null : asks.Gap is null && its.HeadRoom is not null, view.AtLoad(a.Actor), a.OutdoorCell is not null).Text;
         }
     }
 
@@ -622,7 +622,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (done.Outcome.Kind != AccessOutcomeKind.Accessible || Arm(AccessArms.Combined).View is not { } view) return;
         foreach (var a in Elsewhere(c).Where(a => a.StartsIn is not null && !rows.Contains((c.Use.Target, c.Use.Action, a.Actor.ToString()))))
         {
-            var walk = c with { Use = c.Use with { ActorOrClass = a.Actor.ToString() }, Actors = [a with { Tie = AccessActorTie.Named }], SpeaksFor = null, ActorPlace = view.CellOf(a.Actor) ?? "outdoors" };
+            var walk = c with { Use = c.Use with { ActorOrClass = a.Actor.ToString() }, Actors = [a with { Tie = AccessActorTie.Named }], SpeaksFor = null, ActorPlace = a.OutdoorCell is { } outside ? $"outdoors ({outside})" : view.CellOf(a.Actor), ActorOutdoors = a.OutdoorCell is not null };
             var (serving, head, walkers, starters) = (_serving, _head, _walkers, _starters); _serving = walk.Use.ToString(); _walkOnly = true; AccessUseResult its;
             try { its = Over() ? Stopped(view, walk) : Assess(walk); }
             catch (NpcBudgetStop) { its = Stopped(view, walk); }
@@ -1160,8 +1160,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         {
             if (!FormKey.TryFactory(use.ActorOrClass, out var actor) || view.CellOf(actor) is not { } actorCell)
             {
-                if (c.ActorPlace is { } place && place.StartsWith("outdoors", StringComparison.Ordinal))
-                    startWhy = NotAssessedReason.Of(NotAssessedCode.OriginNotFollowed, ("actor", view.Name(FormKey.Factory(use.ActorOrClass))), ("start", place), ("target", view.Name(target)));
+                if (c.ActorOutdoors)
+                    startWhy = NotAssessedReason.Of(NotAssessedCode.OriginNotFollowed, ("actor", view.Name(FormKey.Factory(use.ActorOrClass))), ("start", c.ActorPlace ?? "outdoors"), ("target", view.Name(target)));
                 else return new(NoPreviousUseKind.MissingInputs, null, null);
             }
             else
