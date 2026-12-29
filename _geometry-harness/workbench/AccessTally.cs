@@ -100,6 +100,14 @@ internal static class AccessTally
         return f.Any || groups.Count != v.NotSettled.Count ? (AccessWords.View(r with { NotSettled = kept, NotSettledGroups = groups }).NotSettled, groups) : (v.Words?.NotSettled, groups);
     }
 
+    /// <summary>What the view says of the objects only animals or monsters are sent to, of those <paramref name="f"/> keeps: how many interactions, and each group with its objects.</summary>
+    internal static (string? Words, IReadOnlyList<(string Text, string? Objects)> Groups) OnlyCreatures(AccessView v, AccessFilter f)
+    {
+        if (v.Source is not { } r) return (null, []);
+        var kept = r.OnlyCreatures.Where(u => f.Keeps(u.Use, u.Cell)).ToList(); var part = r with { OnlyCreatures = kept };
+        return (f.Any ? AccessWords.View(part).OnlyCreatures : v.Words?.OnlyCreatures, [.. (f.Any ? AccessWords.OnlyCreatures(kept, v.Names) : r.OnlyCreaturesGroups).Select(g => (g.Words, AccessObjects.OnlyCreatures(part, g, v.Names)))]);
+    }
+
     /// <summary>One reason said of <paramref name="kept"/>, the members of its group a filter keeps; none when it keeps none, and several when
     /// the reasons the file saved as one are not one as they are read now (each names its own object). The
     /// engine composes the sentence and counts its objects (<see cref="AccessWords.NotSettled"/>).</summary>

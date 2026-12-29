@@ -84,6 +84,9 @@ internal static class AccessLines
             lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));
             if (v.Source is { } whole) lines.AddRange(AccessObjects.Under(whole, g, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t)));
         }
+        var theirs = AccessTally.OnlyCreatures(v, f);
+        Say(theirs.Words);
+        foreach (var (text, objects) in theirs.Groups) { lines.Add(new(AccessLineKind.Interaction, text)); if (objects is not null) lines.Add(new(AccessLineKind.Detail, objects)); }
         foreach (var one in v.CheckViews) View(one, expanded, decided, f, lines);
     }
 

@@ -81,7 +81,7 @@ public static class AccessRecheck
             }
             else
             {
-                bool credited = now is not null && now.Outcome.Kind != AccessOutcomeKind.NotAssessed && (now.Outcome.Kind == AccessOutcomeKind.Accessible || Passed(row.Use, row.Outcome.Step, now.Outcome.Step) || RestRepairs(row, repairs.GetValueOrDefault(useKey)));
+                bool credited = now is not null && now.Outcome.Kind is not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.OnlyCreatures) && (now.Outcome.Kind == AccessOutcomeKind.Accessible || Passed(row.Use, row.Outcome.Step, now.Outcome.Step) || RestRepairs(row, repairs.GetValueOrDefault(useKey)));
                 status = missing ?? Answer(row, now, repairs.GetValueOrDefault(useKey), gone: () => Kept(before, row, check, credited), words: words); unanswered++;
             }
             rows[row.Identity] = status;
@@ -241,7 +241,7 @@ public static class AccessRecheck
 
     /// <summary>How a mod changed the object itself, where that is what the later scan found; null: it found something else, or does not say what.</summary>
     static string? Changed(AccessRow row, AccessUseResult now, AccessWords? words) =>
-        now.Outcome.Kind != AccessOutcomeKind.StateChanged ? null : words is null ? now.Outcome.Words(row.Use.Target) : words.NotLost(now);
+        now.Outcome.Kind == AccessOutcomeKind.OnlyCreatures ? "The records now identify only animals or monsters as its users, so no person's way to it was measured again." : now.Outcome.Kind != AccessOutcomeKind.StateChanged ? null : words is null ? now.Outcome.Words(row.Use.Target) : words.NotLost(now);
 
     /// <summary>What a later scan says of an earlier row: the one rule, whoever asks. <paramref name="now"/> null: the scan holds no such use, and <paramref name="missing"/> says why. <paramref name="gone"/>
     /// looks up whether the object the cause had placed is no longer in its room, or says why it could not; null: nobody could look. <paramref name="words"/>: the modder's names, where the caller has them.</summary>

@@ -136,6 +136,17 @@ public sealed partial class AccessOrderRead
         return _playableBody.Count > 0 && body is { Graph: { } graph, Skeleton: { } skeleton } && !_playableBody.Contains(graph) && !_playableBody.Contains(skeleton);
     }
 
+    /// <summary>The rooms with an object that only animals or monsters are sent to here and not in <paramref name="other"/>, or the other way round: its uses are judged in one of the two only, though nothing in the room itself
+    /// differs (an actor's link, a package or its template, an owner, a race).</summary>
+    public IReadOnlySet<FormKey> RoomsWhereUsersDiffer(AccessOrderRead other)
+    {
+        static IEnumerable<FormKey> Sent(AccessOrderRead o) { var ix = o.Users(); return ix.Into.Keys.Concat(ix.TargetedBy.Keys).Concat(o._owners.Keys.Select(k => k.Item2)); }
+        var res = new HashSet<FormKey>();
+        foreach (var key in Sent(this).Concat(Sent(other)).ToHashSet())
+            if (LastOf(key) is { Interior: true } l && !res.Contains(l.Cell) && (UsersOf(key).Kind == AccessUsersKind.CreaturesOnly) != (other.UsersOf(key).Kind == AccessUsersKind.CreaturesOnly)) res.Add(l.Cell);
+        return res;
+    }
+
     /// <summary>Whom the records of the whole order send to <paramref name="target"/> (<see cref="AccessObjectUsers"/>).</summary>
     public AccessObjectUsers UsersOf(FormKey target)
     {
@@ -146,7 +157,8 @@ public sealed partial class AccessOrderRead
         {
             var way = at == target ? AccessUserWay.Object : AccessUserWay.Path;
             if (LastOf(at) is { } last && _owners.TryGetValue((last.P, at), out var owned))
-                if (_npcTraits.ContainsKey(owned.By)) User(Unplaced(owned.By), false, AccessUserTie.Owner, way); else unread = true;
+                // who owns a marker on the way is not sent on from it, and says nothing certain of the object
+                if (at == target && _npcTraits.ContainsKey(owned.By)) User(Unplaced(owned.By), false, AccessUserTie.Owner, way); else unread = true;
             var targeting = ix.TargetedBy.GetValueOrDefault(at) ?? [];
             foreach (var (p, by, package) in _namedBy.GetValueOrDefault(at) ?? [])
                 if (_naming[by][^1] == p && !(package && targeting.Contains(by))) unread = true;   // the winning version names it, and in no target: in a condition, a place to stay near, a script's property

@@ -469,4 +469,25 @@ public class AccessLinesTests
                     found.AddRange(Parts.Where(p => line.Contains(p, StringComparison.OrdinalIgnoreCase)).Select(p => $"{Path.GetFileName(f)}:{n} '{p}'"));
         Assert.True(found.Count == 0, "access sentences written in the app: " + string.Join("; ", found));
     }
+
+    /// <summary>The objects only animals or monsters are sent to, read back from a bundle: how many are left out, by which records, each object with its room; and a filter says it of its own room only.</summary>
+    [Fact]
+    public void Objects_only_animals_are_sent_to_are_said_apart_with_the_records_that_send_them()
+    {
+        static AccessUseResult Theirs(string id, string cell, params AccessUserTie[] ties) => new(ResultBuilder.Npc(id), cell, new AccessOutcome(AccessOutcomeKind.OnlyCreatures, AccessStep.Start), [], [], [], null, "test", [])
+            { Users = new(AccessUsersKind.CreaturesOnly, [.. ties.Select(t => new AccessObjectUser("000F01:Chairs.esp", "Skeever", t, t == AccessUserTie.Package ? AccessUserWay.Object : AccessUserWay.Link))]) };
+        var r = new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Lost(ResultBuilder.Npc("000A01"), R(AccessSaved.Wall)).Use(Theirs("000A05", AccessSaved.Hall, AccessUserTie.DefaultPackageList))
+            .Use(Theirs("000A06", AccessSaved.Hall, AccessUserTie.DefaultPackageList)).Use(Theirs("000A07", AccessSaved.Cellar, AccessUserTie.Package)).Build();
+        var saved = AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, r), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), []);
+        using var f = AccessSaved.Bundle(AccessJoinFile.Write(saved), playerRan: false);
+        var v = AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!;
+        string[] Said(AccessFilter? filter = null) => [.. AccessLines.Of(v, Nothing, filter: filter).Select(l => l.Text).Where(t => t.Contains("animals or monsters") || t.Contains("000A05") || t.Contains("000A07"))];
+        const string Way = "they are linked to the object, and a package of their default package list targets that linked reference";
+        var all = Said(); Assert.Equal(5, all.Length);
+        Assert.Equal("3 interactions are in none of these numbers: the records identify only animals or monsters as their users.", all[0]);
+        Assert.Equal($"The records identify only animals or monsters as the users of these 2 objects: {Way}. No person's way to them was checked.", all[1]); Assert.StartsWith("2 objects: ", all[2]);
+        Assert.Contains("a package of their own targets it", all[3]); Assert.Contains("000A07", all[4]);
+        var cellar = Said(AccessFilter.None with { Cell = AccessSaved.Cellar }); Assert.Equal(3, cellar.Length); Assert.StartsWith("1 interaction is in none", cellar[0]);
+        Assert.DoesNotContain(AccessLines.Of(v, Nothing), l => l.Kind == AccessLineKind.NotSettled);
+    }
 }

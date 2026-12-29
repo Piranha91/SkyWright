@@ -20,6 +20,8 @@ public enum NpcUseState
     OutOfReachWithoutOtherMod,
     /// <summary>Not assessed, by the reason's code.</summary>
     NotAssessed,
+    /// <summary>The records send only animals or monsters to it: nothing was measured.</summary>
+    OnlyCreatures,
 }
 
 /// <summary>What ended the generous walk (the one a loss needs to fail) in one setup.</summary>
@@ -178,6 +180,7 @@ public static class NpcAccessUseEnds
         AccessOutcomeKind.OutOfReachWithItsMastersAlone => NpcUseState.OutOfReachWithItsMastersAlone,
         AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod => NpcUseState.OutOfReachWithoutOtherMod,
         AccessOutcomeKind.NotAssessed => NpcUseState.NotAssessed,
+        AccessOutcomeKind.OnlyCreatures => NpcUseState.OnlyCreatures,
         _ => throw new ArgumentOutOfRangeException(nameof(o), $"The NPC check gave a use the outcome {o.Kind}, which has no end state; this is a fault in SkyWright, please report it."),
     };
 }

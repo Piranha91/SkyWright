@@ -706,7 +706,19 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (c.Actors is not { } all || Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) return null;
         if (all.Count > 0 && all.All(a => a.Possible is { Npcs: 0 })) return NotAssessedReason.Of(NotAssessedCode.NpcListEmpty, ("list", string.Join(" and ", all.Select(a => a.Possible!.List).Distinct(StringComparer.Ordinal))), ("target", view.Name(t)));
         return AccessActors.IsToken(c.Use.ActorOrClass) && all.Count == 0 && c.CreaturesNotJudged > 0
-            ? NotAssessedReason.Of(NotAssessedCode.NpcOnlyCreatures, ("kinds", c.MannequinsNotJudged > 0 || c.SpeaksFor?.Actors.Any(a => a.OrMannequin) == true ? "animals, monsters or mannequins" : "animals or monsters"), ("target", view.Name(t))) : null;
+            ? NotAssessedReason.Of(NotAssessedCode.NpcOnlyCreatures, [.. c.Users is { Kind: AccessUsersKind.People } ? new[] { ("user", "a person") } : [], ("kinds", c.MannequinsNotJudged > 0 || c.SpeaksFor?.Actors.Any(a => a.OrMannequin) == true ? "animals, monsters or mannequins" : "animals or monsters"), ("target", view.Name(t))]) : null;
+    }
+
+    /// <summary>A use of an object to which the records send animals or monsters only, whoever stands in its room: no walk of an NPC is measured for it, and what else is unread of the room has no part in it. The room
+    /// itself is read, as its shapes belong to the scan's identity.</summary>
+    AccessUseResult? ForCreatures(AccessCandidateUse c)
+    {
+        if (c.Users is not { Kind: AccessUsersKind.CreaturesOnly } users) return null;
+        Ground(AccessArms.Combined, c.Cell);
+        return Whom(new AccessUseResult(c.Use, c.Cell, new AccessOutcome(AccessOutcomeKind.OnlyCreatures, AccessStep.Start), [], [], [], null, c.Evidence.ToString(), [])
+                    { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed, Users = users }, c)
+            // no walk was made, so the row speaks for no person; the animals, mannequins and dead of the room stay as what stands there
+            with { SpeaksFor = null, SpeaksForNotRead = null, SpeaksForPossible = null, FactionMembersRead = null, NotTraced = [] };
     }
 
     AccessUseResult NotJudgedFor(AccessCandidateUse c, NotAssessedReason why) => Unfinished(c, why) with { Covers = CoverOf(c, []) };
@@ -722,6 +734,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     AccessUseResult Assess(AccessCandidateUse c)
     {
         _restsOn.Clear();
+        if (ForCreatures(c) is { } theirs) return theirs;
         var done = AsRead(c);
         _restsOn.Add((AccessArms.Combined, c.Cell));
         return Undecided(c, done);

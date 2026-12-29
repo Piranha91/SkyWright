@@ -109,8 +109,29 @@ public class AccessPossibleNpcsTests
         Assert.Contains(u.Covers, x => x.Contains("It lists 2 possible NPCs", StringComparison.Ordinal) && x.Contains($"1 of them is an animal or monster, which this check does not judge: {wolf}.", StringComparison.Ordinal));
         using var all = new Hall("Pn5", 150, "WolfRace a", "WolfRace b"); u = all.Use();
         Assert.Equal("NotAssessed NpcOnlyCreatures", Said(u)); Assert.Equal(1, u.CreaturesNotJudged);
-        Assert.Equal($"{all.S.Name(all.Chair)} is not judged: the records read tie only animals or monsters to it. Whether they get to it was not looked at, because this check judges people only.", u.Outcome.Reason!.Sentence);
+        Assert.Equal($"{all.S.Name(all.Chair)} was not judged: the living actors this check starts from (those in the room when it loads, and any owner or actor a package or quest names for it) are all animals or monsters, and this check judges people only. Whether a person comes to use it, and can get to it, was not established.", u.Outcome.Reason!.Sentence);
         Assert.Null(u.Outcome.TiedToNobody);
+    }
+
+    /// <summary>Only wolves are there, and whom the records send to the chair decides what is said: a person, nobody named, or users not all read.</summary>
+    [Theory]
+    [InlineData(AccessUsersKind.People, true)] [InlineData(AccessUsersKind.NotNamed, false)] [InlineData(AccessUsersKind.NotRead, false)]
+    public void A_person_the_records_send_to_it_is_said_though_only_animals_are_there(AccessUsersKind kind, bool said)
+    {
+        using var h = new Hall("Pnic3", 150, "WolfRace a", "WolfRace b");
+        var u = Assert.Single(h.Uses(c => c with { Users = new(kind, []) }), x => AccessActors.IsToken(x.Use.ActorOrClass)); Assert.Equal("NotAssessed NpcOnlyCreatures", Said(u));
+        const string From = "the living actors this check starts from (those in the room when it loads, and any owner or actor a package or quest names for it) are all animals or monsters";
+        Assert.Equal($"{h.S.Name(h.Chair)} was not judged: " + (said ? $"the records identify a person as a user, but {From}. No person's way to it was checked."
+            : $"{From}, and this check judges people only. Whether a person comes to use it, and can get to it, was not established."), u.Outcome.Reason!.Sentence);
+    }
+
+    /// <summary>People of a list stand in the room, and the chair is an animal's: they are asked about no walk, so the row counts none of them.</summary>
+    [Fact]
+    public void People_a_list_may_place_are_not_counted_for_a_chair_only_animals_are_sent_to()
+    {
+        using var h = new Hall("Pnic2", 150, "NordRace a", "NordRace b"); var before = h.Use(); Assert.Equal(1, before.SpeaksForPossible);
+        var u = Assert.Single(h.Uses(c => c.Use.Target == h.Chair.Key.ToString() ? c with { Users = new(AccessUsersKind.CreaturesOnly, [new("000F01:Us.esm", "Skeever", AccessUserTie.Package, AccessUserWay.Object)]) } : c), x => x.Use.Target == h.Chair.Key.ToString());
+        Assert.Equal((AccessOutcomeKind.OnlyCreatures, null, null, null, null), (u.Outcome.Kind, u.SpeaksFor, u.SpeaksForNotRead, u.SpeaksForPossible, u.SpeaksForText));
     }
 
     /// <summary>A mannequin beside the wolves, on the same list, standing in the room, or as another body of the one NPC: the reason names mannequins too, and each saved and fresh room says it alike.</summary>
@@ -127,7 +148,7 @@ public class AccessPossibleNpcsTests
             var run = AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store); Assert.Equal(saved, run.Of(h.Room.Cell.ToString()).Reused);
             var u = Assert.Single(run.Result.Uses, x => h.S.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
             Assert.Equal("NotAssessed NpcOnlyCreatures", Said(u));
-            Assert.Equal($"{h.S.Name(h.Chair)} is not judged: the records read tie only animals, monsters or mannequins to it. Whether they get to it was not looked at, because this check judges people only.", u.Outcome.Reason!.Sentence);
+            Assert.Equal($"{h.S.Name(h.Chair)} was not judged: the living actors this check starts from (those in the room when it loads, and any owner or actor a package or quest names for it) are all animals, monsters or mannequins, and this check judges people only. Whether a person comes to use it, and can get to it, was not established.", u.Outcome.Reason!.Sentence);
         }
     }
 

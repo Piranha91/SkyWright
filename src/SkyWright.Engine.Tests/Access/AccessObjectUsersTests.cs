@@ -63,10 +63,11 @@ public class AccessObjectUsersTests
             if (from is PlacedNpc n) n.LinkedReferences.Add(l); else ((PlacedObject)from).LinkedReferences.Add(l);
         }
         /// <summary>The fixture's files are written at the first question; a later one may ask of another object or with another plugin.</summary>
-        public AccessObjectUsers Users(FixtureRef? of = null, params FixturePlugin[] more)
+        public AccessObjectUsers Users(FixtureRef? of = null, params FixturePlugin[] more) => Read(more).UsersOf((of ?? Target).Key);
+        public AccessOrderRead Read(params FixturePlugin[] more)
         {
             _written ??= F.Write(); var paths = _written.Of([M, .. more]); var mods = paths.Select(p => SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
-            try { return AccessOrderRead.Walk(mods.Cast<ISkyrimModGetter>().ToList(), paths.Select(p => Path.GetFileName(p)!).ToList()).UsersOf((of ?? Target).Key); }
+            try { return AccessOrderRead.Walk(mods.Cast<ISkyrimModGetter>().ToList(), paths.Select(p => Path.GetFileName(p)!).ToList()); }
             finally { foreach (var m in mods) m.Dispose(); }
         }
         /// <summary>Change the master's file as it was written.</summary>
@@ -375,6 +376,35 @@ public class AccessObjectUsersTests
         Assert.Equal(kind, o.Users().Kind);
     }
 
+    // nothing in the room itself changes, and whether its object is an animal's does
+    [Theory]
+    [InlineData("a person's link", true)]
+    [InlineData("the creature's link", true)]
+    [InlineData("the template of its package", true)]
+    [InlineData("the race", true)]
+    [InlineData("an owner", true)]
+    [InlineData("another creature's link", false)]
+    [InlineData("a name", false)]
+    public void ARoomIsJudgedAgainWhereWhomTheRecordsSendToItsObjectChanges(string what, bool differs)
+    {
+        using var o = new Order(); var c = o.Creature("Skeever"); var template = o.ToLinks("Template", null, (0, null)); Order.Holds(c, o.ToLinks("Act", template)); var actor = o.Put(c); Order.Link(actor, o.Target.Key);
+        var p = o.Person("Farmer"); Order.Holds(p, o.Patrol()); var farmer = o.Put(p); var second = o.Put(c);
+        var mod = o.F.Plugin("Mod", o.M); void Placed(PlacedNpc of, Action<PlacedNpc> change) { var x = (PlacedNpc)of.DeepCopy(); change(x); mod.Cell(o.Hall).Persistent.Add(x); }
+        switch (what)
+        {
+            case "a person's link": Placed(farmer, x => Order.Link(x, o.Target.Key)); break;
+            case "the creature's link": Placed(actor, x => x.LinkedReferences.Clear()); break;
+            case "the template of its package": var t = template.DeepCopy(); t.Data.Clear(); mod.Mod.Packages.Add(t); break;
+            case "the race": var r = o.RaceOf(o.Skeevers).DeepCopy(); r.Keywords!.Clear(); mod.Mod.Races.Add(r); break;
+            case "an owner": var held = (PlacedObject)o.Obj(o.Target).DeepCopy(); held.Owner.SetTo(p.FormKey); mod.Cell(o.Hall).Persistent.Add(held); break;
+            case "another creature's link": Placed(second, x => Order.Link(x, o.Target.Key)); break;
+            default: var named = c.DeepCopy(); named.Name = "Rat"; mod.Mod.Npcs.Add(named); break;
+        }
+        AccessOrderRead before = o.Read(), after = o.Read(mod);
+        Assert.Equal(AccessUsersKind.CreaturesOnly, before.UsersOf(o.Target.Key).Kind); Assert.Equal(!differs, after.UsersOf(o.Target.Key).Kind == AccessUsersKind.CreaturesOnly);
+        Assert.Equal(differs ? [o.Hall.Cell] : [], after.RoomsWhereUsersDiffer(before)); Assert.Equal(differs ? [o.Hall.Cell] : [], before.RoomsWhereUsersDiffer(after));
+    }
+
     // a later plugin renames the keyword: the races that carry it are no longer persons by it
     [Fact]
     public void ThePersonsKeywordIsTheWinningRecordsOne()
@@ -390,6 +420,20 @@ public class AccessObjectUsersTests
     {
         using var o = new Order(); o.Obj(o.Target).Owner.SetTo(o.Creature("Skeever").FormKey);
         CreaturesOnly(o.Users(), (AccessUserTie.Owner, AccessUserWay.Object));
+    }
+
+    // an animal is sent to it as well, and owns nothing: whoever else owns it decides
+    [Theory]
+    [InlineData("a person", AccessUsersKind.People)]
+    [InlineData("a faction with a person in it", AccessUsersKind.NotRead)]
+    [InlineData("a faction of animals", AccessUsersKind.NotRead)]
+    public void AnOwnerWhoIsOrMayBeAPersonKeepsItFromBeingAnAnimals(string owner, AccessUsersKind kind)
+    {
+        using var o = new Order(); var c = o.Creature("Skeever"); Order.Holds(c, o.Patrol()); Order.Link(o.Put(c), o.Target.Key); var p = o.Person("Farmer");
+        var f = new Faction(o.M.NewKey(), AccessFixture.Rel) { EditorID = "Owners" }; o.M.Mod.Factions.Add(f);
+        foreach (var n in owner == "a faction of animals" ? new[] { c } : [p, c]) { var r = new RankPlacement { Rank = 0 }; r.Faction.SetTo(f.FormKey); n.Factions.Add(r); }
+        o.Obj(o.Target).Owner.SetTo(owner == "a person" ? p.FormKey : f.FormKey);
+        Assert.Equal(kind, o.Users().Kind);
     }
 
     [Fact]

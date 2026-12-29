@@ -176,6 +176,30 @@ public class AccessEvaluatedRoomsTests
         Assert.Equal(whole.Count + (change.Contains("door brings", StringComparison.Ordinal) ? 1 : 0), r.RoomsCompared);
     }
 
+    // a skeever in Loft is linked to a chair in Barn; the mod takes the link away and changes nothing in Barn
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_changed_link_alone_has_the_room_of_the_linked_object_judged(bool unlinked)
+    {
+        using var v = new Village(); var m = v.S.F.Master;
+        var animal = new Keyword(m.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeAnimal" }; m.Mod.Keywords.Add(animal);
+        var body = new ModelBehavior { File = @"Actors\skeever.hkx" }; var bones = new SimpleModel { File = @"Actors\skeever.nif" };
+        var race = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "SkeeverRace", Height = new GenderedItem<float>(1f, 1f), Keywords = [new FormLink<IKeywordGetter>(animal.FormKey)],
+            BehaviorGraph = new GenderedItem<ModelBehavior?>(body, body.DeepCopy()), SkeletalModel = new GenderedItem<SimpleModel?>(bones, bones.DeepCopy()) };
+        foreach (var other in m.Mod.Races)   // whether the skeever's body is a person's is known only where the playable races name theirs
+        { other.Flags |= Race.Flag.Playable; ModelBehavior g = new() { File = @"Actors\person.hkx" }; SimpleModel b = new() { File = @"Actors\person.nif" }; other.BehaviorGraph = new GenderedItem<ModelBehavior?>(g, g.DeepCopy()); other.SkeletalModel = new GenderedItem<SimpleModel?>(b, b.DeepCopy()); }
+        m.Mod.Races.Add(race);
+        var act = new Package(m.NewKey(), AccessFixture.Rel) { EditorID = "Act", ScheduleHour = -1 }; act.Data[0] = new PackageDataTarget { Name = "T", Target = new PackageTargetLinkedReference() }; m.Mod.Packages.Add(act);
+        var (npc, _) = v.S.F.Npc("Skeever"); var its = (Npc)m.Mod.Npcs.Single(n => n.FormKey == npc); its.Race.SetTo(race.FormKey); its.Packages.Add(new FormLink<IPackageGetter>(act.FormKey));
+        var put = m.Actor(v.Loft, npc, new(300, 300, 0)); var placed = m.Cell(v.Loft).Persistent.Concat(m.Cell(v.Loft).Temporary).OfType<PlacedNpc>().Single(x => x.FormKey == put.Key);
+        var link = new LinkedReferences(); link.Reference.SetTo(v.BarnChairs[0].Key); placed.LinkedReferences.Add(link);
+        var held = (PlacedNpc)placed.DeepCopy(); if (unlinked) held.LinkedReferences.Clear(); v.Sel.Cell(v.Loft).Persistent.Add(held);
+        var d = v.Compare(); var r = AccessEvaluatedRooms.Of(d); string barn = v.Barn.Cell.ToString();
+        Assert.Equal(AccessUsersKind.CreaturesOnly, d.Previous.Read.UsersOf(v.BarnChairs[0].Key).Kind);
+        Assert.DoesNotContain(barn, r.Differing.Keys); Assert.Equal(unlinked, r.NpcRooms.Contains(barn));
+    }
+
     [Theory, MemberData(nameof(Changes))]
     public void The_npc_check_judges_the_rooms_a_change_reaches_and_no_other(string change, string differ, string judged)
     {

@@ -115,6 +115,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NotAssessedReason? WayNotProved { get; init; }
 
+    /// <summary>For a use of an object only animals or monsters are sent to: each of them, with the record that sends it. Null for any other use.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AccessObjectUsers? Users { get; init; }
+
     /// <summary>The two observations of plan 13.1, each with its direction.</summary>
     public IReadOnlyList<AccessComparison> Comparisons { get; init; } = [];
 
@@ -202,7 +206,7 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     [System.Text.Json.Serialization.JsonIgnore] public bool IsPlayer => AccessPlayer.Is(Actor);
 
     /// <summary>Nothing says whether the walk gets there: none was measured, or it is not assessed, or a mod changed the target's state.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => !IsPlayer && Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => !IsPlayer && Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged or AccessOutcomeKind.OnlyCreatures;
 
     /// <summary>The walk is said beside a use that works for its room, and the names it says are looked up: it is open or blocked. The one condition for both; the player has no walk to say.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool IsSaid => IsOpen || IsBlocked;
@@ -221,6 +225,9 @@ public static class AccessStanding
     /// <summary>The count, as <see cref="AccessCoverage.Tried"/> and the coverage line name it.</summary>
     public const string Open = "accessible for the room's NPCs while the walk of an owner or another named NPC is open";
 
+    /// <summary>The uses of <see cref="AccessOutcomeKind.OnlyCreatures"/>, as the coverage line names them: neither settled nor open.</summary>
+    public const string Creatures = "only for animals or monsters";
+
     /// <summary>Accessible for the room's NPCs, and a named NPC who starts elsewhere has no assessed answer.</summary>
     public static bool IsOpen(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && u.NamedElsewhere.Any(n => n.IsOpen);
 
@@ -231,7 +238,7 @@ public static class AccessStanding
     public static bool IsBlocked(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && !IsOpen(u) && u.NamedElsewhere.Any(n => n.IsBlocked);
 
     /// <summary>Whether the use is answered whole.</summary>
-    public static bool Settled(AccessUseResult u) => u.Outcome.Kind != AccessOutcomeKind.NotAssessed && !IsOpen(u);
+    public static bool Settled(AccessUseResult u) => u.Outcome.Kind is not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.OnlyCreatures) && !IsOpen(u);
 
     /// <summary>The uses by their outcome's kind, those of <see cref="IsOpen"/> under <see cref="Open"/> and those of <see cref="IsBlocked"/> under <see cref="Blocked"/>.</summary>
     public static IReadOnlyDictionary<string, int> Outcomes(IEnumerable<AccessUseResult> uses) => uses.GroupBy(u => IsOpen(u) ? Open : IsBlocked(u) ? Blocked : u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
@@ -239,12 +246,24 @@ public static class AccessStanding
     /// <summary>The coverage line of an NPC run.</summary>
     public static AccessCoverage Coverage(IReadOnlyCollection<AccessUseResult> uses) => new("NPC uses", uses.Count(Settled),
         uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count()),
-        uses.Count(IsOpen) is > 0 and var open ? new Dictionary<string, int> { [Open] = open } : new Dictionary<string, int>());
+        new[] { (Name: Open, N: uses.Count(IsOpen)), (Name: Creatures, N: uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures)) }.Where(x => x.N > 0).ToDictionary(x => x.Name, x => x.N));
+
+    /// <summary>What the counted line of this version's own NPC result says of more uses than the result holds, or null. The line counts the uses beside it: one that counts fewer, each of them truly, is a part's; a count above what
+    /// the uses give is of no use there is. So a line that adds up to all of them agrees in each count.</summary>
+    public static string? Contradiction(AccessCheckResult r)
+    {
+        if (r.Kind != AccessCheckKind.NpcAccess || r.Configuration?.ModelVersion != AccessConfigurationIdentity.CurrentModelVersion) return null;
+        var are = Coverage(r.Uses);
+        foreach (var line in r.Coverage.Where(c => c.Population == are.Population))
+            foreach (var (what, said, gives) in line.SetAside.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => (p.Key, p.Value, are.SetAside.GetValueOrDefault(p.Key))).Prepend(("settled", line.Judged, are.Judged)))
+                if (said > gives) return FormattableString.Invariant($"counts {said:N0} interaction{(said == 1 ? "" : "s")} as {what}, and its interactions give {gives:N0}");
+        return null;
+    }
 
     /// <summary>The answer of a named NPC from what was measured for this action on this target: one that is not assessed leaves it open, one that is not accessible comes before one that is. Nothing measured: null.</summary>
     public static (AccessOutcomeKind? Outcome, NotAssessedReason? Why) Of(IEnumerable<AccessOutcome> own)
     {
-        var o = own.OrderBy(x => x.Kind switch { AccessOutcomeKind.NotAssessed => 0, AccessOutcomeKind.StateChanged => 1, AccessOutcomeKind.PreservedWithLostOption => 3, AccessOutcomeKind.Accessible => 4, _ => 2 }).FirstOrDefault();
+        var o = own.OrderBy(x => x.Kind switch { AccessOutcomeKind.NotAssessed => 0, AccessOutcomeKind.StateChanged or AccessOutcomeKind.OnlyCreatures => 1, AccessOutcomeKind.PreservedWithLostOption => 3, AccessOutcomeKind.Accessible => 4, _ => 2 }).FirstOrDefault();
         return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null);
     }
 
@@ -317,8 +336,9 @@ public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDict
     /// counted as judged. <paramref name="outcomes"/> are the uses by their outcome's kind.</summary>
     public static string Tried(string what, IReadOnlyDictionary<string, int> outcomes)
     {
-        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed)), part = outcomes.GetValueOrDefault(AccessStanding.Open), blocked = outcomes.GetValueOrDefault(AccessStanding.Blocked);
-        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open - part:N0}{(blocked == 0 ? "" : FormattableString.Invariant($" ({AccessStanding.Blocked} {blocked:N0})"))}, {(part == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Open} {part:N0}, "))}not settled {open:N0}");
+        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed)), part = outcomes.GetValueOrDefault(AccessStanding.Open), blocked = outcomes.GetValueOrDefault(AccessStanding.Blocked), theirs = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.OnlyCreatures));
+        all -= theirs;
+        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open - part:N0}{(blocked == 0 ? "" : FormattableString.Invariant($" ({AccessStanding.Blocked} {blocked:N0})"))}, {(part == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Open} {part:N0}, "))}not settled {open:N0}{(theirs == 0 ? "" : FormattableString.Invariant($", and left out {theirs:N0} {AccessStanding.Creatures}"))}");
     }
 }
 
@@ -653,6 +673,9 @@ public sealed record AccessTotals(int Warnings, int LostUses, int? NpcImpacts, i
     public int? NpcAccessible { get; init; }
     public int? PlayerAccessible { get; init; }
 
+    /// <summary>Interactions of objects only animals or monsters are sent to: in none of the other numbers.</summary>
+    public int? NpcOnlyCreatures { get; init; }
+
     /// <summary>How many of <see cref="NpcImpacts"/> are NPCs' walks to a load door; null, like it, where that check is not in the view.</summary>
     public int? NpcLoadDoors { get; init; }
 
@@ -706,6 +729,10 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
 
     /// <summary>The sentence of every use in <see cref="NotLost"/>.</summary>
     public IReadOnlyList<AccessNotLostWords> NotLostWords { get; init; } = [];
+
+    /// <summary>The interactions of objects only animals or monsters are sent to, in use identity order, and the same grouped by the records that send them.</summary>
+    public IReadOnlyList<AccessUseResult> OnlyCreatures { get; init; } = [];
+    public IReadOnlyList<AccessCreaturesGroup> OnlyCreaturesGroups { get; init; } = [];
 
     /// <summary>The view's own sentences; null for a refused join, whose <see cref="CheckViews"/> have theirs.</summary>
     public AccessViewWords? Words { get; init; }

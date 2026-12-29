@@ -85,7 +85,7 @@ public enum NotAssessedCode
     NpcListUnread,
     /// <summary>The same where the default heights of the load order's playable adults, which every use is judged for at least, are not known.</summary>
     NpcDefaultHeightMissing,
-    /// <summary>A use by a room's NPCs where every actor the records tie to it is an animal or a monster: this check judges people only.</summary>
+    /// <summary>A use by a room's NPCs where every living actor it speaks for (those in the room when it loads, its owner, whom a package or quest alias names for it; not who comes through a door, whom a link leads there, or who starts dead) is an animal or a monster: this check judges people only. It says nothing of who uses the object: where the records settle that, the outcome is <see cref="AccessOutcomeKind.OnlyCreatures"/>.</summary>
     NpcOnlyCreatures,
     /// <summary>A use by a room's NPCs where the only actor the records tie to it comes from a levelled list that holds no NPC: there is nobody to judge it for.</summary>
     NpcListEmpty,
@@ -507,6 +507,10 @@ public sealed record NotAssessedReason
             "Whether NPCs walk under {object} depends on that height."),
         [NotAssessedCode.NpcListUnread] = Unlinked(" Who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, can get under {object} depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
+        // the records send a person to the object who is not among those the use speaks for: a link or a path leads there
+        [NotAssessedCode.NpcOnlyCreatures] = [(
+            "{target} [was|were] not judged: the records identify {user} as a user, but the living actors this check starts from (those in the room when it loads, and any owner or actor a package or quest names for [it|them]) are all {kinds}.",
+            "No person's way to [it|them] was checked.")],
         // furniture whose only near navmesh is more than a step over or under its markers
         [NotAssessedCode.NpcUsePointOffWalkingGround] = [(
             "There is no navmesh near the furniture marker of {target}, in {place}, at the marker's own height: seen from above, the nearest navmesh is {height} units {way}.",
@@ -764,7 +768,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
         [NotAssessedCode.NpcOtherWayUnmeasured] = ("{object} standing on the way to {target}", "place", "whether NPCs take another way round"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
-        [NotAssessedCode.NpcOnlyCreatures] = ("that only {kinds} are tied to {target}", "NPCs", "whom the use is for"),
+        [NotAssessedCode.NpcOnlyCreatures] = ("that the NPCs {target} would be judged for are all {kinds}", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcListEmpty] = ("that {list}, named for {target}, holds no NPC", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcWalkEndsBetweenBodies] = ("that the way to {target} is open for a narrower body than for a wider one", "name of the place", "whether NPCs get through"),
         [NotAssessedCode.NpcNarrowingUnmeasured] = ("{object} narrowing the way to {target}", "width of the gap beside it", "whether NPCs get through"),
@@ -1090,8 +1094,8 @@ public sealed record NotAssessedReason
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}, and who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, gets under it depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
         [NotAssessedCode.NpcOnlyCreatures] = (
-            "{target} [is|are] not judged: the records read tie only {kinds} to [it|them].",
-            "Whether they get to it was not looked at, because this check judges people only."),
+            "{target} [was|were] not judged: the living actors this check starts from (those in the room when it loads, and any owner or actor a package or quest names for [it|them]) are all {kinds}, and this check judges people only.",
+            "Whether a person comes to use [it|them], and can get to [it|them], was not established."),
         [NotAssessedCode.NpcListEmpty] = (
             "The records name {list} for {target}; the list holds no NPC.",
             "Whether anybody comes to {target} is not known, because there is no body to judge."),

@@ -126,7 +126,7 @@ public class AccessJoinFileTests
         var saved = Both();
         var direct = AccessJoin.Join(Receipt(NpcResult()) with { Arms = Config().Arms }, Receipt(PlayerResult()) with { Arms = Config().Arms }, []);
         string text = AccessJoinFile.Write(saved);
-        Assert.Contains("\"schemaVersion\": 5", text);
+        Assert.Contains("\"schemaVersion\": 6", text);
         Assert.Contains($"\"kind\": \"{AccessJoinFile.JoinKind}\"", text);
         var back = AccessJoinFile.Read(text);
         Assert.Null(back.Refusal);
@@ -166,7 +166,7 @@ public class AccessJoinFileTests
         OtherCheckRow[] rows = [new("route", "route-2", Blocks(Wall), null), new("route", "route-1", Blocks(Wall), null), new("record.navmesh-override", "o-1", null, "000D09:Strip.esp")];
         string a = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult()), PlayerFile(PlayerResult()), rows));
         string b = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult(reversed: true)), PlayerFile(PlayerResult()), rows.Reverse().ToArray()));
-        Assert.Contains("\"schemaVersion\": 5", a);
+        Assert.Contains("\"schemaVersion\": 6", a);
         Assert.Equal(a, b);
     }
 
@@ -203,7 +203,7 @@ public class AccessJoinFileTests
     public void An_unreadable_cut_short_or_other_version_file_is_refused_with_one_sentence_saying_what_to_do()
     {
         string text = AccessJoinFile.Write(Both());
-        Assert.Contains("\"schemaVersion\": 5", text);
+        Assert.Contains("\"schemaVersion\": 6", text);
         JsonNode With(Action<JsonObject> change) { var n = JsonNode.Parse(text)!.AsObject(); change(n); return n; }
         var cases = new (string Text, string Want)[]
         {
@@ -268,7 +268,7 @@ public class AccessJoinFileTests
         foreach (var (saved, results) in cases)
         {
             string text = AccessJoinFile.Write(saved);
-            Assert.Contains("\"schemaVersion\": 5", text);
+            Assert.Contains("\"schemaVersion\": 6", text);
             var back = AccessJoinFile.Read(text).Saved!;
             Assert.Equal(text, AccessJoinFile.Write(back));
             Assert.Equal(AccessCauses.Findings(results).Findings.Select(Dump), back.Join.Warnings.Select(Dump));
@@ -484,7 +484,7 @@ public class AccessJoinFileTests
         string before = Earlier();
         string changed = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult(wallGone: true)), PlayerFile(PlayerResult()), []));
         string undone = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult()), PlayerFile(PlayerResult()), []));
-        Assert.Contains("\"schemaVersion\": 5", before);
+        Assert.Contains("\"schemaVersion\": 6", before);
         Assert.NotEqual(before, changed);
         Assert.Equal(before, undone);
         var r = Recheck(NpcResult(), PlayerResult(), before);

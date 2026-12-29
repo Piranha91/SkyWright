@@ -36,6 +36,9 @@ public sealed record AccessViewWords(string Warnings, string KeepAccess, string 
     /// <summary>What the answers for objects a faction owns rest on (<see cref="AccessCheckResult.FactionClaim"/>); null where none does.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Faction { get; init; }
 
+    /// <summary>How many interactions were left out because only animals or monsters are sent to their objects; null where none was.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? OnlyCreatures { get; init; }
+
     /// <summary>The limits of the whole result, each said once beside the counts.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Claims => new[] { Pace, Faction }.OfType<string>();
 }
@@ -43,6 +46,9 @@ public sealed record AccessViewWords(string Warnings, string KeepAccess, string 
 /// <summary>Interactions that are not settled for one reason they share (the same door, object or room): the reason in two
 /// parts, said once for all of them, and their use keys. <paramref name="Shared"/>: what they share, by name.</summary>
 public sealed record AccessNotSettledGroup(AccessCheckKind Kind, NotAssessedCode Code, string Shared, AccessSentence Words, IReadOnlyList<string> Uses);
+
+/// <summary>Interactions of objects only animals or monsters are sent to, by the same kinds of record: the sentence, said once for all of them, and their use keys.</summary>
+public sealed record AccessCreaturesGroup(string Words, IReadOnlyList<string> Uses);
 
 /// <summary>The only code that writes the modder's sentences about access warnings (plan 13.116 rulings 1 and 2, 13.117): the
 /// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked,
@@ -400,7 +406,10 @@ public sealed class AccessWords
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    KeepAccess(),
                    open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, further ? "main reason" : "reason")} listed with {(open == 1 ? "it" : "them")}.{(further ? " Any further reason is listed with its object." : "")}"
-                       + (AccessReasons.NotLookedPast(j.NotSettled, j.NpcConfiguration) is { } past ? " " + past : ""));
+                       + (AccessReasons.NotLookedPast(j.NotSettled, j.NpcConfiguration) is { } past ? " " + past : ""))
+        {
+            OnlyCreatures = j.OnlyCreatures.Count is > 0 and var theirs ? $"{N(theirs, "interaction")} {(theirs == 1 ? "is" : "are")} in none of these numbers: the records identify only animals or monsters as {(theirs == 1 ? "its users" : "their users")}." : null,
+        };
 
         // with no full clearance to open the line, what became of a check without a number stands in a sentence of its own
         string KeepAccess()
@@ -484,6 +493,34 @@ public sealed class AccessWords
                                                  members.Select(m => AccessIdentity.Use(m.Use)).ToList());
             })
             .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The interactions of objects only animals or monsters are sent to, grouped by the kinds of record that send them there. The sentence says who the records name and by what; that no person ever uses the object is not known, and is not said.</summary>
+    public static IReadOnlyList<AccessCreaturesGroup> OnlyCreatures(IReadOnlyList<AccessUseResult> uses, AccessNames names) =>
+        [.. uses.Where(u => u.Users is not null).GroupBy(u => string.Join(" ", Sent(u).Select(w => $"{w.Tie} {w.Way}")), StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var members = g.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
+                int objects = AccessIdentity.PerObject(members, m => m.Use).Count; bool one = objects == 1;
+                string which = one ? names.Object(members[0].Use.Target, members[0].TargetName) : $"these {objects} objects";
+                return new AccessCreaturesGroup($"The records identify only animals or monsters as the users of {which}: {string.Join("; ", Sent(members[0]).Select(w => SentBy(w.Tie, w.Way, one ? "it" : "the object")))}. No person's way to {(one ? "it" : "them")} was checked.",
+                                                members.Select(m => AccessIdentity.Use(m.Use)).ToList());
+            })
+            .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal)];
+
+    static IEnumerable<(AccessUserTie Tie, AccessUserWay Way)> Sent(AccessUseResult u) => u.Users!.Creatures.Select(c => (c.Tie, c.Way)).Distinct().Order();
+
+    /// <summary>How one kind of record ties an animal or monster to an object: by itself, by a link on the actor, or along a path of markers, on which a package need not use the actor's own link.</summary>
+    internal static string SentBy(AccessUserTie tie, AccessUserWay way, string it)
+    {
+        if (tie == AccessUserTie.Owner) return $"one of these animals or monsters owns {it}";
+        string package = tie switch { AccessUserTie.Package => "a package of their own", AccessUserTie.AliasPackage => "a package a quest gives them", _ => "a package of their default package list" };
+        return way switch
+        {
+            AccessUserWay.Object => $"{package} targets {it}",
+            AccessUserWay.Link => $"they are linked to {it}, and {package} targets that linked reference",
+            _ => $"{package} sends them along a path of linked markers that includes {it}",
+        };
     }
 
     // ---- a recheck -----------------------------------------------------------------------------------------------------------
