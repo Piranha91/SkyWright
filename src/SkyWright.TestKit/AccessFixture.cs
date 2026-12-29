@@ -298,14 +298,15 @@ public sealed partial class FixturePlugin
         SkyWright.Engine.SpatialOverlap.RefrAngles(Matrix4x4.CreateRotationZ(MathF.Atan2(direction.Y, direction.X))).Z;
 
     /// <summary>A box marker: a primitive box (XPRM) on a base whose solidity the marker table settles, with an XTRI layer index
-    /// (null: none stated).</summary>
-    public FixtureRef Marker(FixtureRoom room, FormKey markerBase, Vector3 centre, Vector3 size, uint? layerIndex = null)
+    /// (null: none stated), turned by the record angles <paramref name="rotation"/> about its centre.</summary>
+    public FixtureRef Marker(FixtureRoom room, FormKey markerBase, Vector3 centre, Vector3 size, uint? layerIndex = null, Vector3 rotation = default)
     {
-        var r = Ref(NewKey(), markerBase, centre, 0, 1);
+        var r = Ref(NewKey(), markerBase, centre, rotation.Z, 1);
+        r.Placement!.Rotation = new P3Float(rotation.X, rotation.Y, rotation.Z);
         r.Primitive = new PlacedPrimitive { Type = PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(size.X, size.Y, size.Z) };
         r.CollisionLayer = layerIndex;
         Cell(room).Temporary.Add(r);
-        return new FixtureRef(r.FormKey, markerBase, room, centre, 0);
+        return new FixtureRef(r.FormKey, markerBase, room, centre, rotation.Z);
     }
 
     /// <summary>A pair of load doors: one in <paramref name="room"/>, one in <paramref name="other"/>, each arriving at the

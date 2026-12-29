@@ -254,12 +254,14 @@ public static class AccessSceneBuilder
                 var region = Region(r, b);
                 bool settled = region.Status != "refused";
                 markers.Add(new AccessBoxMarker(idx, settled, region.Status, region.Reason, region.Box));
-                // a box the table certifies as an obstacle is a solid in the index (its world box, as the marker rule states it)
+                // a box the table certifies as an obstacle is a solid in the index: its own size, turned and moved by its reference as a model's box is
+                // (the region's box is the upright one round it, for those who ask only where it may reach)
                 if (region.Status == "certified" && !region.Box.IsEmpty)
                 {
                     string layer = r.CollisionLayerIndex is { } bl && o.Layers.TryGet(bl, out var brow) && !string.IsNullOrWhiteSpace(brow.EditorId) ? brow.EditorId! : "box marker";
                     layers.Add(layer);
-                    AddBox(tris, idx, new AccessBox(V(region.Box.Min), V(region.Box.Max), layer), v => v);
+                    var half = V(r.Primitive!.Value.Bounds) / 2;
+                    AddBox(tris, idx, new AccessBox(-half, half, layer), W);
                 }
             }
             else if (role == AccessRefRole.Actor)
