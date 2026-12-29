@@ -243,8 +243,8 @@ public sealed partial class AccessOrderRead
     internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits, NpcPackageSource From);
     /// <summary>Whether an NPC record takes its packages, and its default package list, from its template (two flags), and the default package list it names itself.</summary>
     internal sealed record NpcPackageSource(bool PackagesFromTemplate, bool ListFromTemplate, FormKey? List);
-    /// <summary>One value of a package's data at the index it is written at: whether it is the actor's linked reference, and of which keyword (null: the link without one).</summary>
-    internal sealed record PackageDatum(sbyte Index, bool Linked, FormKey? Keyword);
+    /// <summary>One value of a package's data at the index it is written at: a target that is one reference, or the actor's linked reference and of which keyword (null: the link without one), or neither.</summary>
+    internal sealed record PackageDatum(sbyte Index, bool Linked, FormKey? Keyword, FormKey? Reference = null);
     internal sealed record FormListRecord(FormKey Key, IReadOnlyList<FormKey> Items);
     internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child, bool Playable, RaceBody Body);
     /// <summary>The files the body of one sex of a race moves by, as paths in lower case (null: the record names none).</summary>
@@ -342,11 +342,11 @@ public sealed partial class AccessOrderRead
         if (names is not null || !rec.FormKey.ModKey.FileName.String.Equals(e.Name, StringComparison.OrdinalIgnoreCase)) e.Records.Add(new NamingRecord(rec.FormKey, rec is IPackageGetter, names ?? []));
     }
 
-    /// <summary>A target names a linked reference by its keyword's record; a location does so by a raw number, of which only none (the link without a keyword) is followed.</summary>
+    /// <summary>Only a target sends an actor to a thing. A location, of one reference or of the actor's linked one, keeps it near and says nothing of what it uses there.</summary>
     static PackageDatum Datum(sbyte index, IAPackageDataGetter d) => d switch
     {
         IPackageDataTargetGetter { Target: IPackageTargetLinkedReferenceGetter t } => new(index, true, t.Keyword.IsNull ? null : t.Keyword.FormKey),
-        IPackageDataLocationGetter { Location.Target: ILocationFallbackGetter { Type: LocationTargetRadius.LocationType.LinkedReference, Data: 0 } } => new(index, true, null),
+        IPackageDataTargetGetter { Target: IPackageTargetSpecificReferenceGetter { Reference.IsNull: false } t } => new(index, false, null, t.Reference.FormKey),
         _ => new(index, false, null),
     };
 

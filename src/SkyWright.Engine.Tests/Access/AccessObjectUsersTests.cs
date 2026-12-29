@@ -346,6 +346,35 @@ public class AccessObjectUsersTests
         Assert.Equal(kind, o.Users().Kind);
     }
 
+    // to stay near its linked reference is no use of it either
+    [Theory]
+    [InlineData(true, AccessUsersKind.CreaturesOnly)]
+    [InlineData(false, AccessUsersKind.NotRead)]
+    public void ALinkIsATieOnlyWhereAPackageTargetsItAndNotWhereItStaysNearIt(bool target, AccessUsersKind kind)
+    {
+        using var o = new Order(); var c = o.Creature("Skeever"); var p = o.ToLinks("Act", null, target ? [((sbyte)0, null)] : []); Order.Holds(c, p); Order.Link(o.Put(c), o.Target.Key);
+        p.Data[1] = new PackageDataLocation { Name = "Near", Location = new LocationTargetRadius { Target = new LocationFallback { Type = LocationTargetRadius.LocationType.LinkedReference }, Radius = 64 } };
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // a package that names the object in a condition, or to stay near it, sends nobody to it; a target its child replaces is not the child's, and one the child leaves alone is. Nobody is found to hold the template itself, so only the person read through settles the inherited case
+    [Theory]
+    [InlineData("target", AccessUsersKind.CreaturesOnly)]
+    [InlineData("condition", AccessUsersKind.NotRead)]
+    [InlineData("near it", AccessUsersKind.NotRead)]
+    [InlineData("inherited", AccessUsersKind.People)]
+    [InlineData("replaced", AccessUsersKind.NotRead)]
+    public void OnlyATargetOfThePackageIsATie(string how, AccessUsersKind kind)
+    {
+        using var o = new Order(); var c = how == "inherited" ? o.Person("Farmer") : o.Creature("Skeever"); var p = o.ToLinks("Act", null); var elsewhere = o.Marker(); o.Put(c);
+        PackageDataTarget At(FixtureRef r) { var t = new PackageTargetSpecificReference(); t.Reference.SetTo(r.Key); return new PackageDataTarget { Name = "Target", Target = t }; }
+        p.Data[0] = At(how is "target" or "inherited" or "replaced" ? o.Target : elsewhere); Order.Holds(c, p);
+        if (how == "condition") { var d = new GetDisabledConditionData { RunOnType = Condition.RunOnType.Reference }; d.Reference.SetTo(o.Target.Key); p.Conditions.Add(new ConditionFloat { Data = d, ComparisonValue = 0 }); }
+        if (how == "near it") { var l = new LocationTarget(); l.Link.SetTo(o.Target.Key); p.Data[1] = new PackageDataLocation { Name = "Near", Location = new LocationTargetRadius { Target = l, Radius = 64 } }; }
+        if (how is "inherited" or "replaced") { var child = o.ToLinks("Child", p); if (how == "replaced") child.Data[0] = At(elsewhere); c.Packages.Clear(); Order.Holds(c, child); }
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
     // a later plugin renames the keyword: the races that carry it are no longer persons by it
     [Fact]
     public void ThePersonsKeywordIsTheWinningRecordsOne()

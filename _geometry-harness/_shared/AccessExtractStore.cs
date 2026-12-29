@@ -72,7 +72,7 @@ public sealed partial class AccessOrderRead
                     break;
                 case LeveledNpcRecord l: b.Write((byte)3); Key(l.Key); PlacementCodec.WriteStr(b, l.EditorId); b.Write(l.Deleted); b.Write(l.Entries.Count); foreach (var x in l.Entries) Key(x); break;
                 case PackageRecord pk: b.Write((byte)4); Key(pk.Key); PlacementCodec.WriteStr(b, pk.EditorId); Keys(pk.Targets);
-                    Key(pk.Template); b.Write(pk.Data.Count); foreach (var d in pk.Data) { b.Write(d.Index); b.Write(d.Linked); Key(d.Keyword); }
+                    Key(pk.Template); b.Write(pk.Data.Count); foreach (var d in pk.Data) { b.Write(d.Index); b.Write(d.Linked); Key(d.Keyword); Key(d.Reference); }
                     break;
                 case FormListRecord l: b.Write((byte)10); Key(l.Key); Keys(l.Items); break;
                 case AliasRecord a:
@@ -123,7 +123,7 @@ public sealed partial class AccessOrderRead
         }
         FormKey Key() => NKey() ?? throw new InvalidDataException("a key that must be there is not");
         List<FormKey> Keys() { int n = Count(rd); var l = new List<FormKey>(n); for (int i = 0; i < n; i++) l.Add(Key()); return l; }
-        List<PackageDatum> Data() { int n = Count(rd); var l = new List<PackageDatum>(n); for (int i = 0; i < n; i++) l.Add(new(rd.ReadSByte(), rd.ReadBoolean(), NKey())); return l; }
+        List<PackageDatum> Data() { int n = Count(rd); var l = new List<PackageDatum>(n); for (int i = 0; i < n; i++) l.Add(new(rd.ReadSByte(), rd.ReadBoolean(), NKey(), NKey())); return l; }
         List<FormKey?> NKeys() { int n = Count(rd); var l = new List<FormKey?>(n); for (int i = 0; i < n; i++) l.Add(NKey()); return l; }
         Vector3 Vec() => new(rd.ReadSingle(), rd.ReadSingle(), rd.ReadSingle());
 

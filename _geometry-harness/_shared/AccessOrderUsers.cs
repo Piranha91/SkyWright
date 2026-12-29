@@ -3,7 +3,7 @@ using SkyWright.Engine;
 
 namespace HarnessShared;
 
-// WHOM THE RECORDS SEND TO ONE OBJECT: its own owner, the actors a package of whom names it, and the placed actors whose link leads to it where a package of theirs targets a linked reference of that keyword.
+// WHOM THE RECORDS SEND TO ONE OBJECT: its own owner, the actors a package of whom targets it, and the placed actors whose link leads to it where a package of theirs targets a linked reference of that keyword.
 // A path runs on from marker to marker by links without a keyword (a patrol), and whoever else the records send to a marker on it counts as well. Who stands in the room says nothing of the object and is never
 // asked here. A record that names the object, or a marker on the path, in a way this does not follow to an actor leaves the users not read.
 public sealed partial class AccessOrderRead
@@ -16,6 +16,8 @@ public sealed partial class AccessOrderRead
         public readonly Dictionary<FormKey, List<(FormKey Npc, AccessUserTie Tie, bool Always)>> Holders = [];
         public readonly Dictionary<FormKey, List<(FormKey? Forced, FormKey? Unique)>> Aliases = [];
         public readonly Dictionary<FormKey, List<FormKey>> AliasPackages = [];
+        /// <summary>The packages one of whose targets is the reference itself.</summary>
+        public readonly Dictionary<FormKey, HashSet<FormKey>> TargetedBy = [];
         /// <summary>By package, and by placed actor with how: the linked references targeted, each by its keyword (null key: the one without).</summary>
         public readonly Dictionary<FormKey, HashSet<FormKey>> Targets = [];
         public readonly Dictionary<FormKey, List<(AccessUserTie Tie, HashSet<FormKey> Links)>> GoesTo = [];
@@ -29,6 +31,9 @@ public sealed partial class AccessOrderRead
         var ix = new UserIndex(PlacedActors(set).Values.Where(r => r.Base is not null).OrderBy(r => r.FormKey.ToString(), StringComparer.Ordinal).ToLookup(r => r.Base!.Value));
         foreach (var (from, versions) in _links)
             foreach (var l in versions[^1].Links.Distinct()) Note(ix.Into, l.Reference, (from, l.Keyword));
+        foreach (var pack in _packageData.Keys)
+            foreach (var d in TargetsOf(pack))
+                if (d.Reference is { } r) { if (!ix.TargetedBy.TryGetValue(r, out var by)) ix.TargetedBy[r] = by = []; by.Add(pack); }
         foreach (var npc in _npcTraits.Keys)
             foreach (var tie in (AccessUserTie[])[AccessUserTie.Package, AccessUserTie.DefaultPackageList])
             {
@@ -78,14 +83,18 @@ public sealed partial class AccessOrderRead
         return res ?? [];
     }
 
-    /// <summary>The linked references a package targets (<see cref="FormKey.Null"/>: the one without a keyword): the value it writes at an index, its template's only at an index it does not write.</summary>
-    HashSet<FormKey> LinkTargets(UserIndex ix, FormKey pack)
+    /// <summary>What a package targets: the value it writes at an index, its template's only at an index it does not write.</summary>
+    List<PackageDatum> TargetsOf(FormKey pack)
     {
         var at = new Dictionary<sbyte, PackageDatum>(); var met = new HashSet<FormKey>();
         for (FormKey? k = pack; k is { } x && met.Add(x) && _packageData.TryGetValue(x, out var versions); k = versions[^1].Template)
             foreach (var d in versions[^1].Data) at.TryAdd(d.Index, d);
-        return ix.Targets[pack] = at.Values.Where(d => d.Linked).Select(d => d.Keyword ?? FormKey.Null).ToHashSet();
+        return [.. at.Values.Where(d => d.Linked || d.Reference is not null)];
     }
+
+    /// <summary>The linked references a package targets, each by its keyword (<see cref="FormKey.Null"/>: the one without).</summary>
+    HashSet<FormKey> LinkTargets(UserIndex ix, FormKey pack) =>
+        ix.Targets.TryGetValue(pack, out var had) ? had : ix.Targets[pack] = TargetsOf(pack).Where(d => d.Linked).Select(d => d.Keyword ?? FormKey.Null).ToHashSet();
 
     /// <summary>Which packages of a placed actor target a linked reference of this keyword, by how it comes to hold them.</summary>
     IEnumerable<AccessUserTie> TiesBy(UserIndex ix, PlacedRef actor, FormKey? keyword)
@@ -138,9 +147,10 @@ public sealed partial class AccessOrderRead
             var way = at == target ? AccessUserWay.Object : AccessUserWay.Path;
             if (LastOf(at) is { } last && _owners.TryGetValue((last.P, at), out var owned))
                 if (_npcTraits.ContainsKey(owned.By)) User(Unplaced(owned.By), false, AccessUserTie.Owner, way); else unread = true;
+            var targeting = ix.TargetedBy.GetValueOrDefault(at) ?? [];
             foreach (var (p, by, package) in _namedBy.GetValueOrDefault(at) ?? [])
-                if (_naming[by][^1] != p) continue;          // a later version of that record decides
-                else if (package) Runs(by, way); else unread = true;
+                if (_naming[by][^1] == p && !(package && targeting.Contains(by))) unread = true;   // the winning version names it, and in no target: in a condition, a place to stay near, a script's property
+            foreach (var pack in targeting) Runs(pack, way);
             foreach (var (from, keyword) in ix.Into.GetValueOrDefault(at) ?? [])
                 if (PlacedActors(set).TryGetValue(from, out var actor))
                 {
