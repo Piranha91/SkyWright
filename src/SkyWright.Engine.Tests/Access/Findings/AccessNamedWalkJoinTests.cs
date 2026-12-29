@@ -153,4 +153,33 @@ public class AccessNamedWalkJoinTests
         var node = JsonNode.Parse(AccessJoinFile.Write(Saved()))!; node["join"]!["clearInRoom"] = new JsonArray((JsonNode?)null);
         Assert.Equal(AccessJoinFile.Damaged, AccessJoinFile.Read(node.ToJsonString()).Refusal);
     }
+
+    const string FarmHouse = "Lylvieve Family's House", TheFarm = "013A7E:Skyrim.esm";
+    static AccessNames WithTheFarm(bool named) => new(new Dictionary<string, AccessNamed> { [Inn] = new("Four Shields Tavern", null), ["026F13:Skyrim.esm"] = new("Julienne Lylvieve", null), [Alone] = new(null, "SweepIdleMarker"), ["013DD2:Skyrim.esm"] = new("Wooden Door", null),
+        [TheFarm] = new(named ? FarmHouse : null, "DragonBridgeFarm") });
+    static NotAssessedReason Outdoors(string place) => NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("object", "FarmhouseLDoor01 (013DD2:Skyrim.esm)"), ("place", place), ("target", $"SweepIdleMarker ({Alone})"));
+    static readonly NotAssessedReason SwitchedOff = NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", "JulienneLylvieve (026F13:Skyrim.esm)"), ("start", "DragonBridgeFarm"), ("target", $"SweepIdleMarker ({Alone})"));
+    static AccessCheckResult OneWalk(string startsIn, NotAssessedReason why) => Of(InRoom(Alone, Julienne(Alone) with { StartsIn = startsIn, Why = why }));
+
+    /// <summary>The room a named NPC starts in has one name in the sentences about its walk: the scan's, where the reason speaks of the very room the start was saved with. Another room, a start saved without its room and a room without a name keep the editor id.</summary>
+    [Theory]
+    [InlineData("the start", true, Farm, FarmHouse, FarmHouse)] [InlineData("the start, switched off", true, Farm, FarmHouse, FarmHouse)] [InlineData("a room whose id begins alike", true, Farm, FarmHouse, "DragonBridgeFarmCellar")]
+    [InlineData("the start", false, Farm, "DragonBridgeFarm", "DragonBridgeFarm")] [InlineData("the start", true, "DragonBridgeFarm", "DragonBridgeFarm", "DragonBridgeFarm")]
+    public void The_room_a_named_walk_starts_in_has_one_name(string what, bool named, string startsIn, string from, string place)
+    {
+        var why = what == "the start, switched off" ? SwitchedOff : Outdoors(what == "the start" ? "DragonBridgeFarm" : "DragonBridgeFarmCellar");
+        string said = what == "the start, switched off" ? $"Julienne Lylvieve is placed in {place} and is switched off there when the room loads, so there is no walk to SweepIdleMarker to measure yet. Whether Julienne Lylvieve gets to SweepIdleMarker depends on what switches Julienne Lylvieve on later, such as a quest or a script, and where Julienne Lylvieve stands then."
+            : $"The way from {place} to SweepIdleMarker continues outdoors through Wooden Door. Whether SweepIdleMarker can be reached that way depends on the walk outdoors to another door.";
+        Assert.Equal([$"{Alone} 1/0/0: {InThisRoom}Julienne Lylvieve owns SweepIdleMarker. The walk of Julienne Lylvieve from {from} is not assessed: {said}"], Listed(AccessJoinStep.Make(File(OneWalk(startsIn, why)), NoPlayer, [], WithTheFarm(named))));
+    }
+
+    /// <summary>A file of another version that calls that room by two names still matches, and is shown with this version's sentence; one this version wrote does not say that.</summary>
+    [Theory]
+    [InlineData(AccessWriter.Another, null)] [InlineData(AccessWriter.Unknown, null)] [InlineData(AccessWriter.Same, "a sentence in it is not the one this version writes for the same results")]
+    public void A_sentence_with_two_names_for_one_room_is_accepted_from_another_version_only(AccessWriter writer, string? said)
+    {
+        var npc = File(OneWalk(Farm, Outdoors("DragonBridgeFarm"))); var saved = AccessJoinStep.Make(npc, NoPlayer, [], WithTheFarm(true)); var node = JsonNode.Parse(AccessJoinFile.Write(saved))!;
+        node["join"]!["clearInRoom"]!.AsArray().Single()!["words"] = InThisRoom + "Julienne Lylvieve owns SweepIdleMarker. The walk of Julienne Lylvieve from Lylvieve Family's House is not assessed: The way from DragonBridgeFarm to SweepIdleMarker continues outdoors through Wooden Door. Whether SweepIdleMarker can be reached that way depends on the walk outdoors to another door.";
+        Assert.Equal(said, AccessJoinCheck.Disagreement(node.ToJsonString(), saved, new Dictionary<AccessCheckKind, string?> { [npc.Kind] = npc.ResultText }, WithTheFarm(true), writer));
+    }
 }

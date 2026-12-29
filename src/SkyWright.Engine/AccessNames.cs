@@ -127,6 +127,18 @@ public sealed class AccessNames
     public string PlainAbout(string text, AccessNamedElsewhere about) =>
         Plain(HasName(about.Actor) ? text.Replace(about.Name, _records[about.Actor.Trim()].Name!.Trim(), StringComparison.Ordinal) : text, about.Why, about.Name);
 
+    /// <summary>The reason to say where it speaks of one known room, <paramref name="cell"/>: a check saves a room in a reason by its editor id alone (<paramref name="savedAs"/>), and a place or start that is this very id is called by the room's name.
+    /// Another room, and a room without a name in the game, stay as they are saved; so does <paramref name="why"/> itself.</summary>
+    internal NotAssessedReason InRoom(NotAssessedReason why, string? savedAs, string cell)
+    {
+        bool Its(KeyValuePair<string, string> p) => p.Key is "place" or "start" && p.Value == savedAs;
+        return string.IsNullOrWhiteSpace(savedAs) || !HasName(cell) || !why.Parts.Any(Its) ? why : why.With([.. why.Parts.Select(p => (p.Key, Its(p) ? Place(cell) : p.Value))]);
+    }
+
+    /// <summary>A named NPC's walk to say, whose reason calls the room it starts in as the start itself is called: the check saves that start as "editor id (form key)".</summary>
+    internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) =>
+        walk.Why is { } why && walk.StartsIn is { } start && IdAndKey.Match(start) is { Success: true } m && m.Length == start.Length ? walk with { Why = InRoom(why, m.Groups["id"].Value, m.Groups["key"].Value) } : walk;
+
     /// <summary>As <see cref="Plain(string)"/>, for a text about <paramref name="why"/> or about a use by <paramref name="actor"/>: an NPC whose key stands alone there is called an NPC from the plugin that adds it, and no object.</summary>
     public string Plain(string text, NotAssessedReason? why, string? actor = null)
     {

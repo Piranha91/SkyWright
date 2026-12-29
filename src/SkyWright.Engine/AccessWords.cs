@@ -21,7 +21,7 @@ public sealed record AccessClearInRoom(AccessUse Use, string Cell, IReadOnlyList
     /// <summary>The interaction as it stands, or null where it is a full clearance or none.</summary>
     internal static AccessClearInRoom? Of(AccessUseResult u, AccessWords words)
     {
-        var said = AccessStanding.Said(u); if (said.Count == 0) return null;
+        var said = AccessStanding.Said(u with { NamedElsewhere = [.. u.NamedElsewhere.Select(words.FromItsRoom)] }); if (said.Count == 0) return null;
         IReadOnlyList<string> Who(Func<AccessNamedElsewhere, bool> which) => [.. said.Select(s => s.About).OfType<AccessNamedElsewhere>().Where(which).Select(n => AccessIdentity.Key(n.Actor, "named NPC"))];
         return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said)) { TargetName = u.TargetName };
     }
@@ -418,6 +418,8 @@ public sealed class AccessWords
         return $"{n} {(other ? "other " : "")}NPC interaction{(n == 1 ? " was" : "s were")} measured clear inside {(n == 1 ? "its" : "their")} room, while {TheNamedWalk} {(open ? "could not be judged" : "is blocked")}{also}; "
             + $"{(n == 1 ? "it" : "each")} is listed with that NPC{(open ? " and the reason" : "")}.";
     }
+
+    internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) => _names.FromItsRoom(walk);
 
     /// <summary>For whom an interaction is clear and what is known of each named NPC's walk, as a modder reads it.</summary>
     internal string InRoomOnly(IReadOnlyList<(string Text, AccessNamedElsewhere? About)> said) => string.Join(" ", said.Select(s => s.About is { } npc ? _names.PlainAbout(s.Text, npc) : _names.Plain(s.Text)));
