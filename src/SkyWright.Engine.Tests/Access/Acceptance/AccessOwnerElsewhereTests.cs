@@ -4,6 +4,7 @@ using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Findings;
 using SkyWright.TestKit;
 using Xunit;
 
@@ -148,6 +149,11 @@ public class AccessOwnerElsewhereTests
         Assert.Equal((AccessOutcomeKind.Accessible, 131f), (clear.Outcome.Kind, clear.HeadRoom?.WalksUnderFrom)); Assert.DoesNotContain("Player", clear.HeadRoom!.Body, StringComparison.Ordinal);
         Assert.Matches(@"^The player owns \w+\. This check judges NPCs only\.$", Plain(Assert.Single(clear.Covers, c => c.Contains("layer", StringComparison.Ordinal))));
         Assert.Null(clear.Headline); Assert.True(AccessStanding.Settled(clear)); Assert.Equal((Skyrim(PlayerNpc).ToString(), true), (Assert.Single(clear.NamedElsewhere).Actor, clear.NamedElsewhere[0].Owner));
+        // as the app reads it, and as an earlier warning about it is checked again: clear, with no limit
+        var read = AccessJoinFile.Read(AccessJoinFile.Write(AccessNamedWalkCase.Saved(AccessNamedWalkCase.Of(clear)))).Saved!.Join; Assert.Empty(read.ClearInRoom!); Assert.Equal((1, "The approach was measured clear for 1 NPC interaction; the player check did not run."), (read.KeepsAccess.Count, read.Words!.KeepAccess));
+        var lost = ResultBuilder.Npcs().Lost(clear.Use, new ResultBuilder.Rep([ResultBuilder.Ref("000B01", "Wall.esp")])).Build(); lost = lost with { Uses = [.. lost.Uses.Select(x => x with { Cell = clear.Cell })] };
+        var again = AccessJoinStep.Recheck(AccessJoinFile.Write(AccessNamedWalkCase.Saved(lost)), AccessNamedWalkCase.File(AccessNamedWalkCase.Of(clear)), AccessNamedWalkCase.NoPlayer, names: AccessNamedWalkCase.Names).Saved!.Recheck;
+        Assert.Equal(AccessMemberState.ClearAgain, Assert.Single(again.Members).State); Assert.DoesNotContain("layer", again.Members[0].Words, StringComparison.Ordinal); Assert.DoesNotContain("inside its room only", Assert.Single(again.Warnings).Words, StringComparison.Ordinal);
         var low = Judged("Owq" + tag, 130, Player(_ => Skyrim(PlayerNpc), height)); Assert.Equal(NotAssessedCode.NpcHeadRoomUnmeasured, Over(low).Code);
         Assert.Matches(@"^The player owns \w+\. This check judges NPCs only; head room was checked for the tallest playable adult of default height\.$", Plain(Assert.Single(low.Covers, c => c.Contains("layer", StringComparison.Ordinal))));
     }

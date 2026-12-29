@@ -204,6 +204,9 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     /// <summary>Nothing says whether the walk gets there: none was measured, or it is not assessed, or a mod changed the target's state.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => !IsPlayer && Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
 
+    /// <summary>The walk is said beside a use that works for its room, and the names it says are looked up: it is open or blocked. The one condition for both; the player has no walk to say.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsSaid => IsOpen || IsBlocked;
+
     /// <summary>The walk is blocked, and was not in a load order it was compared with.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool WasOpenBefore => Outcome is AccessOutcomeKind.Lost or AccessOutcomeKind.ClosedByEachAlone;
 
@@ -250,7 +253,7 @@ public static class AccessStanding
     /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it. Empty where the use is a full clearance, or none.</summary>
     public static IReadOnlyList<(string Text, AccessNamedElsewhere? About)> Said(AccessUseResult u)
     {
-        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => !n.HasAWay).ToList() is not { Count: > 0 } left) return [];
+        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => n.IsSaid).ToList() is not { Count: > 0 } left) return [];
         string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
         return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n))];
     }

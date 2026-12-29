@@ -18,11 +18,20 @@ public static partial class SelfTestFinalize
         OtherRegistryCase();
         foreach (string walk in new[] { "open", "blocked", "clear" }) NamedWalkCase(ka, walk);
         foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm", "000007:Base.esm" }) PlayerCase(ka, actor);
+        foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm" }) PlayersOwnCase(ka, actor);
     }
 
     // The player is two records of Skyrim.esm and no other plugin's record of the same number (AccessPlayer): the game's own name for the player is not looked up, an NPC's is.
     static void PlayerCase(PyDict ka, string actor) => Case($"names: {actor}, named beside an interaction that works, is {(actor.EndsWith("Skyrim.esm", StringComparison.Ordinal) ? "not looked up: it is the player" : "looked up: it is an NPC")}", () => AccessBundle(ka, dir =>
         Same("whether its name is asked for", NamesEnrichment.AccessKeys(PyJson.Loads(ClearBeside(File.ReadAllText(Directory.EnumerateFiles(dir, "npc-access.json", SearchOption.AllDirectories).Single()), [(actor, "Someone (" + actor + ")", null, null)]))).Contains(actor).ToString(), (!actor.EndsWith("Skyrim.esm", StringComparison.Ordinal)).ToString())));
+
+    // An object only the player owns: the player is no NPC and has no walk, so the interaction is a full clearance. No name is looked up for a row, and there is none.
+    static void PlayersOwnCase(PyDict ka, string actor) => Case($"bundle: an interaction that works and has {actor}, the player, beside it is a full clearance: no row, and no name looked up for one", () => AccessBundle(ka, dir =>
+    {
+        string asked = string.Join("; ", Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "enrichment", "names", "names.json"))).Get("access")).Select(p => p.Key));
+        if (AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel)).Saved is not { } saved) return "the joined file does not read back";
+        return Same("the names read for the access sentences", asked, "") ?? Same("the rows clear inside their room only", saved.Join.ClearInRoom.Count.ToString(), "0") ?? Same("the headline", saved.Join.Words!.KeepAccess.Split(';')[0], "The approach was measured clear for 1 NPC interaction");
+    }, npc: made => ClearBeside(made, [(actor, "Player (" + actor + ")", null, null)])));
 
     // A result whose one interaction works for its room, with these NPCs named for it.
     static string ClearBeside(string made, (string Actor, string Name, string? From, AccessOutcomeKind? Outcome)[] named)
@@ -41,10 +50,10 @@ public static partial class SelfTestFinalize
         string row = saved.Join.ClearInRoom is [var only] ? only.Words : "";
         const string named = "Accessible in this room. An actor is named for Rock (renamed). The walk of An actor from Cell One ";
         return Same("the names read for the access sentences", asked, walk == "clear" ? "" : "000C01:Base.esm Cell One; 000C02:Base.esm -; 000D01:Base.esm Rock (renamed); 000D05:Base.esm An actor")
-            ?? Same("the row", row, walk switch { "clear" => "", "open" => named + "was not checked, because the scan has no answer for it. Player is named for Rock (renamed). The walk of Player was not checked, because no plugin of this load order places Player, so there is no start to walk from.",
+            ?? Same("the row", row, walk switch { "clear" => "", "open" => named + "was not checked, because the scan has no answer for it.",
                 _ => named + "was measured and is blocked, and was already blocked before these mods." });
     }, npc: made => ClearBeside(made, [("000D05:Base.esm", "AnActor (000104:Base.esm)", "CellOne (000C01:Base.esm)", walk switch { "open" => null, "blocked" => AccessOutcomeKind.AlreadyOutOfReachBefore, _ => AccessOutcomeKind.Accessible }),
-        // the player as a named NPC keeps the word the check wrote: the game's own name for that record is another
+        // the player beside an NPC whose walk is said has no walk, so the row says nothing of the player
         .. walk == "open" ? [("000007:Skyrim.esm", "Player (000007:Skyrim.esm)", (string?)null, (AccessOutcomeKind?)null)] : Array.Empty<(string, string, string?, AccessOutcomeKind?)>()])));
 
     // The whole bundle command over a run whose NPC access check completed: the known answers' run, with its switch check made

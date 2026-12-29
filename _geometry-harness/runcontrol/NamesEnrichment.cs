@@ -51,10 +51,10 @@ public static class NamesEnrichment
         {
             if (Ev.Eq(Ev.OrEmpty(Ev.G(u, "outcome")).Get("kind"), nameof(SkyWright.Engine.AccessOutcomeKind.Accessible)))
             {
-                var said = Ev.Items(Ev.G(u, "namedElsewhere")).Where(n => !GetsThere(Ev.G(n, "outcome"))).ToList();
+                var said = Ev.Items(Ev.G(u, "namedElsewhere")).Where(IsSaid).ToList();
                 if (said.Count == 0) continue;
                 foreach (var v in said.SelectMany(n => new[] { Ev.G(n, "actor"), SkyWright.Engine.AccessNames.RoomOf(Ev.G(n, "startsIn") as string) }).Append(Ev.G(Ev.G(u, "use"), "target")).Append(Ev.G(u, "cell")))
-                    if (IsFormKey(v) && !SkyWright.Engine.AccessPlayer.Is((string)v!)) yield return (string)v!;
+                    if (IsFormKey(v)) yield return (string)v!;
                 continue;
             }
             var use = Ev.OrEmpty(Ev.G(u, "use"));
@@ -65,9 +65,9 @@ public static class NamesEnrichment
         }
     }
 
-    // a named NPC's walk with this saved outcome reaches its target, so no row says it (AccessNamedElsewhere.HasAWay)
-    static bool GetsThere(object? outcome) =>
-        Enum.TryParse<SkyWright.Engine.AccessOutcomeKind>(outcome as string, out var kind) && new SkyWright.Engine.AccessNamedElsewhere("", "", "", "", null, false, null, kind, null).HasAWay;
+    // whether a row says the walk of this saved named NPC, asked of the one rule for it (AccessNamedElsewhere.IsSaid); an outcome that cannot be read is no answer, so the walk is open
+    static bool IsSaid(object? named) => new SkyWright.Engine.AccessNamedElsewhere(Ev.G(named, "actor") as string ?? "", "", "", "", null, false, null,
+        Enum.TryParse<SkyWright.Engine.AccessOutcomeKind>(Ev.G(named, "outcome") as string, out var kind) ? kind : null, null).IsSaid;
 
     static readonly string[] AccessResultKinds = [nameof(SkyWright.Engine.AccessCheckKind.NpcAccess), nameof(SkyWright.Engine.AccessCheckKind.PlayerAccess)];
 

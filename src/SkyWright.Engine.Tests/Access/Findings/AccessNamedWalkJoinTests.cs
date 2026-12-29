@@ -75,13 +75,20 @@ public class AccessNamedWalkJoinTests
                      Listed(Saved(Of(InRoom(Alone, owner)))));
     }
 
-    /// <summary>The check records the player as an owner like any other, without a start, so such an object counts as clear inside its room in the check's own count, on its page and here alike.</summary>
-    [Fact]
-    public void The_player_as_owner_is_said_as_the_check_records_it()
+    /// <summary>The player, by either record of the game's own plugin, is no NPC: an object only the player owns is clear for everybody, in the counts, in the list and when an earlier warning is checked again. The same number in another plugin is an NPC.</summary>
+    [Theory]
+    [InlineData("000007:Skyrim.esm", true)] [InlineData("000014:Skyrim.esm", true)] [InlineData("000007:Other.esp", false)] [InlineData("000014:Other.esp", false)]
+    public void An_object_only_the_player_owns_is_a_full_clearance_on_reading_and_on_a_recheck(string owner, bool player)
     {
-        var use = InRoom(Alone, ThePlayer(Alone)); Assert.True(AccessStanding.IsOpen(use)); var saved = Saved(Of(use));
-        Assert.Equal("1 NPC interaction was measured clear inside its room, while the walk of an NPC who owns the object or is named for it could not be judged; it is listed with that NPC and the reason. The player check did not run.", saved.Join.Words!.KeepAccess);
-        Assert.Equal([$"{Alone} 1/0/0: {InThisRoom}Player owns SweepIdleMarker. The walk of Player was not checked, because no plugin of this load order places Player, so there is no start to walk from."], Listed(saved));
+        var use = InRoom(Alone, ThePlayer(Alone) with { Actor = owner }); Assert.Equal(!player, AccessStanding.IsOpen(use));
+        var whole = Saved(Of(InRoom(Alone))); var saved = AccessJoinFile.Read(AccessJoinFile.Write(Saved(Of(use)))).Saved!;
+        Assert.Equal(player ? [] : [$"{Alone} 1/0/0: {InThisRoom}Player owns SweepIdleMarker. The walk of Player was not checked, because no plugin of this load order places Player, so there is no start to walk from."], Listed(saved));
+        Assert.Equal(player, whole.Join.Words!.KeepAccess == saved.Join.Words!.KeepAccess);
+        var before = AccessJoinFile.Write(Saved(There(ResultBuilder.Npcs().Lost(Use(Alone), new Rep([Ref("000B01", "Wall.esp")], Restores: [Blocks(Ref("000B01", "Wall.esp"))])))));
+        AccessRecheckResult Again(AccessUseResult now) => AccessJoinStep.Recheck(before, File(Of(now)), NoPlayer, names: Names).Saved!.Recheck;
+        var (plain, his) = (Again(InRoom(Alone)), Again(use));
+        Assert.Equal("NPCs can walk to SweepIdleMarker in Four Shields Tavern again.", Assert.Single(plain.Members).Words);
+        Assert.Equal(player, plain.Members[0].Words == Assert.Single(his.Members).Words); Assert.Equal(player, Assert.Single(plain.Warnings).Words == Assert.Single(his.Warnings).Words);
     }
 
     /// <summary>What the builder makes, in this room.</summary>
