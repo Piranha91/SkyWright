@@ -46,4 +46,16 @@ public class AccessObjectCountTests
         Assert.Equal(Sides("Noble Chair", "has", "the"), one.Words.Text);
         Assert.Equal(2, one.Uses.Count);
     }
+
+    /// <summary>A saved sentence that counted the interactions with its objects: a file another version wrote is accepted, and what is shown is remade; from this version it is a defect. Unchanged, the file agrees whoever wrote it.</summary>
+    [Theory]
+    [InlineData(AccessWriter.Another, false)] [InlineData(AccessWriter.Unknown, false)] [InlineData(AccessWriter.Same, true)]
+    public void A_sentence_that_counted_interactions_is_accepted_from_another_version_only(AccessWriter writer, bool defect)
+    {
+        var npc = AccessNamedWalkCase.File(Npcs().Use(Open(Npc("000A01"), "Noble Chair (000A01:Chairs.esp)")).Use(Open(Npc("000A01") with { ActorOrClass = "000E01:People.esp" }, "Noble Chair (000A01:Chairs.esp)")).Use(Open(Npc("000A03"), "Bench (000A03:Chairs.esp)")).Build());
+        var made = AccessJoinStep.Make(npc, AccessNamedWalkCase.NoPlayer, [], Names); string file = AccessJoinFile.Write(made), old = file.Replace("These 2 objects have entry flags", "These 3 objects have entry flags", StringComparison.Ordinal);
+        Assert.NotEqual(file, old);
+        string? Said(string text) => AccessJoinCheck.Disagreement(text, made, new Dictionary<AccessCheckKind, string?> { [npc.Kind] = npc.ResultText }, Names, writer);
+        Assert.Null(Said(file)); Assert.Equal(defect ? "a sentence in it is not the one this version writes for the same results" : null, Said(old));
+    }
 }
