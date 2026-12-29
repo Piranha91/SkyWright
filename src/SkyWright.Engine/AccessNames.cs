@@ -135,9 +135,14 @@ public sealed class AccessNames
         return string.IsNullOrWhiteSpace(savedAs) || !HasName(cell) || !why.Parts.Any(Its) ? why : why.With([.. why.Parts.Select(p => (p.Key, Its(p) ? Place(cell) : p.Value))]);
     }
 
+    static Match? Room(string? startsIn) => startsIn is not null && IdAndKey.Match(startsIn) is { Success: true } m && m.Length == startsIn.Length ? m : null;
+
+    /// <summary>The key of the room a named NPC starts in, from the text its start is saved as ("editor id (form key)"); null for outdoors, or where it was saved without a key.</summary>
+    public static string? RoomOf(string? startsIn) => Room(startsIn)?.Groups["key"].Value;
+
     /// <summary>A named NPC's walk to say, whose reason calls the room it starts in as the start itself is called: the check saves that start as "editor id (form key)".</summary>
     internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) =>
-        walk.Why is { } why && walk.StartsIn is { } start && IdAndKey.Match(start) is { Success: true } m && m.Length == start.Length ? walk with { Why = InRoom(why, m.Groups["id"].Value, m.Groups["key"].Value) } : walk;
+        walk.Why is { } why && Room(walk.StartsIn) is { } m ? walk with { Why = InRoom(why, m.Groups["id"].Value, m.Groups["key"].Value) } : walk;
 
     /// <summary>As <see cref="Plain(string)"/>, for a text about <paramref name="why"/> or about a use by <paramref name="actor"/>: an NPC whose key stands alone there is called an NPC from the plugin that adds it, and no object.</summary>
     public string Plain(string text, NotAssessedReason? why, string? actor = null)

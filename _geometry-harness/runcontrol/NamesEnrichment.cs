@@ -42,13 +42,21 @@ public static class NamesEnrichment
     static IEnumerable<object?> Rows(object? doc, string key) => doc is PyDict dict ? Ev.Items(dict.Get(key)) : [];
 
     // What the access sentences name (AccessNames): the object, room and NPC of every use that is not simply clear, and each
-    // placed object or base record of its repairs. A navmesh has no name and a mesh file is no record.
+    // placed object or base record of its repairs. A navmesh has no name and a mesh file is no record. A use that is clear is named only by the row that says a named NPC's walk is
+    // open or blocked: its object and room, and that NPC and the room it starts in (AccessStanding.Said).
     static IEnumerable<string> AccessKeys(object? doc)
     {
         if (doc is not PyDict r || r.Get("kind") is not string kind || !AccessResultKinds.Contains(kind)) yield break;
         foreach (var u in Ev.Items(r.Get("uses")))
         {
-            if (Ev.Eq(Ev.OrEmpty(Ev.G(u, "outcome")).Get("kind"), nameof(SkyWright.Engine.AccessOutcomeKind.Accessible))) continue;
+            if (Ev.Eq(Ev.OrEmpty(Ev.G(u, "outcome")).Get("kind"), nameof(SkyWright.Engine.AccessOutcomeKind.Accessible)))
+            {
+                var said = Ev.Items(Ev.G(u, "namedElsewhere")).Where(n => !GetsThere(Ev.G(n, "outcome"))).ToList();
+                if (said.Count == 0) continue;
+                foreach (var v in said.SelectMany(n => new[] { Ev.G(n, "actor"), SkyWright.Engine.AccessNames.RoomOf(Ev.G(n, "startsIn") as string) }).Append(Ev.G(Ev.G(u, "use"), "target")).Append(Ev.G(u, "cell")))
+                    if (IsFormKey(v) && !SkyWright.Engine.AccessIdentity.SameSlot.Equals((string)v!, SkyWright.Engine.AccessActors.PlayerRecord)) yield return (string)v!;
+                continue;
+            }
             var use = Ev.OrEmpty(Ev.G(u, "use"));
             foreach (var v in new[] { use.Get("target"), Ev.G(u, "cell"), use.Get("actorOrClass") })
                 if (IsFormKey(v)) yield return (string)v!;
@@ -56,6 +64,10 @@ public static class NamesEnrichment
                 if (!Ev.Eq(Ev.G(unit, "kind"), nameof(SkyWright.Engine.RepairUnitKind.NavmeshRecord)) && IsFormKey(Ev.G(unit, "formKey"))) yield return (string)Ev.G(unit, "formKey")!;
         }
     }
+
+    // a named NPC's walk with this saved outcome reaches its target, so no row says it (AccessNamedElsewhere.HasAWay)
+    static bool GetsThere(object? outcome) =>
+        Enum.TryParse<SkyWright.Engine.AccessOutcomeKind>(outcome as string, out var kind) && new SkyWright.Engine.AccessNamedElsewhere("", "", "", "", null, false, null, kind, null).HasAWay;
 
     static readonly string[] AccessResultKinds = [nameof(SkyWright.Engine.AccessCheckKind.NpcAccess), nameof(SkyWright.Engine.AccessCheckKind.PlayerAccess)];
 

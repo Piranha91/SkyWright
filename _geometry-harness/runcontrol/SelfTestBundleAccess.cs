@@ -16,7 +16,29 @@ public static partial class SelfTestFinalize
         AccessEarlierCases(ka);
         PlainScanCase(ka);
         OtherRegistryCase();
+        foreach (string walk in new[] { "open", "blocked", "clear" }) NamedWalkCase(ka, walk);
     }
+
+    // The one interaction is clear for its room, so nothing else of the result has its object, its room, the named NPC or the room that NPC starts in: its row says all four, unless every named walk gets there.
+    static void NamedWalkCase(PyDict ka, string walk) => Case($"bundle: the names of a named NPC's walk that is {walk} are {(walk == "clear" ? "not asked for, as no row says it" : "read, with its start and the interaction it is said with")}", () => AccessBundle(ka, dir =>
+    {
+        if (D(PyJson.LoadEvalFile(Path.Combine(dir, "manifest.json"))) is var manifest && !Ev.Str(Ev.OrEmpty(Ev.OrEmpty(manifest.Get("enrichmentStatus")).Get("names")).Get("status")).Equals("enriched", StringComparison.Ordinal)) return "the names step did not read all its records";
+        string asked = string.Join("; ", Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "enrichment", "names", "names.json"))).Get("access")).Select(p => $"{p.Key} {Ev.Str(Ev.G(p.Value, "name") ?? "-")}"));
+        if (AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel)).Saved is not { } saved) return "the joined file does not read back";
+        string row = saved.Join.ClearInRoom is [var only] ? only.Words : "";
+        const string named = "Accessible in this room. An actor is named for Rock (renamed). The walk of An actor from Cell One ";
+        return Same("the names read for the access sentences", asked, walk == "clear" ? "" : "000C01:Base.esm Cell One; 000C02:Base.esm -; 000D01:Base.esm Rock (renamed); 000D05:Base.esm An actor")
+            ?? Same("the row", row, walk switch { "clear" => "", "open" => named + "was not checked, because the scan has no answer for it. Player is named for Rock (renamed). The walk of Player was not checked, because no plugin of this load order places Player, so there is no start to walk from.",
+                _ => named + "was measured and is blocked, and was already blocked before these mods." });
+    }, npc: made =>
+    {
+        var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", "000D01:Base.esm", AccessActors.NpcsInRoom);
+        AccessNamedElsewhere By(string actor, string name, string? from, AccessOutcomeKind? outcome) => new(actor, name, use.Action, use.Target, from, false, null, outcome, null);
+        AccessNamedElsewhere his = By("000D05:Base.esm", "AnActor (000104:Base.esm)", "CellOne (000C01:Base.esm)", walk switch { "open" => null, "blocked" => AccessOutcomeKind.AlreadyOutOfReachBefore, _ => AccessOutcomeKind.Accessible });
+        // the player as a named NPC keeps the word the check wrote: the game's own name for that record is another
+        return AccessJson.Write(AccessJson.Read<AccessCheckResult>(made)! with { Uses = [new(use, "000C02:Base.esm", new(AccessOutcomeKind.Accessible, AccessStep.Completion), [], [], [], null, "self-test", [])
+            { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection), NamedElsewhere = walk == "open" ? [his, By("000007:Skyrim.esm", "Player (000007:Skyrim.esm)", null, null)] : [his] }] });
+    }));
 
     // The whole bundle command over a run whose NPC access check completed: the known answers' run, with its switch check made
     // that check. The names step and the join both run, and the joined file's sentences use the names just read.
