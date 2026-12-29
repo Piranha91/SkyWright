@@ -1,4 +1,6 @@
 using System.Numerics;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
 using SkyWright.TestKit;
 using Xunit;
@@ -571,5 +573,43 @@ public class AccessNpcUseEndsTests
         Assert.Equal(NotAssessedCode.NpcStartObstructed, e.Use.Outcome.Reason!.Code);
         var at = Assert.Single(e.AtStarts);
         Assert.Equal((vault.Key, (bool?)true), (at.Object, at.ClearWithMeasuredHeadRoom));
+    }
+
+    /// <summary>What stands at a start is asked for the NPCs and the owner of the setup the answer comes from. The guest, the only start, has a height that is known, and the vault leaves room for it; Orla, who owns the chair and starts elsewhere, has a height that could not be read, so a body that must fit her too has no top and the vault holds it at the start.
+    /// Where a mod takes the chair from her and closes the way as well, only the setup without the mod is open at the start, and its own owner is what fills the list. Where nobody ever owned it, the start is clear in both setups and the list is empty.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void What_stands_at_a_start_is_asked_for_the_owner_of_the_setup_that_is_open(bool ownerLeaves)
+    {
+        (NpcUseEnd End, FormKey Guest, FormKey Vault) Made(string name, bool owned)
+        {
+            using var s = new Scene(name);
+            var hall = s.BuildHall(outsideDoor: false);
+            var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+            s.Focus(chair);
+            var guest = s.F.Npc("Guest").Npc; AccessHeadRoomSeriesTests.Dress(s.F.Master, guest, AccessHeadRoomSeriesTests.Body("Nord woman"));
+            var placed = s.L(s.F.Master.Actor(hall, guest, new Vector3(300, 290, 0)), "guest");
+            var orla = s.F.Npc("Orla").Npc; s.F.Master.Mod.Npcs.Single(n => n.FormKey == orla).Race.SetTo(s.F.Master.NewKey());
+            s.L(s.F.Master.Actor(RealShapes.Plain(s, "Cellar"), orla, new Vector3(152, 136, 0)), "orla");
+            var cell = s.F.Master.Cell(hall);
+            if (owned) cell.Temporary.Concat(cell.Persistent).OfType<PlacedObject>().Single(o => o.FormKey == chair.Key).Owner.SetTo(orla);
+            var corner = new Vector3(100, 256, 1);
+            var vault = RealShapes.Piece(s, hall, "vault", [new(corner, new(500, 0, 1), new(500, 512, 1), AccessFixture.Static),
+                                                            new(corner, new(500, 0, 401), new(500, 512, 401), AccessFixture.Static)]);
+            var bar = s.F.Plugin("Bar");
+            // the record a move writes names no owner
+            if (ownerLeaves) { s.L(bar.Solid(hall, new Vector3(700, 256, 0), new Vector3(32, 512, 256)), "wall"); bar.Move(chair, chair.Position); }
+            else s.L(bar.Solid(hall, new Vector3(960, 100, 0), new Vector3(32, 32, 90)), "far box");
+            // the input as a scan has it, with who owns what in each setup read from the records
+            NpcUseEnd? end = null; using var store = new AccessSavedRunTests.StoreDir();
+            AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = AccessHeadRoomSeriesTests.WithShippedHeadRoom() }, judged: i => end ??= Of(s, NpcAccessUseEnds.Run(i), e => !Named(e)));
+            return (end!, placed.Key, vault.Key);
+        }
+        string tag = ownerLeaves ? "a" : "b";
+        var (nobody, _, _) = Made("Ue8" + tag, false); Assert.Equal(ownerLeaves ? AccessOutcomeKind.Lost : AccessOutcomeKind.Accessible, nobody.Use.Outcome.Kind); Assert.Empty(nobody.AtStarts);
+        var (e, guest, vault) = Made("Ue9" + tag, true);
+        Assert.Equal((AccessOutcomeKind.NotAssessed, (NotAssessedCode?)NotAssessedCode.NpcStartObstructed), (e.Use.Outcome.Kind, e.Use.Outcome.Reason?.Code));
+        var at = Assert.Single(e.AtStarts);
+        Assert.Equal((AccessStartKind.PlacedActor, guest, vault, (bool?)true), (at.StartKind, at.Start, at.Object, at.ClearWithMeasuredHeadRoom));
     }
 }
