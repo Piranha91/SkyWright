@@ -1376,6 +1376,9 @@ public static class AccessSentences
     /// <summary>Whom head room was asked for where a faction owns the object, said once per result.</summary>
     public const string FactionMembers = "For an object a faction owns, head room was checked against the faction members the plugins name, including any NPC a quest can add; a script or a distribution file (such as SPID's) can add others, which SkyWright does not read.";
 
+    /// <summary>Beside a loss measured for the room's own NPCs: whose members the use could not be judged for, and what keeps them from being known.</summary>
+    public static string OwnersNotAllKnown(string target, string faction, string gap) => $"{target} belongs to {faction}, and {gap}.";
+
     /// <summary>What is said beside an outcome for something no NPC placed in the room, no owner and no package is tied to.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",

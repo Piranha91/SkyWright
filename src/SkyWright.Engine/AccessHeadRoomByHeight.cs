@@ -88,20 +88,21 @@ static class AccessHeadRoomByHeight
 {
     /// <summary>The head room of a use by the tallest body it is judged for: the tallest playable adult's default or a taller NPC of <paramref name="actors"/>. A body the row measured keeps its own ends; for another the end it walks under from is
     /// inferred by height, and the end it is stopped at stays open. An NPC whose height was not read may be the tallest, so it leaves the use open; an empty list is judged for the default alone.
-    /// The members of a faction that owns the target ask for room and are no evidence of a stop: nothing says that one of them comes.</summary>
+    /// The members of a faction that owns the target ask for room and are no evidence of a stop: nothing says that one of them comes. What is not known of them leaves open whether there is room for the tallest, and what stops the use's own NPCs still does.</summary>
     public static AccessHeadRoomScope Of(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessPlayableHeights heights)
     {
         const string id = AccessBehaviours.NpcHeadRoom;
         var open = new AccessVerdictBand(new AccessBand(null, false, null, false), null, null);
         if (actors is null) return new(open, null, NotAssessedCode.NpcHeightUnread);
-        static bool Unread(AccessUseActor a) => a.Members is { } m ? m.Gap is not null : a.Each.Any(b => b.Walking is null);
+        static bool Unread(AccessUseActor a) => a.Members is null && a.Each.Any(b => b.Walking is null);
+        var gaps = actors.Where(a => a.Members?.Gap is not null).ToList(); string? gap = gaps.FirstOrDefault()?.Members!.Gap;
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
         var measured = cal.Entry(id).AppliesTo?.Actors ?? [];
         if (actors.FirstOrDefault(a => a.ListNotRead is not null || Unread(a)) is { } first)
         {
             bool list = first.ListNotRead is not null;
             return new(open, first, list ? NotAssessedCode.NpcListUnread : NotAssessedCode.NpcHeightUnread)
-            { OpenFor = [.. actors.Where(a => list ? a.ListNotRead is not null : a.ListNotRead is null && Unread(a)).Select(a => new AccessOpenFor(a.Name) { Faction = !list && a.Faction }).Distinct()], Tallest = Default(), FactionGap = actors.FirstOrDefault(a => a.Members?.Gap is not null)?.Members!.Gap };
+            { OpenFor = [.. actors.Where(a => list ? a.ListNotRead is not null : a.ListNotRead is null && (Unread(a) || gaps.Contains(a))).Select(a => new AccessOpenFor(a.Name) { Faction = !list && a.Faction }).Distinct()], Tallest = Default(), FactionGap = gap };
         }
         AccessHeadRoomNeed Need(AccessOpenFor name, AccessActorScope body)
         {
@@ -115,6 +116,9 @@ static class AccessHeadRoomByHeight
         var of = actors.Where(a => a.Members is null).SelectMany(a => a.Possible is { } p ? p.Bodies.Select(b => Need(AccessNpcBody.OfList(p, [b]), b.Body.Walking!)) : [Need(new(a.Name), a.Walking!)]).ToList();
         // the default adult's own stop says nothing of a shorter NPC, and a use no NPC is tied to is stopped for no one
         var stops = of.Count == 0 ? open.Band : of.Select(n => n.Verdict).Aggregate(AccessNpcBody.Both).Band;
+        if (gaps.Count > 0)
+            return new(new(stops with { Strict = null, StrictInclusive = false }, null, null), stops.Generous is null ? gaps[0] : null, stops.Generous is null ? NotAssessedCode.NpcHeightUnread : null)
+            { OpenCode = stops.Generous is null ? null : NotAssessedCode.NpcHeightUnread, OpenFor = [.. gaps.Select(a => new AccessOpenFor(a.Name) { Faction = a.Faction }).Distinct()], Needs = of, Tallest = Default(), FactionGap = gap };
         var owners = actors.SelectMany(a => a.Members?.Bodies ?? []).Select(b => Need(new(b.Name), b.Walking!)).ToList();
         AccessHeadRoomNeed? most = Default();
         AccessHeadRoomNeed? Default() => heights.Greatest is not { } tallest ? null : Need(new($"an NPC as tall as the tallest playable adult ({tallest.RaceName} from {tallest.Plugin})"),

@@ -154,6 +154,25 @@ public class AccessFactionOwnersTests
         Assert.Equal(Walks(alone), Walks(owned));
     }
 
+    /// <summary>What is not known about the owners leaves open whether there is room for the tallest of them, and nothing else: the room's own NPC is stopped, and walks, as beside an object nobody owns.
+    /// An NPC of the room whose height is not read goes on leaving everything open.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_is_not_known_of_the_owners_takes_nothing_from_the_rooms_own_NPC(bool localRead)
+    {
+        using var o = new Order(); o.NewRace(NordRace, "NordRace", 1.03f); o.Alias("Innkeeper", o.Guild, null);
+        var local = o.Npc("Local", 1, placed: false); if (localRead) local.Race.SetTo(NordRace); else local.Height = 0; o.Put(local, hall: true); var free = o.NewChair(400); var read = o.Read();
+        var alone = o.Judge(free, read); var owned = o.Judge(o.Chair, read); Assert.Equal(localRead ? 128f : null, alone.Head.Band.Band.Generous);
+        Assert.Equal((null, alone.Head.Band.Band.Generous), (owned.Head.Band.Band.Strict, owned.Head.Band.Band.Generous));
+        Assert.Equal(localRead ? null : NotAssessedCode.NpcHeightUnread, owned.Head.Code); Assert.Equal(NotAssessedCode.NpcHeightUnread, owned.Head.Code ?? owned.Head.OpenCode);
+        // the room the room's own NPC needs is as well known as before; what the use needs is not, for the owners
+        if (localRead) { var needs = alone.Head.Needs.Select(n => (n.Name.Name, n.Scale, n.Verdict.Band)).ToList(); Assert.Equal(131f, Assert.Single(needs).Band.Strict); Assert.Equal(needs, owned.Head.Needs.Select(n => (n.Name.Name, n.Scale, n.Verdict.Band))); } Assert.Null(owned.Head.Basis);
+        Assert.Contains(o.TheGuild, owned.Head.OpenFor.Select(n => n.Name)); Assert.Contains("the quest alias Innkeeper of FoQuest", owned.Head.FactionGap, StringComparison.Ordinal);
+        AccessNpcWalker Walks((AccessHeadRoomScope Head, IReadOnlyList<AccessUseActor> Actors) j) => AccessNpcWalker.Of(Shipped, j.Actors, j.Head) with { HeadRoom = null };
+        Assert.Equal(Walks(alone), Walks(owned)); Assert.Equal(alone.Head.Band.Band.Generous, AccessNpcWalker.Of(Shipped, owned.Actors, owned.Head).HeadRoom?.Generous);
+    }
+
     /// <summary>A member whose own body was measured to be stopped at a height stops nobody there: nothing says that the member comes.</summary>
     [Fact]
     public void Members_alone_are_no_evidence_of_a_stop()

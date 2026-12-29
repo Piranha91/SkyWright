@@ -96,6 +96,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         AccessVerdictBand? band = null, owners = null;
         // every NPC of the use is judged for itself; the reason names each one it stays open for
         var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band, AccessOpenFor Name)>(); var ofList = new Dictionary<string, List<AccessPossibleBody>>(StringComparer.Ordinal);
+        var ofOwners = new HashSet<AccessUseActor>(ReferenceEqualityComparer.Instance);
         foreach (var a in actors)
         {
             if (a.ListNotRead is not null) { outside.Add((a, NotAssessedCode.NpcListUnread, open, new(a.Name))); continue; }
@@ -103,10 +104,11 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
             if (a.Members is { Gap: null } its)
             {
                 foreach (var m in its.Bodies)
-                    if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } row && !row.Actors.Any(x => x.Matches(m.Walking!))) outside.Add((m, NotAssessedCode.NpcHeadRoomUnmeasured, open, new(m.Name)));
+                    if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } row && !row.Actors.Any(x => x.Matches(m.Walking!))) { ofOwners.Add(m); outside.Add((m, NotAssessedCode.NpcHeadRoomUnmeasured, open, new(m.Name))); }
                     else owners = cal.ForScope(id, new AccessScopeClaim(m.Walking!, Pace: pace)) is var needs && owners is null ? needs : Both(owners!, needs);
                 continue;
             }
+            if (a.Members is not null) { ofOwners.Add(a); outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name) { Faction = a.Faction })); continue; }
             // where a list picks the NPC, every body it can pick is asked about: the way is settled only where all of them settle it alike
             var unmeasured = new List<AccessPossibleBody>(); AccessVerdictBand? first = null; bool unread = false;
             foreach (var one in a.Possible?.Bodies ?? [new AccessPossibleBody(a, [0])])
@@ -129,6 +131,10 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         }
         if (outside.Count == 0) return band is null ? new(open, null, NotAssessedCode.NpcNoneTiedToUse) : new(band, null, null);
         var at = outside[0];
+        // only the owners are open: what stops the use's own NPCs still does
+        if (band?.Band.Generous is not null && outside.All(o => ofOwners.Contains(o.Who)))
+            return new(band with { Band = band.Band with { Strict = null, StrictInclusive = false } }, null, null)
+            { OpenCode = at.Code, FactionGap = actors.FirstOrDefault(a => a.Members?.Gap is not null)?.Members!.Gap, OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Name).Distinct()] };
         return new(at.Band, at.Who, at.Code) { FactionGap = actors.FirstOrDefault(a => a.Members?.Gap is not null)?.Members!.Gap, OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Who.Possible is { } p && o.Name.All > 0 ? OfList(p, ofList[p.List]) : o.Name).Distinct()] };
     }
 
@@ -196,8 +202,8 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 
     public static AccessNpcWalker Of(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessHeadRoomScope head)
     {
-        // the members of a faction that owns the target are not whom the walk is for
-        actors = actors?.Where(a => a.Members is not { Gap: null }).SelectMany(a => a.Each).ToList();
+        // the members of a faction that owns the target are not whom the walk is for, whether all of them are known or not
+        actors = actors?.Where(a => a.Members is null).SelectMany(a => a.Each).ToList();
         bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.Walking is { } body && is_(body));
         var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo?.Actors ?? [];
         return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))))
@@ -240,6 +246,8 @@ public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor?
     internal IReadOnlyList<AccessOpenFor> OpenAt(float height)
     {
         if (OpenCode is null) return [];
+        // open for owners alone, whatever the height
+        if (FactionGap is not null || Needs.Count == 0 && OpenFor.Count > 0) return OpenFor;
         if (Needs.Where(n => n.Verdict.Band.Strict is null).Select(n => n.Name).Distinct().ToList() is { Count: > 0 } own) return own;
         return Tallest is null || Needs.Any(n => !(n.Verdict.Band.StrictInclusive ? height >= n.Verdict.Band.Strict : height > n.Verdict.Band.Strict)) ? [] : [Tallest.Name];
     }

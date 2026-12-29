@@ -759,7 +759,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var use = c.Use;
         if (NamedForNoPerson(c) is { } nobodys) return nobodys;
         var comb = Measure(AccessArms.Combined, c);
-        bool headRoomOpen = _head.Code is not null; var judgedFor = _head.Basis;
+        bool headRoomOpen = _head.Code is not null; var openCode = _head.OpenCode; var judgedFor = _head.Basis;
+        // a loss stands on what stops the room's own NPCs: which faction's members it says nothing of, and why, is said beside it
+        string? owners = openCode == NotAssessedCode.NpcHeightUnread && _head.FactionGap is { } gap && _head.OpenFor.FirstOrDefault(o => o.Faction) is { } faction && FormKey.TryFactory(use.Target, out var owned) && Arm(AccessArms.Combined).View is { } at
+            ? AccessSentences.OwnersNotAllKnown(at.Name(owned), faction.Name, gap) : null;
         var proof = Proved(AccessArms.Combined, c, comb).Strict;
         var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
         // a use no record ties an NPC to says so, whatever its outcome
@@ -783,7 +786,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         {
             Outcome = nobody is { } said ? AtTarget(o, comb.Strict) with { TiedToNobody = said } : AtTarget(o, comb.Strict), PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
             Covers = CoverOf(c, comb.Strict?.ReachedFrom ?? []), HeadRoom = judgedFor,
-            Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : o.Kind == AccessOutcomeKind.Lost ? BlockedLandings(c) : [],
+            Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : o.Kind == AccessOutcomeKind.Lost ? owners is null ? BlockedLandings(c) : [.. BlockedLandings(c), owners] : [],
             Assessment = o.Kind switch
             {
                 AccessOutcomeKind.NotAssessed => AccessAssessment.Unassessed,
@@ -813,7 +816,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, proof!, cg), loss.From, cs, cg);
         if (cg.Failed is null)
         {
-            bool again = cs.Why is { } stop && (headRoomOpen || stop.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcDefaultHeightMissing);
+            bool again = cs.Why is { } stop && (headRoomOpen || stop.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcDefaultHeightMissing || stop.Code == openCode);
             return Done(again && input.PastHeadRoom ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp) with { WalkedPastHeadRoom = again ? input.PastHeadRoom : null };
         }
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
@@ -1070,8 +1073,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (cell is not null && NoPerson(c, actors) is { } what && view.CellOf(actors![0].Actor) is not null) return new(null, null, null) { NoPerson = what, Named = actors[0].Name };
         if (cell is not null && PresenceUnread(view, c, actors) is { } mayBe) return new(null, null, null) { Unread = mayBe };
         _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors, view.PlayableHeights);
-        // a faction whose members are known asks for room only: it is never whom a way is said to be for
-        var walkers = actors?.Where(a => a.Members is not { Gap: null }).ToList();
+        // a faction that owns the target asks for room only: it is never whom a way is said to be for
+        var walkers = actors?.Where(a => a.Members is null).ToList();
         _walkers = walkers is { Count: > 0 } ? Names([.. walkers.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(n => new AccessOpenFor(n))]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head) with { HeadRoomAside = headRoomAside };
         // the room's own starts are the NPCs the order read lists for the use; one it leaves out (a creature, a mannequin) is no start
