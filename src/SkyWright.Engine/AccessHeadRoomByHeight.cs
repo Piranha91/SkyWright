@@ -102,7 +102,7 @@ static class AccessHeadRoomByHeight
         {
             bool list = first.ListNotRead is not null;
             return new(open, first, list ? NotAssessedCode.NpcListUnread : NotAssessedCode.NpcHeightUnread)
-            { OpenFor = [.. actors.Where(a => list ? a.ListNotRead is not null : a.ListNotRead is null && (Unread(a) || gaps.Contains(a))).Select(a => new AccessOpenFor(a.Name) { Faction = !list && a.Faction }).Distinct()], Tallest = Default(), FactionGap = gap };
+            { OpenFor = [.. actors.Where(a => list ? a.ListNotRead is not null : a.ListNotRead is null && (Unread(a) || gaps.Contains(a))).Select(a => list ? new AccessOpenFor(a.Name) : AccessOpenFor.Owner(a)).Distinct()], Tallest = Default(), FactionGap = gap };
         }
         AccessHeadRoomNeed Need(AccessOpenFor name, AccessActorScope body)
         {
@@ -118,13 +118,14 @@ static class AccessHeadRoomByHeight
         var stops = of.Count == 0 ? open.Band : of.Select(n => n.Verdict).Aggregate(AccessNpcBody.Both).Band;
         if (gaps.Count > 0)
             return new(new(stops with { Strict = null, StrictInclusive = false }, null, null), stops.Generous is null ? gaps[0] : null, stops.Generous is null ? NotAssessedCode.NpcHeightUnread : null)
-            { OpenCode = stops.Generous is null ? null : NotAssessedCode.NpcHeightUnread, OpenFor = [.. gaps.Select(a => new AccessOpenFor(a.Name) { Faction = a.Faction }).Distinct()], Needs = of, Tallest = Default(), FactionGap = gap };
-        var owners = actors.SelectMany(a => a.Members?.Bodies ?? []).Select(b => Need(new(b.Name), b.Walking!)).ToList();
+            { OpenCode = stops.Generous is null ? null : NotAssessedCode.NpcHeightUnread, OpenFor = [.. gaps.Select(AccessOpenFor.Owner).Distinct()], Needs = of, Tallest = Default(), FactionGap = gap };
+        List<AccessHeadRoomNeed> Owners(bool one) => actors.Where(a => a.Members is not null && a.Faction != one).SelectMany(a => a.Members!.Bodies.Select(b => Need(new(b.Name) { Holder = one ? a.Name : null }, b.Walking!))).ToList();
         AccessHeadRoomNeed? most = Default();
         AccessHeadRoomNeed? Default() => heights.Greatest is not { } tallest ? null : Need(new($"an NPC as tall as the tallest playable adult ({tallest.RaceName} from {tallest.Plugin})"),
                         new AccessActorScope(AccessNpcBodyKind.Adult, tallest.Height, 1, 1, AccessUnderside.Flat, AccessGait.Walk) { Race = tallest.Race, RaceName = tallest.RaceName, Sex = tallest.Sex });
-        of = [.. of, .. owners];
-        var all = most is null ? of : [.. of, most];
+        // the one owner is named as what decides only where that NPC asks for more than the default adult does
+        of = [.. of, .. Owners(one: false)]; var single = Owners(one: true);
+        List<AccessHeadRoomNeed> all = most is null ? [.. of, .. single] : [.. of, most, .. single]; of = [.. of, .. single];
         var notKnown = all.Where(n => n.Verdict.Band.Strict is null).ToList();
         if (most is null || notKnown.Count > 0)
         {

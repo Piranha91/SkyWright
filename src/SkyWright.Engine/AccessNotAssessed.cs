@@ -415,6 +415,11 @@ public sealed record NotAssessedReason
     static readonly string[] HeadRoomLink = ["approach", "edge", "link", "only"];
     /// <summary>With them, the part that says a faction owns the target: a faction has no body, so what is not known is which NPC comes to use it.</summary>
     static readonly string[] HeadRoomForm = [.. HeadRoomLink, "members"];
+    /// <summary>The part that names the one NPC that owns the target and starts elsewhere, where that NPC's height was not read.</summary>
+    public const string HolderPart = "holder";
+    const string BelongsToOne = " {target} belongs to {holder}.";
+    /// <summary>Whose the target is and what is not known of them, for a faction and for one NPC alike.</summary>
+    static string Belongs(string whom) => $" {{target}} belongs to {{{whom}}}, and {{members}}.";
     public static readonly (string, string) MembersNotListed = ("members", "SkyWright didn't read any of its members");
     /// <summary>Before what keeps the members from being known: the height is enough for the tallest playable adult.</summary>
     public const string EnoughForAdults = "that is enough room for any playable adult of default height, but ";
@@ -454,6 +459,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeadRoomUnmeasured] =
         [
             .. Unlinked("", "Whether {actor}, walking there, can get under {object} depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there."),
+            // the one NPC that owns the target and starts elsewhere needs more room than was shown, alone or beside NPCs of the use: the way is not that NPC's
+            .. Unlinked(BelongsToOne, "Whether {holder} can get under {object} if {holder} comes to use {target} depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there.", withLinked: true),
+            .. Unlinked(BelongsToOne, "Whether {actor}, walking there, can get under {object} depends on how much head room the game's NPCs need, and the same goes for {holder} if {holder} comes to use {target}; nothing is said here for an NPC that runs there.", withLinked: true),
             // an NPC, or the tallest playable adult, taller than every body measured
             .. Unlinked(" The head room that {actor} would need is not known, because no walk was measured in the game for a body that tall: the tallest measured was {tallest} times the usual height, and this one is {scale} times.",
             "So whether such an NPC walks under {object} is open.", withLinked: true),
@@ -469,10 +477,15 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeightUnread] = [.. Unlinked(" The height of {actor} could not be read from the load order.",
             "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is; nothing is said here for an NPC that runs there."),
             // the target belongs to a faction, alone or beside NPCs whose height was not read
-            .. Unlinked(" {target} belongs to {actor}, and {members}.",
+            .. Unlinked(Belongs("actor"),
             "Whether an NPC who comes to use {target} can get under {object} depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.", withLinked: true),
-            .. Unlinked(" The height of {actor} could not be read from the load order. {target} belongs to {faction}, and {members}.",
-            "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and for any other NPC who comes to use {target} on which NPC that is; nothing is said here for an NPC that runs there.", withLinked: true)],
+            .. Unlinked(" The height of {actor} could not be read from the load order." + Belongs("faction"),
+            "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and for any other NPC who comes to use {target} on which NPC that is; nothing is said here for an NPC that runs there.", withLinked: true),
+            // the target belongs to one NPC who starts elsewhere, alone or beside NPCs whose height was not read
+            .. Unlinked(Belongs(HolderPart),
+            "Whether {holder} can get under {object} if {holder} comes to use {target} depends on how tall {holder} is; nothing is said here for an NPC that runs there.", withLinked: true),
+            .. Unlinked(" The height of {actor} could not be read from the load order." + Belongs(HolderPart),
+            "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and the same goes for {holder} if {holder} comes to use {target}; nothing is said here for an NPC that runs there.", withLinked: true)],
         [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" No NPC is tied to {target} in the records read.",
             "Head room was judged for no one, so whether an NPC walks under {object} depends on which NPCs come to use {target}."),
         [NotAssessedCode.NpcDefaultHeightMissing] = Unlinked(" How tall an adult NPC may be is not known, because {unread}.",
@@ -1379,6 +1392,10 @@ public static class AccessSentences
     /// <summary>Beside a loss measured for the room's own NPCs: whose members the use could not be judged for, and what keeps them from being known.</summary>
     public static string OwnersNotAllKnown(string target, string faction, string gap) => $"{target} belongs to {faction}, and {gap}.";
 
+    /// <summary>Beside a result for an object the player owns: the player is no NPC, and nothing is measured for the player here. <paramref name="headRoom"/>: the result says what room was measured over a way.</summary>
+    public static AccessSentence PlayerOwns(string target, bool headRoom) => new($"The player owns {target}.",
+        headRoom ? "This check judges NPCs only; head room was checked for the tallest playable adult of default height." : "This check judges NPCs only.");
+
     /// <summary>What is said beside an outcome for something no NPC placed in the room, no owner and no package is tied to.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",
@@ -1426,8 +1443,9 @@ public static class AccessSentences
     public static string ListHoldsNoNpc(string list, string target) => $"The records name {list} for {target}; the list holds no NPC, so there is no body to judge there.";
 
     /// <summary>What a result for the NPCs in a room leaves out: an NPC a record ties to the target who starts elsewhere. Where the same action on the target has a row for that NPC, the row is named, with why it is
-    /// not assessed where it is not; else whose walk was not followed, or that no placement of the NPC was read.</summary>
-    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, AccessOutcome Outcome)> own, AccessNamedElsewhere? walked = null)
+    /// not assessed where it is not; else whose walk was not followed, or that no placement of the NPC was read. <paramref name="room"/>: for the one NPC that owns the target, whether the head room asked for takes that NPC's height into
+    /// account; null where the NPC asks for no room here, so that the result says nothing about that NPC at all.</summary>
+    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, AccessOutcome Outcome)> own, AccessNamedElsewhere? walked = null, bool? room = null)
     {
         string tie = owner && namedBy is not null ? $"owns {target} and is named for it by {namedBy}" : owner ? $"owns {target}" : $"is named for {target}{(namedBy is null ? "" : $" by {namedBy}")}";
         string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and starts in {startsIn}.")}";
@@ -1438,7 +1456,8 @@ public static class AccessSentences
             : own.Count > 1 ? new(starts, $"{name} has {own.Count} rows of its own. {string.Join(" ", own.Select(r => $"Through {r.Package ?? "no package"} it {One(r.Outcome)}"))}")
             : walked?.Outcome is { } o ? new(starts, (namedBy is null ? $"No package or quest alias read in this scan sends {name} there for this action. " : "")
                 + (walked.HasAWay ? $"The way from there is clear for {name}; that {name} takes it is not said." : o == AccessOutcomeKind.StateChanged ? $"The way from there {AccessStanding.TargetChanged(name, target)}" : o == AccessOutcomeKind.NotAssessed ? $"The way from there is not assessed: {walked.Why!.Sentence}" : $"The way from there was measured and is blocked for {name}."))
-            : new(starts, startsIn is null ? $"This result says nothing about {name}." : $"The walk of {name} from there was not followed, so this result says nothing about {name}.");
+            : new(starts, (startsIn is null ? $"This result says nothing about {(room is null ? "" : "a walk of ")}{name}" : $"The walk of {name} from there was not followed, so this result says nothing about {(room is null ? name : "that walk")}")
+                + (room == true ? $"; the head room it asks for takes the height of {name} into account." : "."));
     }
 
     /// <summary>The note of plan 11.7 on a use whose remaining steps pass in their own right: an object stands in front of the

@@ -401,9 +401,10 @@ sealed partial class NpcAccessRun
     /// there otherwise than by head room, or, where none does, those on the lines to the walking ground under the start.</summary>
     IReadOnlyList<NpcStartObstacle> StartObstacles(string arm, AccessCandidateUse c)
     {
-        var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, Judged(c), Arm(arm).View?.PlayableHeights);
-        var h = AccessNpcWalker.Of(_cal, Judged(c), head);
         if (Arm(arm).View is not { } view) return [];
+        // the NPCs and the owner as this setup's own records have them, as its measure takes them
+        string? there = FormKey.TryFactory(c.Use.Target, out var its) ? view.CellOf(its) : null; var listed = ActorsIn(arm, view, there, c); var whom = there is null ? listed : Here(listed, view, there, c);
+        var h = AccessNpcWalker.Of(_cal, whom, AccessNpcBody.HeadRoomSpeaksFor(_cal, WithOwner(whom, listed, view, there, c), view.PlayableHeights));
         var list = new List<NpcStartObstacle>();
         if (!AccessActors.IsToken(c.Use.ActorOrClass))
         {

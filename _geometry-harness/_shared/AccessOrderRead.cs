@@ -1145,9 +1145,14 @@ public sealed partial class AccessOrderRead
             if (LastOf(k) is { Interior: true } l && PresenceOf(k) is var e && (e.Enabled || !e.Resolved)) res.Add(l.Cell);
             if (r.Base is { } b) npcs.Add(b);
         }
+        ILookup<FormKey, PlacedRef> ByNpc(AccessOrderRead o) => o.PlacedActors(o.Combined).Values.Where(r => r.Base is not null).OrderBy(r => r.FormKey.ToString(), StringComparer.Ordinal).ToLookup(r => r.Base!.Value);
+        var (here, there) = (ByNpc(this), ByNpc(other)); var asks = new Dictionary<FormKey, bool>();
+        // an NPC that owns something asks for its room by its own body, placed or not
+        bool AsksOtherwise(FormKey owner) => asks.TryGetValue(owner, out var known) ? known
+            : asks[owner] = _npcTraits.ContainsKey(owner) && other._npcTraits.ContainsKey(owner) && OwnerKey(owner, here) != other.OwnerKey(owner, there);
         foreach (var ((p, reference), (owner, rank)) in _owners)
             if (LastOf(reference) is { Interior: true } l && l.P == p && !res.Contains(l.Cell)
-                && (npcs.Contains(owner) || (_factions.ContainsKey(owner) || other._factions.ContainsKey(owner)) && FactionMembers(owner, rank, Combined).BodiesKey != other.FactionMembers(owner, rank, other.Combined).BodiesKey)) res.Add(l.Cell);
+                && (npcs.Contains(owner) || AsksOtherwise(owner) || (_factions.ContainsKey(owner) || other._factions.ContainsKey(owner)) && FactionMembers(owner, rank, Combined).BodiesKey != other.FactionMembers(owner, rank, other.Combined).BodiesKey)) res.Add(l.Cell);
         return res;
 
         static bool NotJudged(AccessSpokenForKind kind) => kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin;
@@ -1198,8 +1203,8 @@ public sealed partial class AccessOrderRead
             {
                 var stands = placed.Values.Where(r => r.Base == owner).ToList();
                 foreach (var r in stands) Tie(r.FormKey.ToString(), r, "owner of the target");
-                // an owner no plugin places has no start: it is listed by its own record, and nothing of its body is read
-                if (stands.Count == 0) unplaced = new AccessSpokenFor(owner.ToString(), NpcName(owner, set), "owner of the target", AccessSpokenForKind.Npc, null, null) { TiedBy = AccessActorTie.Named, Owner = true };
+                // an owner no plugin places has no start: it is listed by its own record, which says what room it asks for
+                if (stands.Count == 0) unplaced = new AccessSpokenFor(owner.ToString(), NpcName(owner, set), "owner of the target", AccessSpokenForKind.Npc, null, null) { TiedBy = AccessActorTie.Named, Owner = true, AsOwner = OwnerBody(Unplaced(owner), targetName, set) };
             }
             else if (_factions.TryGetValue(owner, out var fe))
             {
@@ -1221,7 +1226,7 @@ public sealed partial class AccessOrderRead
             var namedBy = ties.Where(t => t is not ("placed in the room" or "owner of the target")).ToList();
             list.Add(Spoken(r, tie, ties.Contains("placed in the room") ? AccessActorTie.Placed : AccessActorTie.Named, set, why) with
             {
-                Owner = ties.Contains("owner of the target"), NamedBy = namedBy.Count == 0 ? null : string.Join(" and ", namedBy),
+                Owner = ties.Contains("owner of the target"), AsOwner = ties.Contains("owner of the target") ? OwnerBody(r, targetName, set) : null, NamedBy = namedBy.Count == 0 ? null : string.Join(" and ", namedBy),
                 StartsIn = LastOf(r.FormKey) is not { } at ? null : at.Interior ? $"{CellEditorId(at.Cell) ?? at.Cell.ToString()} ({at.Cell})" : "the outdoors",
             });
         }

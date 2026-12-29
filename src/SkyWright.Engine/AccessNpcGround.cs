@@ -104,11 +104,11 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
             if (a.Members is { Gap: null } its)
             {
                 foreach (var m in its.Bodies)
-                    if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } row && !row.Actors.Any(x => x.Matches(m.Walking!))) { ofOwners.Add(m); outside.Add((m, NotAssessedCode.NpcHeadRoomUnmeasured, open, new(m.Name))); }
+                    if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } row && !row.Actors.Any(x => x.Matches(m.Walking!))) { ofOwners.Add(m); outside.Add((m, NotAssessedCode.NpcHeadRoomUnmeasured, open, new(m.Name) { Holder = a.Faction ? null : a.Name })); }
                     else owners = cal.ForScope(id, new AccessScopeClaim(m.Walking!, Pace: pace)) is var needs && owners is null ? needs : Both(owners!, needs);
                 continue;
             }
-            if (a.Members is not null) { ofOwners.Add(a); outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name) { Faction = a.Faction })); continue; }
+            if (a.Members is not null) { ofOwners.Add(a); outside.Add((a, NotAssessedCode.NpcHeightUnread, open, AccessOpenFor.Owner(a))); continue; }
             // where a list picks the NPC, every body it can pick is asked about: the way is settled only where all of them settle it alike
             var unmeasured = new List<AccessPossibleBody>(); AccessVerdictBand? first = null; bool unread = false;
             foreach (var one in a.Possible?.Bodies ?? [new AccessPossibleBody(a, [0])])
@@ -258,6 +258,12 @@ public sealed record AccessOpenFor(string Name, int Open = 0, int All = 0)
 {
     /// <summary>As <see cref="AccessUseActor.Faction"/>.</summary>
     public bool Faction { get; init; }
+    /// <summary>Whether it is the one NPC that owns the target, who starts elsewhere and asks for room alone.</summary>
+    public bool OneOwner { get; init; }
+    /// <summary>The name alone of the one NPC that owns the target, whose own body is what is open here: no walk to the target is that NPC's, so no way is said to be. Null: an NPC of the use, or a faction's member.</summary>
+    public string? Holder { get; init; }
+    /// <summary>The owners of the target, a faction or one NPC, as <paramref name="a"/> stands for them.</summary>
+    internal static AccessOpenFor Owner(AccessUseActor a) => new(a.Name) { Faction = a.Faction, OneOwner = a.Members is not null && !a.Faction };
 }
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>

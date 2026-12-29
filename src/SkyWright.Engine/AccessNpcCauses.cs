@@ -356,7 +356,7 @@ sealed partial class NpcAccessRun
         notScanned = null;   // a room behind the doors that is not among the scan's rooms
         var comb = Arm(AccessArms.Combined).View!;
         var prev = Arm(baseline).View;
-        var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, Judged(c), comb.PlayableHeights);
+        var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, WithOwner(Judged(c), c.Actors, comb, c.Cell, c), comb.PlayableHeights);
         var h = AccessNpcWalker.Of(_cal, Judged(c), head);
         static HashSet<(FormKey, Vector3)> Came(IAccessArmView? v, string cell) => v is null ? [] : v.Arrivals(cell).Select(a => (a.Door, a.Point)).ToHashSet();
         if (!Came(comb, c.Cell).SetEquals(Came(prev, c.Cell))) onlyThese = false;

@@ -196,10 +196,13 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool OwnRow { get; init; }
 
     /// <summary>The walk was measured, and does not get there: a known obstruction, never the same as a walk with no answer.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => !IsOpen && !HasAWay;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => !IsPlayer && !IsOpen && !HasAWay;
+
+    /// <summary>The player, who owns the target by its record: no NPC, so no walk is missing and none is open.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsPlayer => Mutagen.Bethesda.Plugins.FormKey.TryFactory(Actor, out var k) && AccessPlayer.Is(k);
 
     /// <summary>Nothing says whether the walk gets there: none was measured, or it is not assessed, or a mod changed the target's state.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => !IsPlayer && Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
 
     /// <summary>The walk gets there; an option lost beside one that works leaves a way.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool HasAWay => Outcome is AccessOutcomeKind.Accessible or AccessOutcomeKind.PreservedWithLostOption;
@@ -241,7 +244,7 @@ public static class AccessStanding
 
     public static string? Headline(AccessUseResult u)
     {
-        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => !n.HasAWay).ToList() is not { Count: > 0 } left) return null;
+        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => n.IsOpen || n.IsBlocked).ToList() is not { Count: > 0 } left) return null;
         string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
         return $"{For(u)} {string.Join(" ", left.Select(n => Said(n, target)))}";
     }

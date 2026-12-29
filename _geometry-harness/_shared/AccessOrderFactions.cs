@@ -72,6 +72,38 @@ public sealed partial class AccessOrderRead
         return (gone ?? loop) is { } why ? (met, list, why, gone is not null) : (from, list, null, false);
     }
 
+    /// <summary>An NPC no plugin places, read by its own record.</summary>
+    static PlacedRef Unplaced(FormKey npc) => new(npc, "PlacedNpc", null, default, default, 1, npc, false, false, false);
+
+    /// <summary>Adds the bodies that can stand at <paramref name="r"/> to those of an owner, each different one once and named with <paramref name="tie"/>; the clause that says why they are not known (null: they are). An animal, a mannequin
+    /// or a body that starts dead comes to use nothing.</summary>
+    string? BodiesOf(PlacedRef r, string tie, string gapTie, PluginSet set, HashSet<string> seen, List<AccessUseActor> bodies)
+    {
+        var a = Spoken(r, "", AccessActorTie.Named, set);
+        if (a.Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin or AccessSpokenForKind.StartsDead) return null;
+        if (a.Kind == AccessSpokenForKind.NotRead || a.Possible is null && a.Height?.NotReadWhy is not null)
+        {
+            string why = a.ListNotRead ?? (a.Kind == AccessSpokenForKind.NotRead ? a.NotReadWhy : null) ?? a.Height!.NotReadWhy!;
+            foreach (var end in new[] { KindOpen, ", so its height is not read." }) if (why.EndsWith(end, StringComparison.Ordinal)) why = why[..^end.Length];
+            return $"SkyWright couldn't read the height of {a.Name}{gapTie}: {why.TrimEnd('.')}";
+        }
+        foreach (var b in a.ForCheck().Each)
+            if (seen.Add(FormattableString.Invariant($"{b.Race} {b.Sex} {b.RaceHeight:R} {b.OwnHeight:R} {b.PlacedScale:R} {b.Body}")))
+                bodies.Add(new AccessUseActor(r.FormKey, a.Name + tie, b.RaceHeight, b.OwnHeight, b.PlacedScale, AccessActorTie.Named) { Body = b.Body, Race = b.Race, RaceName = b.RaceName, Sex = b.Sex });
+        return null;
+    }
+
+    /// <summary>What the one NPC that owns an object asks of the way to it from where <paramref name="r"/> places that NPC; null for the player.</summary>
+    AccessFactionMembers? OwnerBody(PlacedRef r, string target, PluginSet set)
+    {
+        if (AccessPlayer.Is(r.Base) || AccessPlayer.Is(r.FormKey)) return null;
+        var bodies = new List<AccessUseActor>(); var gap = BodiesOf(r, $", who owns {target}", "", set, [], bodies);
+        return new(bodies, gap);
+    }
+
+    /// <summary>The same as a key, over every placement of the owner: two orders with the same key ask for the same room.</summary>
+    string OwnerKey(FormKey owner, ILookup<FormKey, PlacedRef> placed) => string.Join(" / ", (placed.Contains(owner) ? placed[owner] : [Unplaced(owner)]).Select(r => OwnerBody(r, "", Combined)?.BodiesKey).Distinct().Order(StringComparer.Ordinal));
+
     /// <summary>The bodies of the members of <paramref name="faction"/> with at least the rank an owned object asks for, each different one once, or the first thing that keeps them from all being known. A member a plugin places is
     /// read as it is placed, wherever that is; one none places, at its record's own height. Animals, mannequins and bodies that start dead own nothing they come to use.</summary>
     AccessFactionMembers FactionMembers(FormKey faction, int? rank, PluginSet set)
@@ -82,30 +114,17 @@ public sealed partial class AccessOrderRead
             if (_factionMembers.TryGetValue((set.Key, faction, asked), out var had)) return had;
             var ix = FactionsOf(set); string the = FactionName(faction); string? gap = null; var bodies = new List<AccessUseActor>(); var seen = new HashSet<string>(StringComparer.Ordinal);
             void Unknown(string why) => gap ??= $"SkyWright couldn't identify every eligible member of {the} because {why}";
-            void Add(PlacedRef r, string tie)
-            {
-                var a = Spoken(r, "", AccessActorTie.Named, set);
-                if (a.Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin or AccessSpokenForKind.StartsDead) return;
-                if (a.Kind == AccessSpokenForKind.NotRead || a.Possible is null && a.Height?.NotReadWhy is not null)
-                {
-                    string why = a.ListNotRead ?? (a.Kind == AccessSpokenForKind.NotRead ? a.NotReadWhy : null) ?? a.Height!.NotReadWhy!;
-                    foreach (var end in new[] { KindOpen, ", so its height is not read." }) if (why.EndsWith(end, StringComparison.Ordinal)) why = why[..^end.Length];
-                    gap ??= $"SkyWright couldn't read the height of {a.Name}{tie}: {why.TrimEnd('.')}"; return;
-                }
-                foreach (var b in a.ForCheck().Each)
-                    if (seen.Add(FormattableString.Invariant($"{b.Race} {b.Sex} {b.RaceHeight:R} {b.OwnHeight:R} {b.PlacedScale:R} {b.Body}")))
-                        bodies.Add(new AccessUseActor(r.FormKey, a.Name + tie, b.RaceHeight, b.OwnHeight, b.PlacedScale, AccessActorTie.Named) { Body = b.Body, Race = b.Race, RaceName = b.RaceName, Sex = b.Sex });
-            }
+            void Add(PlacedRef r, string tie) { if (BodiesOf(r, tie, tie, set, seen, bodies) is { } why) gap ??= why; }
             void AddNpc(FormKey npc, string tie)
             {
                 if (ix.Placed.Contains(npc)) foreach (var r in ix.Placed[npc]) Add(r, tie);
-                else Add(new PlacedRef(npc, "PlacedNpc", null, default, default, 1, npc, false, false, false), tie);
+                else Add(Unplaced(npc), tie);
             }
             // a faction nobody defines, or the winning plugin deletes, is not one known to be empty: what the game makes of such an owner is not read off the records
             if (!Last(_factionVersions.GetValueOrDefault(faction), x => x.P, set, out var own)) Unknown("no plugin of this setup defines that faction");
             else if (own.Deleted) Unknown($"{Names[own.P]} deletes that faction");
             foreach (var (npc, ranks, list, why) in ix.By.GetValueOrDefault(faction, []).OrderBy(x => x.Npc.ToString(), StringComparer.Ordinal))
-                if (ranks.Any(r => r >= asked))
+                if (ranks.Any(r => r >= asked) && !AccessPlayer.Is(npc))
                 {
                     if (why is not null) Unknown(why);
                     else if (ranks.All(r => r >= asked)) AddNpc(npc, $" of {the}");
@@ -114,6 +133,7 @@ public sealed partial class AccessOrderRead
             foreach (var (_, why) in ix.Unknown.OrderBy(x => x.Npc.ToString(), StringComparer.Ordinal)) Unknown(why);
             foreach (var (alias, forced, unique) in ix.Aliases.GetValueOrDefault(faction, []).OrderBy(x => x.Alias, StringComparer.Ordinal))
             {
+                if (AccessPlayer.Is(forced) || forced is null && AccessPlayer.Is(unique)) continue;
                 string tie = $", whom {alias} can put into {the}";
                 if (forced is { } f && PlacedActors(set).TryGetValue(f, out var r)) Add(r, tie);
                 else if (forced is null && unique is { } u && Last(_npcTraits.GetValueOrDefault(u), x => x.P, set, out var n) && !n.N.Deleted) AddNpc(u, tie);

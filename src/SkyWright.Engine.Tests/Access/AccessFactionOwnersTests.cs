@@ -282,6 +282,34 @@ public class AccessFactionOwnersTests
         Assert.DoesNotContain(o.Chair.Key, after.NamedTargets());
     }
 
+    static Npc PlayerRecord(Order o, FormKey key, float height)
+    { var n = new Npc(key, AccessFixture.Rel) { EditorID = "Player", Height = height, Race = new FormLink<IRaceGetter>(o.People), Configuration = new NpcConfiguration() }; o.M.Mod.Npcs.Add(n); return n; }
+
+    /// <summary>The player in a faction, by the record or by a quest's alias, adds no body and no gap: the others are judged as without the player. The same numbers in another plugin are not the player.</summary>
+    [Theory]
+    [InlineData("a member")] [InlineData("the record in an alias")] [InlineData("the reference in an alias")] [InlineData("another plugin's record")] [InlineData("another plugin's reference")]
+    public void The_player_in_a_faction_adds_no_body_and_no_gap(string how)
+    {
+        using var plain = new Order(); plain.Npc("Big", 1.2f, plain.Guild); var without = plain.Judge();
+        using var o = new Order(); o.Npc("Big", 1.2f, o.Guild); bool other = how.StartsWith("another", StringComparison.Ordinal); var plugin = other ? o.M.Mod.ModKey : new ModKey("Skyrim", ModType.Master);
+        var player = PlayerRecord(o, new FormKey(plugin, 7), 1.3f);
+        if (how is "a member" or "another plugin's record") player.Factions.Add(new RankPlacement { Faction = new FormLink<IFactionGetter>(o.Guild) });
+        else { o.Alias("Joins", o.Guild, how == "the record in an alias" ? player.FormKey : null); if (how != "the record in an alias") o.M.Mod.Quests.Single().Aliases[0].ForcedReference.SetTo(new FormKey(plugin, 0x14)); }
+        var j = o.Judge();
+        if (how == "another plugin's reference") { Unread(j, $"SkyWright couldn't identify every eligible member of {o.TheGuild} because the quest alias Joins of FoQuest gives it to an NPC the plugins do not name"); return; }
+        Assert.Equal((136f, null), Of(j)); Assert.Equal(other ? 1.3f : 1.2f, j.Head.Basis!.Scale, 4); Assert.Equal(other ? 2 : 1, j.Actors.Single(a => a.Faction).Members!.Bodies.Count);
+        if (!other) Assert.Equal((Of(without), without.Head.Basis!.Scale), (Of(j), j.Head.Basis.Scale));
+    }
+
+    /// <summary>The room of an object is judged again when its one owner has another body, though no plugin places that NPC.</summary>
+    [Fact]
+    public void An_unplaced_owner_with_another_height_is_a_change_for_the_objects_room()
+    {
+        using var o = new Order(); var ann = o.Npc("Ann", 1, placed: false); o.Owns(ann.FormKey, o.Chair);
+        var later = o.F.Plugin("Later"); var tall = (Npc)ann.DeepCopy(); tall.Height = 1.2f; later.Mod.Npcs.Add(tall); var same = o.F.Plugin("Same"); same.Mod.Npcs.Add((Npc)ann.DeepCopy());
+        AccessOrderRead before = o.Read(o.M); Assert.Contains(o.Hall.Cell, o.Read(o.M, later).RoomsWhereBodiesDiffer(before)); Assert.Empty(o.Read(o.M, same).RoomsWhereBodiesDiffer(before));
+    }
+
     [Fact]
     public void A_faction_the_winning_record_deletes_is_not_one_known_to_be_empty()
     {

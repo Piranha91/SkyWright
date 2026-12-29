@@ -99,6 +99,8 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     public bool KnownNpc { get; init; } = true;
     /// <summary>Whether it stands for the members of a faction that owns the target: no NPC itself, and none of the room's.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool Faction { get; init; }
+    /// <summary>For the one NPC that owns the target, wherever it starts: what it asks of the way to the target as its owner, by the records of this setup. Null: it owns nothing here, or it is the player.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessFactionMembers? AsOwner { get; init; }
     /// <summary>For <see cref="Faction"/>: the members' bodies. Null: the reader does not list them.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessFactionMembers? Members { get; init; }
     /// <summary>Whether the actor is there when its room loads rests on an enable chain that could not be read to its end. What it is, is a question of
@@ -127,6 +129,13 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     /// its heights were not read.</summary>
     public AccessActorScope? Walking => RaceHeight is { } race && OwnHeight is { } own
         ? new AccessActorScope(Body, race, own, PlacedScale, AccessUnderside.Flat, AccessGait.Walk) { Race = Race, RaceName = RaceName, Sex = Sex } : null;
+}
+
+/// <summary>The player's own record and reference, told by their exact keys and nothing else. The player owns things by record; no NPC check gives the player a body, a walk or a gap: the tallest playable adult stands for the room the player's races need.</summary>
+public static class AccessPlayer
+{
+    public static readonly FormKey Record = FormKey.Factory("000007:Skyrim.esm"), Reference = FormKey.Factory("000014:Skyrim.esm");
+    public static bool Is(FormKey? key) => key is { } k && (k == Record || k == Reference);
 }
 
 /// <summary>The bodies of the NPCs in a faction that owns a target, each different one once and named by one NPC that has it: those the plugins put into it, and those a quest alias can. <paramref name="Gap"/>: what keeps them from all being
@@ -232,6 +241,8 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     public bool Faction { get; init; }
     /// <summary>As <see cref="AccessUseActor.Members"/>.</summary>
     public AccessFactionMembers? Members { get; init; }
+    /// <summary>As <see cref="AccessUseActor.AsOwner"/>.</summary>
+    public AccessFactionMembers? AsOwner { get; init; }
 
     /// <summary>The actor as the NPC check takes it (plan 13.71 (4)). Where the records do not say who or whether, its heights
     /// are left unread with the reason, so no measured end is claimed for it.</summary>
@@ -239,7 +250,7 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
         {
-            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, Faction = Faction, Members = Members,
+            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, Faction = Faction, Members = Members, AsOwner = AsOwner,
             Body = Body, NotReadWhy = Possible is not null ? null : NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
             NotAPerson = Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin ? Kind : null,
             Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
