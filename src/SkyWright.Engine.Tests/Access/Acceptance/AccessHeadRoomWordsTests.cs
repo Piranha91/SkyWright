@@ -61,10 +61,21 @@ public class AccessHeadRoomWordsTests
         const string Guild = "the faction Guild (000805:A.esp)", low = "The lowest part of Beam from B.esp over an NPC's width is 130 units above the navmesh on the way to ";
         NotAssessedReason Made(NotAssessedCode code, params (string, string)[] parts) =>
             NotAssessedReason.Of(code, [("object", "Beam (000801:B.esp)"), ("mod", "B.esp"), ("height", "129.6"), ("target", target), ("chosen", "OnlyHeadRoom"), .. parts]);
-        string who = belong + " to the faction Guild, and this check does not list its members.", comes = $" can get under Beam depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.";
+        string who = belong + " to the faction Guild, and SkyWright didn't read any of its members.", comes = $" can get under Beam depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.";
         Assert.Equal($"{low}{target}. {who} Whether an NPC who comes to use {target}{comes}", Plain(Made(NotAssessedCode.NpcHeightUnread, ("actor", Guild), NotAssessedReason.MembersNotListed)));
         Assert.Contains($". {who} Whether ", Plain(Made(NotAssessedCode.NpcHeightUnread, ("actor", "Guest (000803:A.esp)"), ("faction", Guild), NotAssessedReason.MembersNotListed)), StringComparison.Ordinal);
         Assert.Contains($", and no NPC is tied to {target} in the records read.", Plain(Made(NotAssessedCode.NpcNoneTiedToUse)), StringComparison.Ordinal);
+        // the one NPC who owns them and starts elsewhere, alone and beside an NPC of the use, with a height not read and with a need not measured
+        (string, string) holder = (NotAssessedReason.HolderPart, "Orla (000810:A.esp)"), guest = ("actor", "Guest (000803:A.esp)"), unread = ("members", "SkyWright couldn't read the height of Orla (000810:A.esp): No plugin of this load order defines the race 000900:A.esp");
+        foreach (var parts in new[] { new[] { holder }, [guest, holder] })
+        {
+            Assert.Contains($". {belong} to Orla, and SkyWright couldn't read the height of Orla: No plugin of this load order defines the race ", Plain(Made(NotAssessedCode.NpcHeightUnread, [.. parts, unread])), StringComparison.Ordinal);
+            Assert.Contains($". {belong} to Orla. Whether ", Plain(Made(NotAssessedCode.NpcHeadRoomUnmeasured, parts)), StringComparison.Ordinal);
+            // the names the scan has stand in for every editor id, and nothing of the program's own is left
+            var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000810:A.esp"] = new("Orla the Tall", "Orla"), ["000803:A.esp"] = new("A Guest", "Guest"), ["000801:B.esp"] = new("Oak Beam", "Beam") });
+            string read = names.Plain(Made(NotAssessedCode.NpcHeadRoomUnmeasured, parts)); Assert.Contains($"{belong} to Orla the Tall. Whether ", read, StringComparison.Ordinal); Assert.Contains(" can get under Oak Beam ", read, StringComparison.Ordinal);
+            Assert.DoesNotMatch(@"[0-9A-Fa-f]{6}:|--[a-z]|\[|\{", read);
+        }
     }
 
     static IEnumerable<NotAssessedReason> Reasons(AccessUseResult u) => u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason!);
