@@ -42,6 +42,12 @@ public static partial class AccessUsePointWords
 
     static bool Has(NotAssessedCode code) => Own.ContainsKey(code) || NotAssessedReason.HeadRoomCodes.Contains(code);
 
+    /// <summary>What is wrong with the part of a saved reason: a value the check does not write, or the part on a reason it does not write it on; null where it is right or not there (a start has none).
+    /// Two calls write it: that of a use point, on the reasons that have words here, with either value; and that of an object in the way right where the use is entered, on <see cref="NotAssessedCode.NpcWallUnmeasured"/>, with
+    /// <see cref="NotAssessedReason.AtUse"/> alone. The step is not asked: the value follows the step the use point's own walk stopped at, and the outcome that holds the reason may give another.</summary>
+    internal static string? Damage(NotAssessedCode code, IReadOnlyDictionary<string, string> parts) =>
+        !parts.TryGetValue(NotAssessedReason.AtUsePart, out var at) || at == NotAssessedReason.AtUse && (Has(code) || code == NotAssessedCode.NpcWallUnmeasured) || at == Reached && Has(code) ? null : $"'{at}' on {code}";
+
     /// <summary>Takes the part out of <paramref name="parts"/>; null where the reason is about no use point.</summary>
     internal static string? Take(NotAssessedCode code, IDictionary<string, string> parts)
     {

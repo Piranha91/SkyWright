@@ -3,6 +3,8 @@ using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 using SkyWright.TestKit;
 using Xunit;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine.Tests.Access.Findings;
 
 namespace SkyWright.Engine.Tests.Access.Acceptance;
 
@@ -176,5 +178,51 @@ public class AccessUsePointWordsTests
         Assert.StartsWith("The lowest part of Beam (000B01:Up.esp) from Up.esp over an NPC's width is 129 units above the navmesh where Sign is used.", why!.Sentence, StringComparison.Ordinal);
         Assert.Contains("Whether an NPC walking there gets under it depends on how much head room the game's NPCs need", why.Sentence, StringComparison.Ordinal);
         Assert.Equal(why.Sentence, NotAssessedReason.FromSaved(why.Code.ToString(), why.Parts).Sentence);
+    }
+
+    static NotAssessedReason Obstructed(string? at) => NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, [("actor", "an NPC at Marker"), ("start", "Room"), ("object", "Post"), ("mod", "Upk.esp"), ("target", "Marker"),
+        .. at is null ? Array.Empty<(string, string)>() : [("at", at)]]);
+    static NotAssessedReason Wall() => NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", "Post"), ("mod", "Upk.esp"), ("width", "20"), ("target", "Marker"), ("at", "the use"));
+    static NotAssessedReason Closed() => NotAssessedReason.Of(NotAssessedCode.NpcNavmeshMissing, ("target", "Marker"), ("place", "Room"));
+
+    static AccessJoinRead Read(NotAssessedReason why, Func<string, string>? edit = null)
+    {
+        var u = new AccessUseResult(ResultBuilder.Npc("000A01"), "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, why), [], [], [], null, "test", []);
+        string file = AccessJoinFile.Write(AccessNamedWalkCase.Saved(AccessNamedWalkCase.Of(u))), edited = edit is null ? file : edit(file);
+        Assert.True(edit is null || edited != file, "the file was not altered");
+        return AccessJoinFile.Read(edited);
+    }
+
+    /// <summary>What the check writes is read back with the sentence it was saved with: a start, which has no such part, both values at a use point, and the object that stands in the way right where the use is entered.</summary>
+    [Fact]
+    public void What_the_check_writes_of_the_place_is_read_back_as_it_was_saved()
+    {
+        foreach (var why in new[] { Obstructed(null), Obstructed("the use"), Obstructed("the use, its navmesh reached"), Wall(), Closed() })
+        {
+            var read = Read(why);
+            Assert.True(read.Refusal is null, $"refused: {why.Code} at '{why.Parts.GetValueOrDefault("at")}'");
+            var got = Assert.Single(read.Saved!.Join.NotSettled).Outcome.Reason!;
+            Assert.Equal((why.Code, why.Sentence, why.Parts.GetValueOrDefault("at")), (got.Code, got.Sentence, got.Parts.GetValueOrDefault("at")));
+        }
+    }
+
+    /// <summary>A place that no scan writes is damage. Read on, it would become an NPC's start that an earlier scan had recorded, which nobody saw.</summary>
+    [Theory]
+    [InlineData("a value nobody writes at a use point")]
+    [InlineData("a value nobody writes on an object in the way")]
+    [InlineData("a use point's own value on an object in the way")]
+    [InlineData("the part on a reason that has none")]
+    public void A_saved_place_that_no_scan_writes_is_a_damaged_result(string what)
+    {
+        static Func<string, string> At(string to) => f => System.Text.RegularExpressions.Regex.Replace(f, "\"at\":(\\s*)\"the use\"", "\"at\":$1\"" + to + "\"");
+        var read = what switch
+        {
+            "a value nobody writes at a use point" => Read(Obstructed("the use"), At("nowhere")),
+            "a value nobody writes on an object in the way" => Read(Wall(), At("nowhere")),
+            "a use point's own value on an object in the way" => Read(Wall(), At("the use, its navmesh reached")),
+            _ => Read(Closed(), f => System.Text.RegularExpressions.Regex.Replace(f, "\"place\":(\\s*)\"Room\"", "\"at\": \"the use\", \"place\":$1\"Room\"")),
+        };
+        Assert.True(read.Saved is null, what + ": read as it stands");
+        Assert.Equal(AccessJoinFile.Damaged, read.Refusal);
     }
 }
