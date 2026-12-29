@@ -64,12 +64,16 @@ public sealed partial class AccessOrderRead
                     PlacementCodec.WriteStr(b, n.Traits.EditorId); Key(n.Traits.Race); Key(n.Traits.Template);
                     b.Write(n.Traits.TemplateTraits); b.Write(n.Traits.Female); b.Write(n.Traits.Height); b.Write(n.Traits.Deleted);
                     b.Write(n.Traits.TemplateFactions); b.Write(n.Traits.Factions.Count); foreach (var (f, rank) in n.Traits.Factions) { Key(f); b.Write(rank); }
+                    b.Write(n.From.PackagesFromTemplate); b.Write(n.From.ListFromTemplate); Key(n.From.List);
                     break;
                 case RaceRecord r:
                     b.Write((byte)2); Key(r.Key); PlacementCodec.WriteStr(b, r.EditorId); b.Write(r.Male); b.Write(r.Female); b.Write(r.Deleted); Keys(r.Keywords); b.Write(r.Child); b.Write(r.Playable);
                     break;
                 case LeveledNpcRecord l: b.Write((byte)3); Key(l.Key); PlacementCodec.WriteStr(b, l.EditorId); b.Write(l.Deleted); b.Write(l.Entries.Count); foreach (var x in l.Entries) Key(x); break;
-                case PackageRecord pk: b.Write((byte)4); Key(pk.Key); PlacementCodec.WriteStr(b, pk.EditorId); Keys(pk.Targets); break;
+                case PackageRecord pk: b.Write((byte)4); Key(pk.Key); PlacementCodec.WriteStr(b, pk.EditorId); Keys(pk.Targets);
+                    Key(pk.Template); b.Write(pk.Data.Count); foreach (var d in pk.Data) { b.Write(d.Index); b.Write(d.Linked); Key(d.Keyword); }
+                    break;
+                case FormListRecord l: b.Write((byte)10); Key(l.Key); Keys(l.Items); break;
                 case AliasRecord a:
                     b.Write((byte)5); Key(a.Quest); b.Write(a.Id); PlacementCodec.WriteStr(b, a.QuestEditorId); b.Write(a.Name);
                     Key(a.Forced); Key(a.Unique); Keys(a.Packages); Keys(a.Factions);
@@ -77,6 +81,7 @@ public sealed partial class AccessOrderRead
                 case FactionRecord f: b.Write((byte)6); Key(f.Key); PlacementCodec.WriteStr(b, f.EditorId); b.Write(f.Deleted); break;
                 case QuestRecord q: b.Write((byte)8); Key(q.Key); b.Write(q.Deleted); break;
                 case NpcKeywordRecord k: b.Write((byte)7); Key(k.Key); break;
+                case NamingRecord n: b.Write((byte)9); Key(n.Key); b.Write(n.Package); Keys(n.Names); break;
                 default: throw new InvalidDataException($"An extraction of {e.Name} holds a record of a kind the saved file does not know ({rec.GetType().Name}).");
             }
         b.Write(e.Cells.Count);
@@ -117,6 +122,7 @@ public sealed partial class AccessOrderRead
         }
         FormKey Key() => NKey() ?? throw new InvalidDataException("a key that must be there is not");
         List<FormKey> Keys() { int n = Count(rd); var l = new List<FormKey>(n); for (int i = 0; i < n; i++) l.Add(Key()); return l; }
+        List<PackageDatum> Data() { int n = Count(rd); var l = new List<PackageDatum>(n); for (int i = 0; i < n; i++) l.Add(new(rd.ReadSByte(), rd.ReadBoolean(), NKey())); return l; }
         List<FormKey?> NKeys() { int n = Count(rd); var l = new List<FormKey?>(n); for (int i = 0; i < n; i++) l.Add(NKey()); return l; }
         Vector3 Vec() => new(rd.ReadSingle(), rd.ReadSingle(), rd.ReadSingle());
 
@@ -137,14 +143,16 @@ public sealed partial class AccessOrderRead
         for (int i = 0; i < nr; i++)
             e.Records.Add(rd.ReadByte() switch
             {
-                1 => new NpcRecord(Key(), Keys(), new NpcTraits(PlacementCodec.ReadStr(rd), Key(), NKey(), rd.ReadBoolean(), rd.ReadBoolean(), rd.ReadSingle(), rd.ReadBoolean(), rd.ReadBoolean(), Ranks())),
+                1 => new NpcRecord(Key(), Keys(), new NpcTraits(PlacementCodec.ReadStr(rd), Key(), NKey(), rd.ReadBoolean(), rd.ReadBoolean(), rd.ReadSingle(), rd.ReadBoolean(), rd.ReadBoolean(), Ranks()), new NpcPackageSource(rd.ReadBoolean(), rd.ReadBoolean(), NKey())),
                 2 => new RaceRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadSingle(), rd.ReadSingle(), rd.ReadBoolean(), Keys(), rd.ReadBoolean(), rd.ReadBoolean()),
                 3 => new LeveledNpcRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean(), NKeys()),
-                4 => new PackageRecord(Key(), PlacementCodec.ReadStr(rd), Keys()),
+                4 => new PackageRecord(Key(), PlacementCodec.ReadStr(rd), Keys(), NKey(), Data()),
                 5 => new AliasRecord(Key(), rd.ReadUInt32(), PlacementCodec.ReadStr(rd), rd.ReadString(), NKey(), NKey(), Keys(), Keys()),
                 6 => new FactionRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean()),
                 8 => new QuestRecord(Key(), rd.ReadBoolean()),
                 7 => new NpcKeywordRecord(Key()),
+                9 => new NamingRecord(Key(), rd.ReadBoolean(), Keys()),
+                10 => new FormListRecord(Key(), Keys()),
                 var t => throw new InvalidDataException($"a record of an unknown kind ({t})"),
             });
         int nc = rd.ReadInt32();
@@ -248,7 +256,7 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 4;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for
+    const int Format = 5;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for; 5: which records name a placed reference, and which linked references an NPC's packages target
 
     public string Folder { get; } = Path.GetFullPath(folder);
     public AccessPluginCells Cells => cells;

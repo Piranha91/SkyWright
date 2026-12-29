@@ -57,6 +57,13 @@ public sealed partial class AccessOrderRead
     /// <summary>Each plugin's version of a faction and of a quest, whether that version deletes it: what an earlier plugin's version gave counts only in a setup where that version wins.</summary>
     readonly Dictionary<FormKey, List<(int P, bool Deleted)>> _factionVersions = new(), _questVersions = new();
     readonly HashSet<FormKey> _actorTypeNpc = new();
+    /// <summary>Each plugin's version of a placed reference's links; of a record that names placed references; and who names each of them (AccessOrderUsers.cs).</summary>
+    readonly Dictionary<FormKey, List<(int P, FormKey? Base, IReadOnlyList<PlacedLink> Links)>> _links = new();
+    readonly Dictionary<FormKey, List<(int P, NpcPackageSource From)>> _npcFrom = new();
+    readonly Dictionary<FormKey, List<(int P, FormKey? Template, IReadOnlyList<PackageDatum> Data)>> _packageData = new();
+    readonly Dictionary<FormKey, List<(int P, IReadOnlyList<FormKey> Items)>> _formLists = new();
+    readonly Dictionary<FormKey, List<int>> _naming = new();
+    readonly Dictionary<FormKey, List<(int P, FormKey By, bool Package)>> _namedBy = new();
     readonly Dictionary<FormKey, List<(int P, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries)>> _leveledNpcs = new();
     internal sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted,
                                      bool TemplateFactions, IReadOnlyList<(FormKey Faction, sbyte Rank)> Factions);
@@ -227,20 +234,28 @@ public sealed partial class AccessOrderRead
         static FormKey KeyOf(object record) => record switch
         {
             NpcRecord n => n.Key, RaceRecord r => r.Key, FactionRecord f => f.Key, NpcKeywordRecord k => k.Key, LeveledNpcRecord l => l.Key,
-            PackageRecord p => p.Key, AliasRecord a => a.Quest, QuestRecord q => q.Key,
+            PackageRecord p => p.Key, AliasRecord a => a.Quest, QuestRecord q => q.Key, NamingRecord n => n.Key, FormListRecord l => l.Key,
             _ => throw new ArgumentOutOfRangeException(nameof(record), record.GetType().Name, "a kind of record the reading does not keep"),
         };
     }
 
-    internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
+    internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits, NpcPackageSource From);
+    /// <summary>Whether an NPC record takes its packages, and its default package list, from its template (two flags), and the default package list it names itself.</summary>
+    internal sealed record NpcPackageSource(bool PackagesFromTemplate, bool ListFromTemplate, FormKey? List);
+    /// <summary>One value of a package's data at the index it is written at: whether it is the actor's linked reference, and of which keyword (null: the link without one).</summary>
+    internal sealed record PackageDatum(sbyte Index, bool Linked, FormKey? Keyword);
+    internal sealed record FormListRecord(FormKey Key, IReadOnlyList<FormKey> Items);
     internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child, bool Playable);
     /// <summary>One plugin's version of a levelled list of NPCs: whether that version deletes it, and what its entries name, each once (null: an entry that names nothing). No entry at all is a list known to be empty.</summary>
     internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries);
-    internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
+    internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets, FormKey? Template, IReadOnlyList<PackageDatum> Data);
     internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages, IReadOnlyList<FormKey> Factions);
     internal sealed record FactionRecord(FormKey Key, string? EditorId, bool Deleted);
     internal sealed record QuestRecord(FormKey Key, bool Deleted);
     internal sealed record NpcKeywordRecord(FormKey Key);
+    /// <summary>One plugin's version of a record that names placed references, or packages, anywhere in it but in the parts read by themselves (a placed reference's links, an NPC's packages, a quest
+    /// alias's). A version that names none is kept where an earlier plugin may have named some, so that the winning one decides.</summary>
+    internal sealed record NamingRecord(FormKey Key, bool Package, IReadOnlyList<FormKey> Names);
 
     /// <summary>Read one plugin for <paramref name="scope"/>'s reading (null: whole).</summary>
     public static PluginExtract Extract(ISkyrimModGetter mod, string name, RoomsScope? scope)
@@ -255,6 +270,7 @@ public sealed partial class AccessOrderRead
             // lock records (XLOC) and owners (XOWN) are not part of PlacementExtract's reference: read them off every placed
             // object here, interior and exterior (the exterior side of a load door carries the lock that keeps the player out)
             foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>()) ExtractRefRecord(e, r);
+            foreach (var r in mod.EnumerateMajorRecords<IPlacedGetter>()) ExtractNames(e, r);
             return e;
         }
         // a named-rooms reading: the same cells in the same order as LastSighting.Cells (PlacementExtract.CellRecords, which
@@ -270,8 +286,7 @@ public sealed partial class AccessOrderRead
             if (cp.Interior) e.LaterCells[place] = cell;
             e.Cells.Add((cp, cp.Interior ? place : -1));
             place++;
-            foreach (var r in cell.Persistent) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
-            foreach (var r in cell.Temporary) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
+            foreach (var r in cell.Persistent.Concat(cell.Temporary)) { if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o); ExtractNames(e, r); }
         }
         if (scope.ExteriorWhole) ExtractTerrain(e, mod);
         return e;
@@ -287,12 +302,43 @@ public sealed partial class AccessOrderRead
         if (r.Lock is { } lk) e.Locks.Add((r.FormKey, Lock(lk), lk.Level.ToString()));
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> CanNamePlaced = new();
+
+    /// <summary>What a record names that may be a placed reference: every link whose field can hold one (a script property's can), and for a record that is neither an NPC nor a quest the packages it names.</summary>
+    static void ExtractNames(PluginExtract e, Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter rec)
+    {
+        if (rec is not Mutagen.Bethesda.Plugins.Records.IFormLinkContainerGetter c) return;
+        // a placed reference's links are read by themselves (PlacedRef.LinkedReferences)
+        var linked = rec switch { IPlacedNpcGetter n => n.LinkedReferences, IPlacedObjectGetter o => o.LinkedReferences, _ => null };
+        // one occurrence for each of its links: another field that names the same reference is another record of it
+        var links = new Dictionary<FormKey, int>(); foreach (var x in linked ?? []) links[x.Reference.FormKey] = links.GetValueOrDefault(x.Reference.FormKey) + 1;
+        List<FormKey>? names = null;
+        if (!rec.IsDeleted) foreach (var l in c.EnumerateFormLinks())
+        {
+            if (l.FormKey.IsNull || l.FormKey == rec.FormKey) continue;
+            if (!CanNamePlaced.GetOrAdd(l.Type, static t => typeof(IPlacedGetter).IsAssignableFrom(t) || t.IsAssignableFrom(typeof(IPlacedObjectGetter)) || t.IsAssignableFrom(typeof(IPlacedNpcGetter)))
+                && !(l.Type == typeof(IPackageGetter) && rec is not (INpcGetter or IQuestGetter))) continue;
+            if (links.TryGetValue(l.FormKey, out int left) && left > 0) { links[l.FormKey] = left - 1; continue; }
+            if (names?.Contains(l.FormKey) != true) (names ??= new()).Add(l.FormKey);
+        }
+        if (names is not null || !rec.FormKey.ModKey.FileName.String.Equals(e.Name, StringComparison.OrdinalIgnoreCase)) e.Records.Add(new NamingRecord(rec.FormKey, rec is IPackageGetter, names ?? []));
+    }
+
+    /// <summary>A target names a linked reference by its keyword's record; a location does so by a raw number, of which only none (the link without a keyword) is followed.</summary>
+    static PackageDatum Datum(sbyte index, IAPackageDataGetter d) => d switch
+    {
+        IPackageDataTargetGetter { Target: IPackageTargetLinkedReferenceGetter t } => new(index, true, t.Keyword.IsNull ? null : t.Keyword.FormKey),
+        IPackageDataLocationGetter { Location.Target: ILocationFallbackGetter { Type: LocationTargetRadius.LocationType.LinkedReference, Data: 0 } } => new(index, true, null),
+        _ => new(index, false, null),
+    };
+
     static void ExtractRecords(PluginExtract e, ISkyrimModGetter mod)
     {
         foreach (var rec in mod.EnumerateMajorRecords())
         {
             if (Base(rec, e.Name) is { } b) e.Bases.Add(b);
             else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) e.OtherBases.Add(rec.FormKey);
+            if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or INavigationMeshInfoMapGetter or IWorldspaceGetter)) ExtractNames(e, rec);
             switch (rec)
             {
                 case INpcGetter npc:
@@ -300,7 +346,9 @@ public sealed partial class AccessOrderRead
                         new NpcTraits(npc.EditorID, npc.Race.FormKey, npc.Template.FormKeyNullable is { IsNull: false } t ? t : null,
                             npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Traits), npc.Configuration.Flags.HasFlag(NpcConfiguration.Flag.Female),
                             npc.Height, npc.IsDeleted, npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Factions),
-                            npc.Factions.Where(f => !f.Faction.IsNull).Select(f => (f.Faction.FormKey, f.Rank)).ToList())));
+                            npc.Factions.Where(f => !f.Faction.IsNull).Select(f => (f.Faction.FormKey, f.Rank)).ToList()),
+                        new NpcPackageSource(npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.AIPackages), npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.DefPackList),
+                                             npc.DefaultPackageList.FormKeyNullable is { IsNull: false } list ? list : null)));
                     break;
                 case IRaceGetter race:
                     e.Records.Add(new RaceRecord(race.FormKey, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
@@ -308,12 +356,14 @@ public sealed partial class AccessOrderRead
                     break;
                 case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID, fac.IsDeleted)); break;
                 case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
-                case ILeveledNpcGetter list: e.Records.Add(new LeveledNpcRecord(list.FormKey, list.EditorID, list.IsDeleted,
-                    list.Entries?.Select(x => x.Data?.Reference.FormKey is { IsNull: false } k ? k : (FormKey?)null).Distinct().ToList() ?? [])); break;
+                case ILeveledNpcGetter lvl: e.Records.Add(new LeveledNpcRecord(lvl.FormKey, lvl.EditorID, lvl.IsDeleted,
+                    lvl.Entries?.Select(x => x.Data?.Reference.FormKey is { IsNull: false } k ? k : (FormKey?)null).Distinct().ToList() ?? [])); break;
                 case IPackageGetter pk:
                     e.Records.Add(new PackageRecord(pk.FormKey, pk.EditorID, pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
-                        .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
+                        .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList(),
+                        pk.IsDeleted || pk.PackageTemplate.IsNull || pk.PackageTemplate.FormKey == pk.FormKey ? null : pk.PackageTemplate.FormKey, pk.IsDeleted ? [] : pk.Data.Select(d => Datum(d.Key, d.Value)).ToList()));   // a deleted package sends nobody, whatever it still holds
                     break;
+                case IFormListGetter fl: e.Records.Add(new FormListRecord(fl.FormKey, fl.IsDeleted ? [] : fl.Items.Where(i => !i.IsNull).Select(i => i.FormKey).ToList())); break;
                 case IQuestGetter q:
                     e.Records.Add(new QuestRecord(q.FormKey, q.IsDeleted));
                     foreach (var a in q.Aliases)
@@ -343,13 +393,15 @@ public sealed partial class AccessOrderRead
         foreach (var rec in e.Records)
             switch (rec)
             {
-                case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); break;
+                case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); Note(_npcFrom, n.Key, (p, n.From)); break;
                 case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child, r.Playable)); break;
                 case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); Note(_factionVersions, f.Key, (p, f.Deleted)); break;
                 case QuestRecord q: Note(_questVersions, q.Key, (p, q.Deleted)); break;
                 case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
+                case NamingRecord n: Note(_naming, n.Key, p); foreach (var t in n.Names) Note(_namedBy, t, (p, n.Key, n.Package)); break;
                 case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId, l.Deleted, l.Entries)); break;
-                case PackageRecord pk: Note(_packages, pk.Key, (p, pk.EditorId, pk.Targets)); break;
+                case PackageRecord pk: Note(_packages, pk.Key, (p, pk.EditorId, pk.Targets)); Note(_packageData, pk.Key, (p, pk.Template, pk.Data)); break;
+                case FormListRecord l: Note(_formLists, l.Key, (p, l.Items)); break;
                 case AliasRecord a: Note(_aliases, (a.Quest, a.Id), (p, a.QuestEditorId, a.Name, a.Forced, a.Unique, a.Packages, a.Factions)); break;
             }
         foreach (var (cp, later) in e.Cells)
@@ -375,11 +427,12 @@ public sealed partial class AccessOrderRead
         foreach (var r in cp.Refs)
         {
             _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
+            if (r.LinkedReferences is { Count: > 0 } || _links.ContainsKey(r.FormKey)) Note(_links, r.FormKey, (p, r.Base, r.Deleted ? [] : r.LinkedReferences ?? []));
             if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r, r.Deleted));
             else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true));
             if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
         }
-        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true)); }
+        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { if (_links.ContainsKey(d.FormKey)) Note(_links, d.FormKey, (p, (FormKey?)null, (IReadOnlyList<PlacedLink>)[])); _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true)); }
         if (!cp.Interior)
         {
             if (wholeExterior)
@@ -785,7 +838,7 @@ public sealed partial class AccessOrderRead
                 kinds.RemoveAll(k => k.Check != AccessCheckKind.NpcAccess);
             }
             string animation = b.Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation ?? "Sit";
-            AccessSpeaksFor? whom = null;
+            AccessSpeaksFor? whom = null; AccessObjectUsers? users = null;
             foreach (var (check, kind, ev, why) in kinds)
             {
                 string action = AccessActions.For(kind, animation);
@@ -797,7 +850,7 @@ public sealed partial class AccessOrderRead
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.NpcsInRoom), cell, kind,
                                                     why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev)
                              {
-                                 SpeaksFor = whom,
+                                 SpeaksFor = whom, Users = users ??= UsersOf(v.Ref.FormKey),
                                  Actors = ForCheck(whom),
                                  CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
                                  MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),

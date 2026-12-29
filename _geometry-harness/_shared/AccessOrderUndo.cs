@@ -42,6 +42,8 @@ public sealed partial class AccessOrderRead
         _npcTraits = walk._npcTraits; _races = walk._races; _owners = walk._owners; _factions = walk._factions; _factionVersions = walk._factionVersions; _questVersions = walk._questVersions;
         _actorTypeNpc = walk._actorTypeNpc; _leveledNpcs = walk._leveledNpcs; _extLand = walk._extLand; _lockLevelNames = walk._lockLevelNames;
         // listed whole by their readers, so each holds the named records as replayed
+        _links = Replaced(walk._links, undo.Own._links); _naming = Replaced(walk._naming, undo.Own._naming); _namedBy = walk._namedBy; _formLists = Replaced(walk._formLists, undo.Own._formLists);
+        _npcFrom = Replaced(walk._npcFrom, undo.Own._npcFrom); _packageData = Replaced(walk._packageData, undo.Own._packageData);
         _actors = Replaced(walk._actors, undo.Own._actors); _ext = Replaced(walk._ext, undo.Own._ext); _extNav = Replaced(walk._extNav, undo.Own._extNav);
         var plugins = undo.Skip.Select(s => s.P).ToHashSet();
         _interior = new(walk._interior);

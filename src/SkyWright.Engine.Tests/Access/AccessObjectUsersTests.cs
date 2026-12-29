@@ -1,0 +1,359 @@
+using System.Numerics;
+using HarnessShared;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Records;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access;
+
+// Whom the records send to an object itself. A link sends an actor only where a package of that actor targets a linked reference of the link's keyword; a person or an unread record anywhere on the way there
+// keeps the object from being called an animal's; and who else stands in the room is never asked.
+public class AccessObjectUsersTests
+{
+    /// <summary>A hall with a marker, and creatures that no package sends anywhere until a test gives them one.</summary>
+    sealed class Order : IDisposable
+    {
+        public readonly AccessFixture F = new("Us"); public readonly FixtureRoom Hall; public readonly FixtureRef Target; public readonly FormKey MarkerBase, Skeevers; int _x = 40; FixtureOrder? _written;
+        public FixturePlugin M => F.Master;
+        public Order()
+        {
+            Hall = F.Room("Hall"); M.Navmesh(Hall, NavShape.Grid(0, 0, 512, 512, 0)); MarkerBase = F.IdleMarker(); Target = Marker();
+            var race = new Race(M.NewKey(), AccessFixture.Rel) { EditorID = "SkeeverRace", Height = new GenderedItem<float>(1, 1) }; M.Mod.Races.Add(race); Skeevers = race.FormKey;
+        }
+        public FixtureRef Marker(FormKey? of = null) => M.Place(Hall, of ?? MarkerBase, new Vector3(_x += 30, 256, 0), persistent: true);
+        public Npc Person(string name) { var k = F.Npc(name).Npc; return Of(k); }
+        public Npc Of(FormKey k) => M.Mod.Npcs.Single(n => n.FormKey == k);
+        public Npc Creature(string name) { var n = Person(name); n.Race.SetTo(Skeevers); return n; }
+        public PlacedNpc Put(Npc n) { var r = M.Actor(Hall, n.FormKey, new Vector3(_x += 30, 60, 0)); return M.Cell(Hall).Persistent.Concat(M.Cell(Hall).Temporary).OfType<PlacedNpc>().Single(x => x.FormKey == r.Key); }
+        public PlacedObject Obj(FixtureRef r) => M.Cell(Hall).Persistent.Concat(M.Cell(Hall).Temporary).OfType<PlacedObject>().Single(x => x.FormKey == r.Key);
+        public FormKey Keyword(string name) { var k = new Keyword(M.NewKey(), AccessFixture.Rel) { EditorID = name }; M.Mod.Keywords.Add(k); return k.FormKey; }
+        /// <summary>A package whose value at each index is the actor's linked reference of that keyword (null: the link without one).</summary>
+        public Package ToLinks(string name, Package? template, params (sbyte Index, FormKey? Keyword)[] targets)
+        {
+            var p = new Package(M.NewKey(), AccessFixture.Rel) { EditorID = name, ScheduleHour = -1 };
+            foreach (var (i, keyword) in targets) { var t = new PackageTargetLinkedReference(); if (keyword is { } k) t.Keyword.SetTo(k); p.Data[i] = new PackageDataTarget { Name = "T" + i, Target = t }; }
+            if (template is not null) p.PackageTemplate.SetTo(template.FormKey);
+            M.Mod.Packages.Add(p); return p;
+        }
+        public Package Patrol(string name = "Patrol") => ToLinks(name, null, (0, null));
+        public static void Holds(Npc n, Package p) => n.Packages.Add(new FormLink<IPackageGetter>(p.FormKey));
+        public FormKey ListOf(string name, params Package[] packs) { var l = new FormList(M.NewKey(), AccessFixture.Rel) { EditorID = name }; foreach (var p in packs) l.Items.Add(new FormLink<ISkyrimMajorRecordGetter>(p.FormKey)); M.Mod.FormLists.Add(l); return l.FormKey; }
+        public FormKey Levelled(params Npc[] of)
+        {
+            var l = new LeveledNpc(M.NewKey(), AccessFixture.Rel) { EditorID = "Pack", Entries = [] };
+            foreach (var n in of) { var d = new LeveledNpcEntryData { Level = 1, Count = 1 }; d.Reference.SetTo(n.FormKey); l.Entries.Add(new LeveledNpcEntry { Data = d }); }
+            M.Mod.LeveledNpcs.Add(l); return l.FormKey;
+        }
+        public static void Link(IPlaced from, FormKey to, FormKey? keyword = null)
+        {
+            var l = new LinkedReferences(); l.Reference.SetTo(to); if (keyword is { } k) l.KeywordOrReference.SetTo(k);
+            if (from is PlacedNpc n) n.LinkedReferences.Add(l); else ((PlacedObject)from).LinkedReferences.Add(l);
+        }
+        /// <summary>The fixture's files are written at the first question; a later one may ask of another object or with another plugin.</summary>
+        public AccessObjectUsers Users(FixtureRef? of = null, params FixturePlugin[] more)
+        {
+            _written ??= F.Write(); var paths = _written.Of([M, .. more]); var mods = paths.Select(p => SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
+            try { return AccessOrderRead.Walk(mods.Cast<ISkyrimModGetter>().ToList(), paths.Select(p => Path.GetFileName(p)!).ToList()).UsersOf((of ?? Target).Key); }
+            finally { foreach (var m in mods) m.Dispose(); }
+        }
+        /// <summary>Change the master's file as it was written.</summary>
+        public void Patch(Action<byte[]> change) { string path = _written!.Of(M)[0]; var bytes = File.ReadAllBytes(path); change(bytes); File.WriteAllBytes(path, bytes); }
+        public void Dispose() => _written?.Dispose();
+    }
+
+    static void CreaturesOnly(AccessObjectUsers u, params (AccessUserTie, AccessUserWay)[] ties)
+    {
+        Assert.Equal(AccessUsersKind.CreaturesOnly, u.Kind);
+        Assert.Equal(ties, u.Creatures.Select(c => (c.Tie, c.Way)));
+    }
+
+    [Fact]
+    public void NobodyIsNamedByStandingInTheRoom()
+    {
+        using var o = new Order(); o.Put(o.Creature("Skeever")); o.Put(o.Person("Farmer"));
+        Assert.Equal(AccessUsersKind.NotNamed, o.Users().Kind);
+    }
+
+    [Fact]
+    public void ALinkWithoutAKeywordSendsAnActorWhosePackageTargetsIt()
+    {
+        using var o = new Order(); var c = o.Creature("Skeever"); Order.Holds(c, o.Patrol()); Order.Link(o.Put(c), o.Target.Key); o.Put(o.Person("Farmer"));
+        var u = o.Users(); CreaturesOnly(u, (AccessUserTie.Package, AccessUserWay.Link)); Assert.False(u.ByDefaultListAlone);
+    }
+
+    // both values of a package count: the second one names the keyword
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AKeyedLinkSendsOnlyAnActorWhosePackageTargetsThatKeyword(bool targets)
+    {
+        using var o = new Order(); var wait = o.Keyword("LinkWaitPoint"); var c = o.Creature("Skeever");
+        Order.Holds(c, targets ? o.ToLinks("Master", null, (0, null), (1, wait)) : o.Patrol()); Order.Link(o.Put(c), o.Target.Key, wait);
+        if (targets) CreaturesOnly(o.Users(), (AccessUserTie.Package, AccessUserWay.Link)); else Assert.Equal(AccessUsersKind.NotRead, o.Users().Kind);
+    }
+
+    // a person's LinkCustom01 link to a book, with no package that targets it: no user, and not read either
+    [Fact]
+    public void APersonsLinkNoPackageTargetsIsNoTieOfUse()
+    {
+        using var o = new Order(); Order.Link(o.Put(o.Person("Scholar")), o.Target.Key, o.Keyword("LinkCustom01"));
+        Assert.Equal(AccessUsersKind.NotRead, o.Users().Kind);
+    }
+
+    [Fact]
+    public void APersonOnTheSameObjectKeepsItAPersons()
+    {
+        using var o = new Order(); var patrol = o.Patrol(); var c = o.Creature("Skeever"); var p = o.Person("Farmer"); Order.Holds(c, patrol); Order.Holds(p, patrol);
+        Order.Link(o.Put(c), o.Target.Key); Order.Link(o.Put(p), o.Target.Key);
+        Assert.Equal(AccessUsersKind.People, o.Users().Kind);
+    }
+
+    // the value a package writes replaces its template's at the same index, and the template's stands where the package writes none
+    [Theory]
+    [InlineData(true, AccessUsersKind.NotRead)]
+    [InlineData(false, AccessUsersKind.CreaturesOnly)]
+    public void ATemplatesTargetStandsOnlyWhereThePackageWritesNone(bool writes, AccessUsersKind kind)
+    {
+        using var o = new Order(); var custom = o.Keyword("LinkCustom01"); var c = o.Creature("Sentinel"); var parent = o.ToLinks("Parent", null, (0, custom));
+        Order.Holds(c, writes ? o.ToLinks("Child", parent, (0, o.Keyword("LinkDefPatrol"))) : o.ToLinks("Child", parent)); Order.Link(o.Put(c), o.Target.Key, custom);
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // one way read through to a person is enough: what is not read beside it could only add to the users
+    [Fact]
+    public void APersonReadThroughStandsBesideWhatIsNotRead()
+    {
+        using var o = new Order(); var custom = o.Keyword("LinkCustom01"); var p = o.Person("Farmer"); Order.Holds(p, o.Patrol()); Order.Link(o.Put(p), o.Target.Key); Order.Link(o.Put(o.Person("Scholar")), o.Target.Key, custom);
+        Assert.Equal(AccessUsersKind.People, o.Users().Kind);
+    }
+
+    // a levelled list that can place a person who is sent there and one who is not: the person is possible, so the users are not read, and nobody is said to be absent
+    [Fact]
+    public void APersonOnlySomeOfAListsNpcsWouldBeIsNotLeftOut()
+    {
+        using var o = new Order(); var patrol = o.Patrol(); var c = o.Creature("Skeever"); Order.Holds(c, patrol); Order.Link(o.Put(c), o.Target.Key);
+        var one = o.Person("One"); Order.Holds(one, patrol); var p = o.Person("Guard"); p.Template.SetTo(o.Levelled(one, o.Person("Two"))); p.Configuration.TemplateFlags = NpcConfiguration.TemplateFlag.AIPackages;
+        Order.Link(o.Put(p), o.Target.Key);
+        Assert.Equal(AccessUsersKind.NotRead, o.Users().Kind);
+    }
+
+    // two flags: one hands on the packages, the other the default package list
+    [Theory]
+    [InlineData(NpcConfiguration.TemplateFlag.DefPackList, AccessUsersKind.CreaturesOnly)]
+    [InlineData(NpcConfiguration.TemplateFlag.AIPackages, AccessUsersKind.NotRead)]
+    public void TheDefaultPackageListComesFromTheTemplateByItsOwnFlag(NpcConfiguration.TemplateFlag flag, AccessUsersKind kind)
+    {
+        using var o = new Order(); var t = o.Creature("Template"); t.DefaultPackageList.SetTo(o.ListOf("Master", o.Patrol()));
+        var c = o.Creature("Skeever"); c.Template.SetTo(t.FormKey); c.Configuration.TemplateFlags = flag; Order.Link(o.Put(c), o.Target.Key);
+        var u = o.Users(); Assert.Equal(kind, u.Kind);
+        if (kind == AccessUsersKind.CreaturesOnly) { CreaturesOnly(u, (AccessUserTie.DefaultPackageList, AccessUserWay.Link)); Assert.True(u.ByDefaultListAlone); }
+    }
+
+    // the list the record names is read, package by package: the draugr's has one that targets the link and one that does not
+    [Theory]
+    [InlineData(true, AccessUsersKind.CreaturesOnly)]
+    [InlineData(false, AccessUsersKind.NotRead)]
+    public void TheListTheRecordNamesIsReadPackageByPackage(bool patrols, AccessUsersKind kind)
+    {
+        using var o = new Order(); var sandbox = o.ToLinks("Sandbox", null); var draugr = o.Patrol("DraugrPatrol"); o.ListOf("MasterList", o.Patrol());
+        var c = o.Creature("Draugr"); c.DefaultPackageList.SetTo(patrols ? o.ListOf("DraugrList", sandbox, draugr) : o.ListOf("DraugrList", sandbox)); Order.Link(o.Put(c), o.Target.Key);
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // whichever NPC the levelled list places must be sent there, by one list or another
+    [Theory]
+    [InlineData(true, AccessUsersKind.CreaturesOnly)]
+    [InlineData(false, AccessUsersKind.NotRead)]
+    public void WithALevelledListEveryNpcItCanPlaceMustBeSent(bool each, AccessUsersKind kind)
+    {
+        using var o = new Order(); var one = o.Creature("One"); one.DefaultPackageList.SetTo(o.ListOf("MasterList", o.Patrol("A")));
+        var two = o.Creature("Two"); two.DefaultPackageList.SetTo(o.ListOf("OtherList", each ? o.Patrol("B") : o.ToLinks("Sandbox", null)));
+        var c = o.Creature("Skeever"); c.Template.SetTo(o.Levelled(one, two)); c.Configuration.TemplateFlags = NpcConfiguration.TemplateFlag.DefPackList; Order.Link(o.Put(c), o.Target.Key);
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // a way to the actor's packages that cannot be followed is never taken for one that sends it there
+    [Theory]
+    [InlineData("none", AccessUsersKind.CreaturesOnly)]
+    [InlineData("an entry that names nothing", AccessUsersKind.NotRead)]
+    [InlineData("a deleted NPC", AccessUsersKind.NotRead)]
+    [InlineData("an NPC no plugin defines", AccessUsersKind.NotRead)]
+    [InlineData("a deleted list", AccessUsersKind.NotRead)]
+    [InlineData("an empty list", AccessUsersKind.NotRead)]
+    [InlineData("a circle", AccessUsersKind.NotRead)]
+    public void AWayThroughALevelledListThatCannotBeFollowedLeavesTheUsersUnread(string gap, AccessUsersKind kind)
+    {
+        using var o = new Order(); var one = o.Creature("One"); one.DefaultPackageList.SetTo(o.ListOf("MasterList", o.Patrol()));
+        var list = o.Levelled(one); var l = o.M.Mod.LeveledNpcs.Single(x => x.FormKey == list);
+        void Entry(FormKey k) { var d = new LeveledNpcEntryData { Level = 1, Count = 1 }; d.Reference.SetTo(k); l.Entries!.Add(new LeveledNpcEntry { Data = d }); }
+        switch (gap)
+        {
+            case "an entry that names nothing": Entry(FormKey.Null); break;
+            case "a deleted NPC": var gone = o.Creature("Gone"); gone.DefaultPackageList.SetTo(one.DefaultPackageList.FormKey); gone.IsDeleted = true; Entry(gone.FormKey); break;
+            case "an NPC no plugin defines": Entry(o.M.NewKey()); break;
+            case "a deleted list": l.IsDeleted = true; break;
+            case "an empty list": var empty = o.Levelled(); Entry(empty); break;
+            case "a circle": Entry(list); break;
+        }
+        var c = o.Creature("Skeever"); c.Template.SetTo(list); c.Configuration.TemplateFlags = NpcConfiguration.TemplateFlag.DefPackList; Order.Link(o.Put(c), o.Target.Key);
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // the flag asks for a template and the record names none: what the record holds itself is not what it uses
+    [Theory]
+    [InlineData(NpcConfiguration.TemplateFlag.DefPackList)]
+    [InlineData(NpcConfiguration.TemplateFlag.AIPackages)]
+    public void AMissingTemplateIsNotReplacedByTheRecordsOwn(NpcConfiguration.TemplateFlag flag)
+    {
+        using var o = new Order(); var patrol = o.Patrol(); var c = o.Creature("Skeever"); c.Configuration.TemplateFlags = flag;
+        if (flag == NpcConfiguration.TemplateFlag.AIPackages) Order.Holds(c, patrol); else c.DefaultPackageList.SetTo(o.ListOf("Master", patrol));
+        Order.Link(o.Put(c), o.Target.Key);
+        Assert.Equal(AccessUsersKind.NotRead, o.Users().Kind);
+    }
+
+    [Fact]
+    public void ADeletedPackageSendsNobody()
+    {
+        using var o = new Order(); var p = o.Patrol(); var c = o.Creature("Skeever"); Order.Holds(c, p); Order.Link(o.Put(c), o.Target.Key);
+        CreaturesOnly(o.Users(), (AccessUserTie.Package, AccessUserWay.Link));
+        // the flag alone, in the file: the record still holds its data
+        o.Patch(bytes =>
+        {
+            var id = BitConverter.GetBytes(p.FormKey.ID); int at = Enumerable.Range(0, bytes.Length - 16).Single(i => bytes.AsSpan(i, 4).SequenceEqual("PACK"u8) && bytes.AsSpan(i + 12, 3).SequenceEqual(id.AsSpan(0, 3)));
+            bytes[at + 8] |= 0x20;
+        });
+        Assert.Equal(AccessUsersKind.NotRead, o.Users().Kind);
+    }
+
+    [Fact]
+    public void APersonSentByTheDefaultPackageListAloneIsAPerson()
+    {
+        using var o = new Order(); var patrol = o.Patrol(); var c = o.Creature("Skeever"); Order.Holds(c, patrol); Order.Link(o.Put(c), o.Target.Key);
+        var p = o.Person("Guard"); p.DefaultPackageList.SetTo(o.ListOf("Master", patrol)); Order.Link(o.Put(p), o.Target.Key);
+        Assert.Equal(AccessUsersKind.People, o.Users().Kind);
+    }
+
+    /// <summary>A creature linked to a first marker, which links on to the target.</summary>
+    static (FixtureRef First, PlacedNpc Actor) Chain(Order o, FormKey? firstBase = null, FormKey? onward = null)
+    {
+        var first = o.Marker(firstBase); Order.Link(o.Obj(first), o.Target.Key, onward);
+        var c = o.Creature("Skeever"); Order.Holds(c, o.Patrol()); var a = o.Put(c); Order.Link(a, first.Key); return (first, a);
+    }
+
+    [Theory]
+    [InlineData("marker", AccessUsersKind.CreaturesOnly)]
+    [InlineData("static", AccessUsersKind.NotRead)]
+    [InlineData("keyed", AccessUsersKind.NotRead)]
+    public void APathRunsOverMarkersByLinksWithoutAKeyword(string by, AccessUsersKind kind)
+    {
+        using var o = new Order();
+        Chain(o, by == "static" ? o.F.BoxStatic(new Vector3(10, 10, 10)) : o.F.EditorMarkerStatic(), by == "keyed" ? o.Keyword("LinkCustom01") : null);
+        var u = o.Users(); Assert.Equal(kind, u.Kind); if (kind == AccessUsersKind.CreaturesOnly) CreaturesOnly(u, (AccessUserTie.Package, AccessUserWay.Path));
+    }
+
+    [Fact]
+    public void APersonsPackageNamingAMarkerOnThePathCounts()
+    {
+        using var o = new Order(); var (first, _) = Chain(o); o.Put(o.Of(o.F.Npc("Farmer", first).Npc));
+        Assert.Equal(AccessUsersKind.People, o.Users().Kind);
+    }
+
+    // two links of one actor to one marker, one with a keyword no package of its targets: the other is still seen, and the first keeps the users unread. The two markers link to each other
+    [Theory]
+    [InlineData(false, AccessUsersKind.CreaturesOnly)]
+    [InlineData(true, AccessUsersKind.NotRead)]
+    public void TwoLinksToOneMarkerAreBothRead(bool keyedToo, AccessUsersKind kind)
+    {
+        using var o = new Order(); var (first, a) = Chain(o); Order.Link(o.Obj(o.Target), first.Key);
+        if (keyedToo) { a.LinkedReferences.Clear(); Order.Link(a, first.Key, o.Keyword("LinkCustom02")); Order.Link(a, first.Key); }
+        var u = o.Users(first); Assert.Equal(kind, u.Kind); Assert.Equal([(AccessUserTie.Package, AccessUserWay.Link)], u.Creatures.Select(c => (c.Tie, c.Way)));
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // a script property that names what the actor's link names too is a second record of it
+    [Theory]
+    [InlineData(false, AccessUsersKind.CreaturesOnly)]
+    [InlineData(true, AccessUsersKind.NotRead)]
+    public void AScriptPropertyThatNamesALinksTargetIsNotTakenForTheLink(bool property, AccessUsersKind kind)
+    {
+        using var o = new Order(); var c = o.Creature("Skeever"); Order.Holds(c, o.Patrol()); var a = o.Put(c); Order.Link(a, o.Target.Key);
+        if (property)
+        {
+            var v = new ScriptObjectProperty { Name = "Bed" }; v.Object.SetTo(o.Target.Key); var s = new ScriptEntry { Name = "SomeScript" }; s.Properties.Add(v);
+            a.VirtualMachineAdapter = new VirtualMachineAdapter(); a.VirtualMachineAdapter.Scripts.Add(s);
+        }
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // Mzulft's Wounded01FloorMarker: a package a quest alias gives names it, and the alias is a person
+    [Fact]
+    public void AnAliasPackageThatNamesItSendsTheAliassActor()
+    {
+        using var o = new Order(); var (npc, packs) = o.F.Npc("Holder", o.Target); o.Of(npc).Packages.Clear();
+        var a = new QuestAlias { ID = 0, Name = "Wounded" }; a.ForcedReference.SetTo(o.Put(o.Person("Soldier")).FormKey); a.PackageData.Add(new FormLink<IPackageGetter>(packs[0]));
+        var q = new Quest(o.M.NewKey(), AccessFixture.Rel) { EditorID = "Mission" }; q.Aliases.Add(a); o.M.Mod.Quests.Add(q);
+        Assert.Equal(AccessUsersKind.People, o.Users().Kind);
+    }
+
+    [Fact]
+    public void AnOwnerIsAUser()
+    {
+        using var o = new Order(); o.Obj(o.Target).Owner.SetTo(o.Creature("Skeever").FormKey);
+        CreaturesOnly(o.Users(), (AccessUserTie.Owner, AccessUserWay.Object));
+    }
+
+    [Fact]
+    public void APackageNobodyIsFoundToHoldLeavesTheUsersUnread()
+    {
+        using var o = new Order(); o.Of(o.F.Npc("Holder", o.Target).Npc).Packages.Clear();
+        Assert.Equal(AccessUsersKind.NotRead, o.Users().Kind);
+    }
+
+    // a later plugin's version of the actor without the link decides
+    [Fact]
+    public void ALaterVersionOfTheActorWithoutTheLinkDecides()
+    {
+        using var o = new Order(); var c = o.Creature("Skeever"); Order.Holds(c, o.Patrol()); var a = o.Put(c); Order.Link(a, o.Target.Key);
+        var patch = o.F.Plugin("Patch.esp", o.M); var changed = a.DeepCopy(); changed.LinkedReferences.Clear(); patch.Cell(o.Hall).Persistent.Add(changed);
+        Assert.Equal(AccessUsersKind.NotNamed, o.Users(null, patch).Kind);
+    }
+
+    // and so does a later version of a package without the target
+    [Fact]
+    public void ALaterVersionOfAPackageWithoutTheTargetDecides()
+    {
+        using var o = new Order(); var (npc, packs) = o.F.Npc("Skeever", o.Target); o.Of(npc).Race.SetTo(o.Skeevers); o.Put(o.Of(npc));
+        var patch = o.F.Plugin("Patch.esp", o.M); var p = o.M.Mod.Packages.Single(x => x.FormKey == packs[0]).DeepCopy(); p.Data.Clear(); patch.Mod.Packages.Add(p);
+        CreaturesOnly(o.Users(), (AccessUserTie.Package, AccessUserWay.Object));
+        Assert.Equal(AccessUsersKind.NotNamed, o.Users(null, patch).Kind);
+    }
+
+    // the same marker, creature and links in another room, moved and turned: the answer is the records', not the place's
+    [Fact]
+    public void TheSameTiesInAnotherRoomGiveTheSameAnswer()
+    {
+        using var o = new Order(); var yard = o.F.Room("Yard"); o.M.Navmesh(yard, NavShape.Grid(0, 0, 512, 512, 0)); var c = o.Creature("Skeever"); Order.Holds(c, o.Patrol());
+        FixtureRef Laid(FixtureRoom room, Vector3 shift, float yaw)
+        {
+            var end = o.M.Place(room, o.MarkerBase, new Vector3(100, 200, 0) + shift, yaw, persistent: true); var first = o.M.Place(room, o.MarkerBase, new Vector3(100, 100, 0) + shift, yaw, persistent: true);
+            var actor = o.M.Actor(room, c.FormKey, new Vector3(60, 60, 0) + shift, yaw); var cell = o.M.Cell(room); var all = cell.Persistent.Concat(cell.Temporary).ToList();
+            Order.Link(all.Single(x => x.FormKey == actor.Key), first.Key); Order.Link(all.Single(x => x.FormKey == first.Key), end.Key); return end;
+        }
+        var here = Laid(o.Hall, Vector3.Zero, 0); var there = Laid(yard, new Vector3(150, -30, 40), 2.1f);
+        CreaturesOnly(o.Users(here), (AccessUserTie.Package, AccessUserWay.Path)); CreaturesOnly(o.Users(there), (AccessUserTie.Package, AccessUserWay.Path));
+    }
+
+    // a mod links a person to a creature's marker, and another takes the link away again
+    [Fact]
+    public void APersonsTieAddedChangesTheAnswerAndRemovedBringsItBack()
+    {
+        using var o = new Order(); var patrol = o.Patrol(); var c = o.Creature("Skeever"); var p = o.Person("Guard"); Order.Holds(c, patrol); Order.Holds(p, patrol); Order.Link(o.Put(c), o.Target.Key); var guard = o.Put(p);
+        var adds = o.F.Plugin("Adds.esp", o.M); var linked = guard.DeepCopy(); Order.Link(linked, o.Target.Key); adds.Cell(o.Hall).Persistent.Add(linked);
+        var removes = o.F.Plugin("Removes.esp", o.M); removes.Cell(o.Hall).Persistent.Add(guard.DeepCopy());
+        var before = o.Users(); CreaturesOnly(before, (AccessUserTie.Package, AccessUserWay.Link));
+        Assert.Equal(AccessUsersKind.People, o.Users(null, adds).Kind);
+        Assert.Equal(before, o.Users(null, adds, removes));
+    }
+}
