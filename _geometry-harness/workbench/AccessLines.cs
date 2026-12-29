@@ -64,6 +64,8 @@ internal static class AccessLines
         Say(part.CountWords);
         // how many are clear and how many are open stand beside the count: the single results below can be a long list
         if (!f.Any) Say(v.Words?.KeepAccess);
+        // what limits every answer of the NPC check, whichever of them are shown; nothing of it where the player alone is chosen
+        if (f.IncludesNpcs) foreach (var limit in v.Words?.Claims ?? []) Say(limit);
         var open = AccessTally.NotSettled(v, f);
         if (open.Words is { Length: > 0 } notSettled) lines.Add(new(AccessLineKind.NotSettled, notSettled));
         // over the whole view, so that a filter changes no object's identification

@@ -145,6 +145,11 @@ public class AccessHeadRoomWordsTests
         Assert.Equal((0, 1), (alone.SpeaksForNotRead, owned.SpeaksForNotRead));
         // from what height the use walks under: 131 units for the guest and the default adult alone, and no figure where a member may need more
         Assert.Equal(131f, alone.HeadRoom?.WalksUnderFrom); Assert.Null(owned.HeadRoom);
+        // in the joined result the gap stands once, beside the interaction it belongs to, and makes no second warning
+        AccessJoinResult Joined(AccessUseResult u) => AccessJoinFile.Read(AccessJoinFile.Write(Findings.AccessNamedWalkCase.Saved(Findings.AccessNamedWalkCase.Of(u)))).Saved!.Join;
+        IReadOnlyList<string> Beside(AccessJoinResult j) => [.. j.Warnings.SelectMany(w => w.Impacts).Select(i => i.Words!).Concat(j.Rows.Where(r => r.FindingId is null).Select(r => r.Words!)).SelectMany(w => w.Notes)];
+        var (joined, plain) = (Joined(owned), Joined(alone)); Assert.Equal((plain.Warnings.Count, plain.Rows.Count), (joined.Warnings.Count, joined.Rows.Count)); Assert.True(joined.Rows.Count > 0);
+        Assert.Single(Beside(joined), n => n.Contains("belongs to the faction ", StringComparison.Ordinal)); Assert.Equal(Beside(plain).Count + 1, Beside(joined).Count); Assert.DoesNotContain(joined.Warnings, w => w.Words!.Notes.Any(n => n.Contains("belongs to the faction", StringComparison.Ordinal)));
         // saved, and said again when the result is reopened
         const string gap = " belongs to the faction Guild, and SkyWright couldn't identify every eligible member of the faction Guild because the quest alias Member of GuildQuest gives it to an NPC the plugins do not name.";
         var reopened = AccessJson.Read<AccessUseResult>(AccessJson.Write(owned))!; string said = Assert.Single(reopened.Notes); Assert.Empty(alone.Notes); Assert.DoesNotContain("belongs to", AccessJson.Write(alone), StringComparison.Ordinal);

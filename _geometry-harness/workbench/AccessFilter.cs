@@ -19,6 +19,9 @@ internal sealed record AccessFilter(string? Cell, string? CheckId)
 
     internal bool Any => Cell is not null || CheckId is not null;
 
+    /// <summary>Whether the choice asks for what NPCs do, whatever there is of it.</summary>
+    internal bool IncludesNpcs => CheckId is null || string.Equals(AccessRows.CheckOf(AccessCheckKind.NpcAccess), CheckId, StringComparison.OrdinalIgnoreCase);
+
     internal bool Keeps(AccessUse use, string? cell) =>
         (Cell is null || string.Equals(cell, Cell, StringComparison.OrdinalIgnoreCase))
         && (CheckId is null || string.Equals(AccessRows.CheckOf(use.Kind), CheckId, StringComparison.OrdinalIgnoreCase));

@@ -28,7 +28,17 @@ public sealed record AccessClearInRoom(AccessUse Use, string Cell, IReadOnlyList
 }
 
 /// <summary>The sentences of a whole view: its warnings and interactions, the interactions still clear, and those not settled.</summary>
-public sealed record AccessViewWords(string Warnings, string KeepAccess, string NotSettled);
+public sealed record AccessViewWords(string Warnings, string KeepAccess, string NotSettled)
+{
+    /// <summary>The pace the NPC results speak for (<see cref="AccessCheckResult.PaceClaim"/>); null: the check made no such claim, or is not in the view.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Pace { get; init; }
+
+    /// <summary>What the answers for objects a faction owns rest on (<see cref="AccessCheckResult.FactionClaim"/>); null where none does.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Faction { get; init; }
+
+    /// <summary>The limits of the whole result, each said once beside the counts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Claims => new[] { Pace, Faction }.OfType<string>();
+}
 
 /// <summary>Interactions that are not settled for one reason they share (the same door, object or room): the reason in two
 /// parts, said once for all of them, and their use keys. <paramref name="Shared"/>: what they share, by name.</summary>

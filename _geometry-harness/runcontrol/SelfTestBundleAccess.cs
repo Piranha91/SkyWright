@@ -19,6 +19,7 @@ public static partial class SelfTestFinalize
         foreach (string walk in new[] { "open", "blocked", "clear" }) NamedWalkCase(ka, walk);
         foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm", "000007:Base.esm" }) PlayerCase(ka, actor);
         foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm" }) PlayersOwnCase(ka, actor);
+        foreach (bool faction in new[] { true, false }) ClaimsCase(ka, faction);
     }
 
     // The player is two records of Skyrim.esm and no other plugin's record of the same number (AccessPlayer): the game's own name for the player is not looked up, an NPC's is.
@@ -32,6 +33,15 @@ public static partial class SelfTestFinalize
         if (AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel)).Saved is not { } saved) return "the joined file does not read back";
         return Same("the names read for the access sentences", asked, "") ?? Same("the rows clear inside their room only", saved.Join.ClearInRoom.Count.ToString(), "0") ?? Same("the headline", saved.Join.Words!.KeepAccess.Split(';')[0], "The approach was measured clear for 1 NPC interaction");
     }, npc: made => ClearBeside(made, [(actor, "Player (" + actor + ")", null, null)])));
+
+    // The limits of the whole result are in the joined file and in what verify-bundle says beside the counts, each once; that about factions only where an answer rests on one.
+    static void ClaimsCase(PyDict ka, bool faction) => Case($"bundle: the pace the results speak for is said once beside the counts, {(faction ? "and what an answer about a faction's object rests on" : "and nothing of factions where no answer rests on one")}", () => AccessBundle(ka, dir =>
+    {
+        if (AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel)).Saved is not { } saved) return "the joined file does not read back";
+        var limits = L(AccessJoinBundle.Results(dir, saved, null)!["limits"]).Select(Ev.Str).ToList();
+        string Times(string text) => limits.Count(l => l.Contains(text, StringComparison.Ordinal)).ToString();
+        return Same("the pace", Times(AccessSentences.NpcPace), "1") ?? Same("the factions", Times(AccessSentences.FactionMembers), faction ? "1" : "0");
+    }, npc: made => AccessJson.Write(AccessJson.Read<AccessCheckResult>(ClearBeside(made, [])) is var r ? r! with { PaceClaim = AccessSentences.NpcPace, Uses = [.. r.Uses.Select(u => u with { FactionMembersRead = faction ? true : null })] } : null!)));
 
     // A result whose one interaction works for its room, with these NPCs named for it.
     static string ClearBeside(string made, (string Actor, string Name, string? From, AccessOutcomeKind? Outcome)[] named)

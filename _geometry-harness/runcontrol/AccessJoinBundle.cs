@@ -102,7 +102,7 @@ public static class AccessJoinBundle
     }
 
     /// <summary>What the bundle's joined file says, for a report: "count", its count sentence (or why the two results were not joined);
-    /// "limits", how many were measured clear and how many were not settled, which stand beside the count; "found", each warning with its
+    /// "limits", how many were measured clear, the pace and the faction members the answers rest on, and how many were not settled, which stand beside the count; "found", each warning with its
     /// interactions and what was out of reach without being one; "open", each interaction clear inside its room only with a named NPC's walk not judged, then each reason for what was not settled, with its objects and their further reasons. The sentences are those of <paramref name="saved"/>, as the app lists them. Null when no check in it ran, unless a <paramref name="notice"/> says that
     /// another version wrote the file: then the notice and the whole file as this version makes it ("display") are given.</summary>
     internal static PyDict? Results(string d, AccessJoinSaved saved, string? notice)
@@ -116,6 +116,7 @@ public static class AccessJoinBundle
         {
             if (refused) Say(limits, j.Words?.Warnings);
             Say(limits, j.Words?.KeepAccess);
+            foreach (var limit in j.Words?.Claims ?? []) Say(limits, limit);
             Say(limits, j.Words?.NotSettled);
             foreach (var w in j.Warnings)
                 Say(found, $"{w.Words?.Title ?? w.FindingId} {w.Words?.Repair} {string.Join(" ", w.Impacts.Select(i => i.Words?.Now).OfType<string>().Distinct(StringComparer.Ordinal))}".TrimEnd());

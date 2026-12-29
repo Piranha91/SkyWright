@@ -66,7 +66,7 @@ public static class AccessJoin
             Join = j with
             {
                 View = Said(j.View), WithoutNumber = j.WithoutNumber.Select(Said).ToList(),
-                Words = j.Words is { } w ? new(Said(w.Warnings), Said(w.KeepAccess), Said(w.NotSettled)) : null,
+                Words = j.Words is { } w ? w with { Warnings = Said(w.Warnings), KeepAccess = Said(w.KeepAccess), NotSettled = Said(w.NotSettled) } : null,
             },
         };
     }
@@ -140,7 +140,8 @@ public static class AccessJoin
             NpcConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Configuration,
             PlayerConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.PlayerAccess)?.Configuration,
         };
-        return joined with { Words = AccessWords.View(joined) };
+        var npcs = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess);
+        return joined with { Words = AccessWords.View(joined) with { Pace = npcs?.PaceClaim, Faction = npcs?.FactionClaim } };
     }
 
     /// <summary>Whether a link row saved without its source triangle fits more than one distinct connection that a repair of the
