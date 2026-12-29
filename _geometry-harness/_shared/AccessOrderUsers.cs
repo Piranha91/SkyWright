@@ -81,7 +81,6 @@ public sealed partial class AccessOrderRead
     /// <summary>The linked references a package targets (<see cref="FormKey.Null"/>: the one without a keyword): the value it writes at an index, its template's only at an index it does not write.</summary>
     HashSet<FormKey> LinkTargets(UserIndex ix, FormKey pack)
     {
-        if (ix.Targets.TryGetValue(pack, out var had)) return had;
         var at = new Dictionary<sbyte, PackageDatum>(); var met = new HashSet<FormKey>();
         for (FormKey? k = pack; k is { } x && met.Add(x) && _packageData.TryGetValue(x, out var versions); k = versions[^1].Template)
             foreach (var d in versions[^1].Data) at.TryAdd(d.Index, d);
@@ -101,13 +100,31 @@ public sealed partial class AccessOrderRead
         return goes.Where(g => g.Links.Contains(keyword ?? FormKey.Null)).Select(g => g.Tie);
     }
 
-    /// <summary>What an actor is for this question: a person, an animal or monster, or not read (a mannequin, a list that can place more than one kind, or traits that could not be followed).</summary>
+    /// <summary>What an actor is for this question: a person, an animal or monster, or not read: a mannequin, a list that can place more than one kind, traits that could not be followed, or a race that is neither
+    /// positively a person's nor positively an animal's (<see cref="IsAnimals"/>).</summary>
     AccessSpokenForKind BodyOf(PlacedRef r)
     {
+        var set = Combined; var (n, _, _, _, list) = TraitsOf(r, set);
+        if (list is not { } from) return KindOf(r, set).Kind is var kind && kind == AccessSpokenForKind.Creature && !IsAnimals(n!) ? AccessSpokenForKind.NotRead : kind;
+        var met = new List<NpcTraits>();
+        if (PossibleFrom(r, from, AccessActorTie.Named, set, met).Npcs is not { Npcs: > 0 } possible) return AccessSpokenForKind.NotRead;
+        return possible.Bodies.Count > 0 ? AccessSpokenForKind.Npc : possible.LeftOut.All(x => x.Kind == AccessSpokenForKind.Creature) && met.All(IsAnimals) ? AccessSpokenForKind.Creature : AccessSpokenForKind.NotRead;
+    }
+
+    HashSet<string>? _playableBody;
+
+    /// <summary>Whether the winning records say that an NPC of these traits is an animal, a monster or a machine: its race carries a keyword that says so and none that says person, and the skeleton and the behaviour graph of
+    /// the NPC's own sex are named and are no playable race's. This says only that it is no person; nothing here says what such a body can or cannot use. A race that names other files than the playable ones is no animal's
+    /// by that: a person's race can bring its own copies.</summary>
+    bool IsAnimals(NpcTraits n)
+    {
         var set = Combined;
-        if (TraitsOf(r, set).List is not { } from) return KindOf(r, set).Kind;
-        if (PossibleFrom(r, from, AccessActorTie.Named, set).Npcs is not { Npcs: > 0 } possible) return AccessSpokenForKind.NotRead;
-        return possible.Bodies.Count > 0 ? AccessSpokenForKind.Npc : possible.LeftOut.All(x => x.Kind == AccessSpokenForKind.Creature) ? AccessSpokenForKind.Creature : AccessSpokenForKind.NotRead;
+        if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted) return false;
+        var says = race.Keywords.Select(k => MeaningOf(k, set)).ToHashSet();
+        if (!says.Contains(RaceKeyword.Animal) || says.Contains(RaceKeyword.Person)) return false;
+        _playableBody ??= [.. _races.Where(r => r.Value[^1] is { Playable: true, Deleted: false }).Select(r => _raceBodies[r.Key][^1].Body).SelectMany(b => new[] { b.Male.Graph, b.Male.Skeleton, b.Female.Graph, b.Female.Skeleton }).OfType<string>()];
+        var both = _raceBodies[n.Race][^1].Body; var body = n.Female ? both.Female : both.Male;
+        return _playableBody.Count > 0 && body is { Graph: { } graph, Skeleton: { } skeleton } && !_playableBody.Contains(graph) && !_playableBody.Contains(skeleton);
     }
 
     /// <summary>Whom the records of the whole order send to <paramref name="target"/> (<see cref="AccessObjectUsers"/>).</summary>

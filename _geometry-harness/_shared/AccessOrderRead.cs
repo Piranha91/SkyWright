@@ -56,10 +56,11 @@ public sealed partial class AccessOrderRead
     readonly Dictionary<FormKey, string?> _factions = new();
     /// <summary>Each plugin's version of a faction and of a quest, whether that version deletes it: what an earlier plugin's version gave counts only in a setup where that version wins.</summary>
     readonly Dictionary<FormKey, List<(int P, bool Deleted)>> _factionVersions = new(), _questVersions = new();
-    readonly HashSet<FormKey> _actorTypeNpc = new();
+    readonly Dictionary<FormKey, List<(int P, RaceKeyword Meaning)>> _raceKeywords = new();
     /// <summary>Each plugin's version of a placed reference's links; of a record that names placed references; and who names each of them (AccessOrderUsers.cs).</summary>
     readonly Dictionary<FormKey, List<(int P, FormKey? Base, IReadOnlyList<PlacedLink> Links)>> _links = new();
     readonly Dictionary<FormKey, List<(int P, NpcPackageSource From)>> _npcFrom = new();
+    readonly Dictionary<FormKey, List<(int P, RaceBody Body)>> _raceBodies = new();
     readonly Dictionary<FormKey, List<(int P, FormKey? Template, IReadOnlyList<PackageDatum> Data)>> _packageData = new();
     readonly Dictionary<FormKey, List<(int P, IReadOnlyList<FormKey> Items)>> _formLists = new();
     readonly Dictionary<FormKey, List<int>> _naming = new();
@@ -245,14 +246,31 @@ public sealed partial class AccessOrderRead
     /// <summary>One value of a package's data at the index it is written at: whether it is the actor's linked reference, and of which keyword (null: the link without one).</summary>
     internal sealed record PackageDatum(sbyte Index, bool Linked, FormKey? Keyword);
     internal sealed record FormListRecord(FormKey Key, IReadOnlyList<FormKey> Items);
-    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child, bool Playable);
+    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child, bool Playable, RaceBody Body);
+    /// <summary>The files the body of one sex of a race moves by, as paths in lower case (null: the record names none).</summary>
+    internal sealed record SexBody(string? Graph, string? Skeleton);
+    internal sealed record RaceBody(SexBody Male, SexBody Female);
     /// <summary>One plugin's version of a levelled list of NPCs: whether that version deletes it, and what its entries name, each once (null: an entry that names nothing). No entry at all is a list known to be empty.</summary>
     internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries);
     internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets, FormKey? Template, IReadOnlyList<PackageDatum> Data);
     internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages, IReadOnlyList<FormKey> Factions);
     internal sealed record FactionRecord(FormKey Key, string? EditorId, bool Deleted);
     internal sealed record QuestRecord(FormKey Key, bool Deleted);
-    internal sealed record NpcKeywordRecord(FormKey Key);
+    /// <summary>What a keyword on a race says its actors are.</summary>
+    internal enum RaceKeyword { Other, Person, Animal }
+
+    /// <summary>The keywords by which the game's own races are told apart. A keyword record holds nothing but its editor id, so what it means can be read from nothing else: these four names are the one place where this reader goes by
+    /// a name. Persons carry ActorTypeNPC. ActorTypeAnimal, ActorTypeCreature and ActorTypeDwarven (the Dwarven machines) are carried by none of the game's playable races; a keyword that says undead or Daedra is left out, since persons
+    /// can be either.</summary>
+    static RaceKeyword MeaningOf(string? editorId) => editorId?.ToLowerInvariant() switch
+    {
+        "actortypenpc" => RaceKeyword.Person,
+        "actortypeanimal" or "actortypecreature" or "actortypedwarven" => RaceKeyword.Animal,
+        _ => RaceKeyword.Other,
+    };
+
+    /// <summary>One plugin's version of a keyword. One that means nothing here is kept where an earlier plugin's may have, so that the winning one decides.</summary>
+    internal sealed record NpcKeywordRecord(FormKey Key, RaceKeyword Meaning);
     /// <summary>One plugin's version of a record that names placed references, or packages, anywhere in it but in the parts read by themselves (a placed reference's links, an NPC's packages, a quest
     /// alias's). A version that names none is kept where an earlier plugin may have named some, so that the winning one decides.</summary>
     internal sealed record NamingRecord(FormKey Key, bool Package, IReadOnlyList<FormKey> Names);
@@ -332,6 +350,8 @@ public sealed partial class AccessOrderRead
         _ => new(index, false, null),
     };
 
+    static string? Path(string? file) => string.IsNullOrWhiteSpace(file) ? null : file.Replace('/', '\\').ToLowerInvariant();
+
     static void ExtractRecords(PluginExtract e, ISkyrimModGetter mod)
     {
         foreach (var rec in mod.EnumerateMajorRecords())
@@ -352,10 +372,14 @@ public sealed partial class AccessOrderRead
                     break;
                 case IRaceGetter race:
                     e.Records.Add(new RaceRecord(race.FormKey, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
-                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? [], race.Flags.HasFlag(Race.Flag.Child), race.Flags.HasFlag(Race.Flag.Playable)));
+                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? [], race.Flags.HasFlag(Race.Flag.Child), race.Flags.HasFlag(Race.Flag.Playable),
+                                                 new RaceBody(new(Path(race.BehaviorGraph.Male?.File.ToString()), Path(race.SkeletalModel?.Male?.File.ToString())), new(Path(race.BehaviorGraph.Female?.File.ToString()), Path(race.SkeletalModel?.Female?.File.ToString())))));
                     break;
                 case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID, fac.IsDeleted)); break;
-                case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
+                case IKeywordGetter kw:
+                    var meaning = kw.IsDeleted ? RaceKeyword.Other : MeaningOf(kw.EditorID);
+                    if (meaning != RaceKeyword.Other || !kw.FormKey.ModKey.FileName.String.Equals(e.Name, StringComparison.OrdinalIgnoreCase)) e.Records.Add(new NpcKeywordRecord(kw.FormKey, meaning));
+                    break;
                 case ILeveledNpcGetter lvl: e.Records.Add(new LeveledNpcRecord(lvl.FormKey, lvl.EditorID, lvl.IsDeleted,
                     lvl.Entries?.Select(x => x.Data?.Reference.FormKey is { IsNull: false } k ? k : (FormKey?)null).Distinct().ToList() ?? [])); break;
                 case IPackageGetter pk:
@@ -394,10 +418,10 @@ public sealed partial class AccessOrderRead
             switch (rec)
             {
                 case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); Note(_npcFrom, n.Key, (p, n.From)); break;
-                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child, r.Playable)); break;
+                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child, r.Playable)); Note(_raceBodies, r.Key, (p, r.Body)); break;
                 case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); Note(_factionVersions, f.Key, (p, f.Deleted)); break;
                 case QuestRecord q: Note(_questVersions, q.Key, (p, q.Deleted)); break;
-                case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
+                case NpcKeywordRecord k: Note(_raceKeywords, k.Key, (p, k.Meaning)); break;
                 case NamingRecord n: Note(_naming, n.Key, p); foreach (var t in n.Names) Note(_namedBy, t, (p, n.Key, n.Package)); break;
                 case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId, l.Deleted, l.Entries)); break;
                 case PackageRecord pk: Note(_packages, pk.Key, (p, pk.EditorId, pk.Targets)); Note(_packageData, pk.Key, (p, pk.Template, pk.Data)); break;
@@ -1043,7 +1067,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>Every NPC the levelled list <paramref name="list"/> can put where <paramref name="actor"/> stands, through the lists it names: the different bodies among them, each with the NPCs that have
     /// it, and the NPCs that can have the body of a creature or mannequin. Why (one sentence) where one of them was not read: then nothing is said of the others either, since the game may pick that one.</summary>
-    (AccessPossibleNpcs? Npcs, bool AnyCreature, string? Why) PossibleFrom(PlacedRef actor, FormKey list, AccessActorTie tie, PluginSet set)
+    (AccessPossibleNpcs? Npcs, bool AnyCreature, string? Why) PossibleFrom(PlacedRef actor, FormKey list, AccessActorTie tie, PluginSet set, ICollection<NpcTraits>? met = null)
     {
         string first = ListName(list, set); int steps = 0;
         string? Step(int deep) => ++steps > MostPossibleSteps ? $"The NPCs the levelled list {first} can place are reached through more than {MostPossibleSteps:N0} records, more than this check looks through"
@@ -1095,6 +1119,7 @@ public sealed partial class AccessOrderRead
             if (Stated(npc, [], [], states) is { } why) return (null, false, why);
             foreach (var (k, (n, p)) in states)
             {
+                met?.Add(n);
                 var (kind, unread) = KindOf(n, p, k, set);
                 if (kind == AccessSpokenForKind.NotRead) return (null, false, unread!.TrimEnd('.'));
                 if (kind != AccessSpokenForKind.Npc) { if (new AccessPossibleLeftOut(NpcName(npc, set), kind, i) is var left && !apart.Contains(left)) apart.Add(left); continue; }
@@ -1134,6 +1159,8 @@ public sealed partial class AccessOrderRead
 
     const string KindOpen = ", so whether it is an NPC, a creature or a mannequin is not read.";
 
+    RaceKeyword MeaningOf(FormKey keyword, PluginSet set) => Last(_raceKeywords.GetValueOrDefault(keyword), x => x.P, set, out var v) ? v.Meaning : RaceKeyword.Other;
+
     (AccessSpokenForKind Kind, string? Why) KindOf(NpcTraits n, int np, FormKey k, PluginSet set)
     {
         const string end = KindOpen;
@@ -1141,7 +1168,7 @@ public sealed partial class AccessOrderRead
         if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted)
             return (AccessSpokenForKind.NotRead, $"No plugin of this load order defines the race {n.Race} of the NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]}{end}");
         if (string.Equals(race.EditorId, "ManakinRace", StringComparison.OrdinalIgnoreCase)) return (AccessSpokenForKind.Mannequin, null);
-        return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
+        return (race.Keywords.Any(x => MeaningOf(x, set) == RaceKeyword.Person) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
     }
 
     /// <summary>The placed NPC record's own flag "starts dead" (Mutagen's PlacedNpc.MajorFlag.StartsDead).</summary>

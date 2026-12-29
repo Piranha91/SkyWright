@@ -68,6 +68,7 @@ public sealed partial class AccessOrderRead
                     break;
                 case RaceRecord r:
                     b.Write((byte)2); Key(r.Key); PlacementCodec.WriteStr(b, r.EditorId); b.Write(r.Male); b.Write(r.Female); b.Write(r.Deleted); Keys(r.Keywords); b.Write(r.Child); b.Write(r.Playable);
+                    foreach (var x in new[] { r.Body.Male, r.Body.Female }) { PlacementCodec.WriteStr(b, x.Graph); PlacementCodec.WriteStr(b, x.Skeleton); }
                     break;
                 case LeveledNpcRecord l: b.Write((byte)3); Key(l.Key); PlacementCodec.WriteStr(b, l.EditorId); b.Write(l.Deleted); b.Write(l.Entries.Count); foreach (var x in l.Entries) Key(x); break;
                 case PackageRecord pk: b.Write((byte)4); Key(pk.Key); PlacementCodec.WriteStr(b, pk.EditorId); Keys(pk.Targets);
@@ -80,7 +81,7 @@ public sealed partial class AccessOrderRead
                     break;
                 case FactionRecord f: b.Write((byte)6); Key(f.Key); PlacementCodec.WriteStr(b, f.EditorId); b.Write(f.Deleted); break;
                 case QuestRecord q: b.Write((byte)8); Key(q.Key); b.Write(q.Deleted); break;
-                case NpcKeywordRecord k: b.Write((byte)7); Key(k.Key); break;
+                case NpcKeywordRecord k: b.Write((byte)7); Key(k.Key); b.Write((byte)k.Meaning); break;
                 case NamingRecord n: b.Write((byte)9); Key(n.Key); b.Write(n.Package); Keys(n.Names); break;
                 default: throw new InvalidDataException($"An extraction of {e.Name} holds a record of a kind the saved file does not know ({rec.GetType().Name}).");
             }
@@ -144,13 +145,13 @@ public sealed partial class AccessOrderRead
             e.Records.Add(rd.ReadByte() switch
             {
                 1 => new NpcRecord(Key(), Keys(), new NpcTraits(PlacementCodec.ReadStr(rd), Key(), NKey(), rd.ReadBoolean(), rd.ReadBoolean(), rd.ReadSingle(), rd.ReadBoolean(), rd.ReadBoolean(), Ranks()), new NpcPackageSource(rd.ReadBoolean(), rd.ReadBoolean(), NKey())),
-                2 => new RaceRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadSingle(), rd.ReadSingle(), rd.ReadBoolean(), Keys(), rd.ReadBoolean(), rd.ReadBoolean()),
+                2 => new RaceRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadSingle(), rd.ReadSingle(), rd.ReadBoolean(), Keys(), rd.ReadBoolean(), rd.ReadBoolean(), new RaceBody(new(PlacementCodec.ReadStr(rd), PlacementCodec.ReadStr(rd)), new(PlacementCodec.ReadStr(rd), PlacementCodec.ReadStr(rd)))),
                 3 => new LeveledNpcRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean(), NKeys()),
                 4 => new PackageRecord(Key(), PlacementCodec.ReadStr(rd), Keys(), NKey(), Data()),
                 5 => new AliasRecord(Key(), rd.ReadUInt32(), PlacementCodec.ReadStr(rd), rd.ReadString(), NKey(), NKey(), Keys(), Keys()),
                 6 => new FactionRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean()),
                 8 => new QuestRecord(Key(), rd.ReadBoolean()),
-                7 => new NpcKeywordRecord(Key()),
+                7 => new NpcKeywordRecord(Key(), (RaceKeyword)rd.ReadByte()),
                 9 => new NamingRecord(Key(), rd.ReadBoolean(), Keys()),
                 10 => new FormListRecord(Key(), Keys()),
                 var t => throw new InvalidDataException($"a record of an unknown kind ({t})"),
@@ -256,7 +257,7 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 5;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for; 5: which records name a placed reference, and which linked references an NPC's packages target
+    const int Format = 5;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for; 5: which records name a placed reference, which linked references an NPC's packages target, and a race's body files
 
     public string Folder { get; } = Path.GetFullPath(folder);
     public AccessPluginCells Cells => cells;

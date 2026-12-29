@@ -20,8 +20,19 @@ public class AccessObjectUsersTests
         public Order()
         {
             Hall = F.Room("Hall"); M.Navmesh(Hall, NavShape.Grid(0, 0, 512, 512, 0)); MarkerBase = F.IdleMarker(); Target = Marker();
-            var race = new Race(M.NewKey(), AccessFixture.Rel) { EditorID = "SkeeverRace", Height = new GenderedItem<float>(1, 1) }; M.Mod.Races.Add(race); Skeevers = race.FormKey;
+            var person = RaceOf(F.AdultRace()); person.Flags |= Race.Flag.Playable; Body(person, "person", "person");
+            var race = new Race(M.NewKey(), AccessFixture.Rel) { EditorID = "SkeeverRace", Height = new GenderedItem<float>(1, 1) }; M.Mod.Races.Add(race); Skeevers = race.FormKey; Body(race, "skeever", "skeever"); Says(race, "ActorTypeAnimal");
         }
+        public Race RaceOf(FormKey k) => M.Mod.Races.Single(r => r.FormKey == k);
+        /// <summary>A race that moves by the graph and the skeleton of these names (null: the record names none), or one sex of it.</summary>
+        public static void Body(Race race, string? graph, string? skeleton, bool? female = null)
+        {
+            var g = graph is null ? null : new ModelBehavior { File = $@"Actors\{graph}.hkx" }; var k = skeleton is null ? null : new SimpleModel { File = $@"Actors\{skeleton}.nif" };
+            race.BehaviorGraph = new GenderedItem<ModelBehavior?>(female == true ? race.BehaviorGraph.Male : g, female == false ? race.BehaviorGraph.Female : g?.DeepCopy());
+            race.SkeletalModel = new GenderedItem<SimpleModel?>(female == true ? race.SkeletalModel?.Male : k, female == false ? race.SkeletalModel?.Female : k?.DeepCopy());
+        }
+        public void Says(Race race, params string[] keywords)
+        { race.Keywords = [.. keywords.Select(n => new FormLink<IKeywordGetter>(M.Mod.Keywords.SingleOrDefault(k => k.EditorID == n)?.FormKey ?? Keyword(n)))]; }
         public FixtureRef Marker(FormKey? of = null) => M.Place(Hall, of ?? MarkerBase, new Vector3(_x += 30, 256, 0), persistent: true);
         public Npc Person(string name) { var k = F.Npc(name).Npc; return Of(k); }
         public Npc Of(FormKey k) => M.Mod.Npcs.Single(n => n.FormKey == k);
@@ -295,6 +306,54 @@ public class AccessObjectUsersTests
         var a = new QuestAlias { ID = 0, Name = "Wounded" }; a.ForcedReference.SetTo(o.Put(o.Person("Soldier")).FormKey); a.PackageData.Add(new FormLink<IPackageGetter>(packs[0]));
         var q = new Quest(o.M.NewKey(), AccessFixture.Rel) { EditorID = "Mission" }; q.Aliases.Add(a); o.M.Mod.Quests.Add(q);
         Assert.Equal(AccessUsersKind.People, o.Users().Kind);
+    }
+
+    // an animal or monster only by a keyword that says so, and never with a person's keyword or a playable race's body beside it. Miraak's race has a playable body and a keyword of its own; a mod's race of persons can
+    // bring copies of the playable files under names of its own and carry no keyword at all
+    [Theory]
+    [InlineData("skeever", "skeever", "ActorTypeAnimal", AccessUsersKind.CreaturesOnly)]
+    [InlineData("skeever", "skeever", "ActorTypeCreature", AccessUsersKind.CreaturesOnly)]
+    [InlineData("skeever", "skeever", "ActorTypeDwarven", AccessUsersKind.CreaturesOnly)]
+    [InlineData("person", "person", "ActorTypeMiraak", AccessUsersKind.NotRead)]
+    [InlineData("personcopy", "personcopy", "", AccessUsersKind.NotRead)]
+    [InlineData("skeever", "skeever", "ActorTypeUndead ActorTypeDaedra", AccessUsersKind.NotRead)]
+    [InlineData("person", "skeever", "ActorTypeCreature", AccessUsersKind.NotRead)]
+    [InlineData("skeever", "person", "ActorTypeCreature", AccessUsersKind.NotRead)]
+    [InlineData(null, "skeever", "ActorTypeCreature", AccessUsersKind.NotRead)]
+    [InlineData("skeever", null, "ActorTypeCreature", AccessUsersKind.NotRead)]
+    [InlineData("skeever", "skeever", "ActorTypeCreature ActorTypeNPC", AccessUsersKind.People)]
+    public void AnAnimalIsOneByItsRacesKeywordAndNoPlayableBody(string? graph, string? skeleton, string keywords, AccessUsersKind kind)
+    {
+        foreach (bool listed in new[] { false, true })
+        {
+            using var o = new Order(); var race = o.RaceOf(o.Skeevers); Order.Body(race, graph, skeleton); o.Says(race, keywords.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            var c = o.Creature("Beast"); Order.Holds(c, o.Patrol()); if (listed) { c.Template.SetTo(o.Levelled(o.Creature("Twin"))); c.Configuration.TemplateFlags = NpcConfiguration.TemplateFlag.Traits; }
+            Order.Link(o.Put(c), o.Target.Key);
+            Assert.Equal((listed, kind), (listed, o.Users().Kind));
+        }
+    }
+
+    // the files compared are those of the actor's own sex
+    [Theory]
+    [InlineData(false, false, AccessUsersKind.NotRead)]
+    [InlineData(false, true, AccessUsersKind.CreaturesOnly)]
+    [InlineData(true, true, AccessUsersKind.NotRead)]
+    [InlineData(true, false, AccessUsersKind.CreaturesOnly)]
+    public void TheBodyIsThatOfTheActorsOwnSex(bool personsSex, bool female, AccessUsersKind kind)
+    {
+        using var o = new Order(); Order.Body(o.RaceOf(o.Skeevers), "person", "person", personsSex); var c = o.Creature("Beast"); if (female) c.Configuration.Flags |= NpcConfiguration.Flag.Female;
+        Order.Holds(c, o.Patrol()); Order.Link(o.Put(c), o.Target.Key);
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // a later plugin renames the keyword: the races that carry it are no longer persons by it
+    [Fact]
+    public void ThePersonsKeywordIsTheWinningRecordsOne()
+    {
+        using var o = new Order(); var p = o.Person("Farmer"); Order.Holds(p, o.Patrol()); Order.Link(o.Put(p), o.Target.Key);
+        var patch = o.F.Plugin("Patch.esp", o.M); var k = o.M.Mod.Keywords.Single(x => x.EditorID == "ActorTypeNPC").DeepCopy(); k.EditorID = "SomethingElse"; patch.Mod.Keywords.Add(k);
+        Assert.Equal(AccessUsersKind.People, o.Users().Kind);
+        Assert.Equal(AccessUsersKind.NotRead, o.Users(null, patch).Kind);
     }
 
     [Fact]
