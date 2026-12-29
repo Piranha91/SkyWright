@@ -19,15 +19,47 @@ public static class AccessObjects
     /// <summary>An interaction that is clear inside its room only: its object with its room and id, then for whom it is clear and what is known of each named NPC's walk.</summary>
     public static string InRoomOnly(AccessClearInRoom c, AccessNames names) => $"{names.WithReference($"{names.Object(c.Use.Target, c.TargetName)} in {names.Place(c.Cell)}", AccessNames.Reference(c.Use.Target))}: {c.Words}";
 
+    /// <summary>What stands under the sentence of one reason: the line of its objects, then a line for each further reason one of its interactions is not settled for.</summary>
+    public static IReadOnlyList<string> Under(AccessJoinResult j, AccessNotSettledGroup g, AccessNames names)
+    {
+        var its = Of(j, g);
+        return Objects(its, names) is { } objects ? [objects, .. Further(its, names)] : [];
+    }
+
     /// <summary>The objects of one reason's interactions not settled, with their room and id: each counted and named once, however many
     /// interactions it has.</summary>
-    public static string? NotSettled(AccessJoinResult j, AccessNotSettledGroup g, AccessNames names)
+    public static string? NotSettled(AccessJoinResult j, AccessNotSettledGroup g, AccessNames names) => Objects(Of(j, g), names);
+
+    static List<AccessUseResult> Of(AccessJoinResult j, AccessNotSettledGroup g)
     {
         var of = g.Uses.ToHashSet(AccessIdentity.Same);
-        var said = AccessIdentity.PerObject(j.NotSettled.Where(u => of.Contains(AccessIdentity.Use(u.Use))).OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal), u => u.Use)
-                    .Select(u => names.WithReference($"{names.Object(u.Use.Target)} in {names.Place(u.Cell)}", AccessNames.Reference(u.Use.Target))).ToList();
+        return j.NotSettled.Select(u => (Key: AccessIdentity.Use(u.Use), Use: u)).Where(x => of.Contains(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Use).ToList();
+    }
+
+    /// <param name="who">Whose interaction it is, where that is said.</param>
+    /// <param name="apart">What else tells it from the object's others.</param>
+    static string Named(AccessUseResult u, AccessNames names, string? who = null, IReadOnlyList<string>? apart = null) =>
+        names.WithReference($"{(who is null ? "" : who + " at ")}{names.Object(u.Use.Target)} in {names.Place(u.Cell)}", AccessNames.Reference(u.Use.Target) is { } id ? string.Join(", ", (apart ?? []).Prepend(id)) : null);
+
+    static string? Objects(IReadOnlyList<AccessUseResult> its, AccessNames names)
+    {
+        var said = AccessIdentity.PerObject(its, u => u.Use).Select(u => Named(u, names)).ToList();
         if (said.Count == 0) return null;
         return (said.Count == 1 ? "Object: " : $"{said.Count} objects: ") + string.Join("; ", said.Take(NamedAtMost)) + (said.Count > NamedAtMost ? $"; and {said.Count - NamedAtMost} more." : ".");
+    }
+
+    /// <summary>Each further reason with the object it belongs to, said as the engine says it where it is the first (<see cref="AccessWords.Said"/>). It is said once for an object that has it in all its interactions here, else once for each that has it, with what tells that one from the others (<see cref="AccessWords.Apart"/>); one that reads as the first does is left out.</summary>
+    static IEnumerable<string> Further(IReadOnlyList<AccessUseResult> its, AccessNames names)
+    {
+        var words = AccessWords.Of(names, []);
+        foreach (var one in its.Where(u => u.Outcome.AlsoWithheldBy.Count > 0).Select(u => u.Use.Target.Trim()).Distinct(AccessIdentity.SameSlot))
+        {
+            var uses = its.Where(u => AccessIdentity.SameSlot.Equals(u.Use.Target.Trim(), one)).ToList();
+            var said = uses.SelectMany(u => u.Outcome.AlsoWithheldBy.Select(w => (Use: u, AccessWords.Said(w.Reason, names).Text)).Distinct().Where(x => u.Outcome.Reason is not { } first || AccessWords.Said(first, names).Text != x.Text)).ToList();
+            foreach (var same in said.GroupBy(x => x.Text, StringComparer.Ordinal))
+                foreach (string of in same.Count() == uses.Count ? [Named(uses[0], names)] : same.Select(x => Named(x.Use, names, words.Who(x.Use.Use), words.Apart(x.Use.Use, uses.Select(u => u.Use).ToList()))))
+                    yield return $"Also not settled for {of}: {same.Key}";
+        }
     }
 
     /// <summary>One interaction of a recheck: its sentence, and after it what tells it from another that reads the same.</summary>

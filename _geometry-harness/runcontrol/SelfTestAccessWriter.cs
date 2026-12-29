@@ -219,6 +219,36 @@ internal static partial class SelfTestAccessJoin
             return Finds(b, "lacks the property clearInRoom");
         });
 
+        // chair 2 is not settled for two reasons
+        static string Twice()
+        {
+            static NotAssessedReason Why(NotAssessedCode code, params (string, string)[] parts) => NotAssessedReason.Of(code, [("target", "000A02:Chairs.esp"), .. parts]);
+            var use = Accessible(Chair(AccessCheckKind.NpcAccess, "000A02")) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, Why(NotAssessedCode.NpcGapUnmeasured, ("width", "64"), ("place", "the doorway")))
+                { AlsoWithheldBy = [new AccessWithheld(AccessStep.WalkingGroundAtUsePoint, Why(NotAssessedCode.NpcUsePointOffWalkingGround, ("place", "Cellar")))] } };
+            return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [Accessible(Chair(AccessCheckKind.NpcAccess, "000A01")), use], [], []));
+        }
+        const string OneReason = "1 NPC interaction could not be settled, for 1 reason listed with it.", MainReason = "1 NPC interaction could not be settled, for 1 main reason listed with it. Any further reason is listed with its object.";
+
+        foreach (string writer in new[] { "same", "another", "unknown" })
+            test($"access join W18: a further reason of an interaction not settled is in the results under its group, the file written by {writer}", () =>
+            {
+                using var b = Joined(Twice()); WrittenBy(b, writer);
+                // another version counted the reasons as if each interaction had one: its sentence is made again
+                if (writer != "same") Edit(b, AccessJoinBundle.FileRel, n => n["join"]!["words"]!["notSettled"] = OneReason);
+                var found = new List<string>(); var answer = AccessJoinBundle.Verify(b.D, b.Manifest, (kind, _, why) => found.Add($"{kind}: {why}"));
+                if (found.Count > 0 || answer?.Join is not { } join) return "the verifier found: " + string.Join("; ", found);
+                var r = AccessJoinBundle.Results(b.D, join.Shown, null)!; var open = Ev.Items(r.Get("open")).Select(x => Ev.Str(x)!).ToList(); var limits = Ev.Items(r.Get("limits")).Select(x => Ev.Str(x)!).ToList();
+                return Require(open.Count == 3 && open[1].StartsWith("Object: ", StringComparison.Ordinal) && open[2].StartsWith("Also not settled for ", StringComparison.Ordinal) && open[2].Contains("(reference 00000A02", StringComparison.Ordinal)
+                               && open[2].Contains(" with no navmesh near its height, in Cellar. ", StringComparison.Ordinal), "what is open is listed as: " + string.Join(" / ", open))
+                    ?? Require(limits.Contains(MainReason), "the counts are: " + string.Join(" / ", limits));
+            });
+
+        test("access join W19: a file this version wrote whose number of reasons leaves the further ones unsaid is a defect", () =>
+        {
+            using var b = Joined(Twice()); Edit(b, AccessJoinBundle.FileRel, n => n["join"]!["words"]!["notSettled"] = OneReason);
+            return Finds(b, "a sentence in it is not the one this version writes for the same results");
+        });
+
         // the later scan: chair 1 clear again, chair 2 still blocked
         static string? Rechecked(string writer, Func<Bundle, string, string?> then)
         {

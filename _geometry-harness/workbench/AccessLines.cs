@@ -80,7 +80,7 @@ internal static class AccessLines
         foreach (var g in open.Groups)
         {
             lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));
-            if (v.Source is { } whole && AccessObjects.NotSettled(whole, g, v.Names) is { } objects) lines.Add(new(AccessLineKind.Detail, objects));
+            if (v.Source is { } whole) lines.AddRange(AccessObjects.Under(whole, g, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t)));
         }
         foreach (var one in v.CheckViews) View(one, expanded, decided, f, lines);
     }

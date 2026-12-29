@@ -112,7 +112,7 @@ public sealed class AccessWords
     // ---- one interaction -------------------------------------------------------------------------------------------------
 
     string At(AccessUse use, string? cell) => _names.Object(use.Target) + (cell is null ? "" : $" in {_names.Place(cell)}");
-    string Who(AccessUse use) => use.ActorOrClass switch
+    internal string Who(AccessUse use) => use.ActorOrClass switch
     {
         AccessActors.Player => "the player",
         AccessActors.NpcsInRoom => "NPCs",
@@ -122,22 +122,28 @@ public sealed class AccessWords
     /// the NPC's reference, the action or the package where that is what tells two interactions with one object apart. An interaction whose sentence is enough is not in it.</summary>
     public IReadOnlyDictionary<string, string> Handles(IEnumerable<AccessRow> rows)
     {
-        static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         var all = new Dictionary<string, string>(AccessIdentity.Same);
         foreach (var there in rows.DistinctBy(r => AccessIdentity.Use(r.Use), AccessIdentity.Same).GroupBy(r => At(r.Use, r.Cell), StringComparer.Ordinal).Select(g => g.Select(r => r.Use).ToList()))
             foreach (var u in there)
             {
                 // the sentence says who it is where the names of two differ (SaysWho); two NPCs of one name are told apart here
-                var one = there.Where(o => Same(o.Target, u.Target)).ToList(); var named = one.Where(o => Who(o) == Who(u)).ToList();
-                var his = named.Where(o => Same(o.ActorOrClass, u.ActorOrClass)).ToList(); var doing = his.Where(o => Same(o.Action, u.Action)).ToList();
-                var parts = new List<string?>();
-                if (one.Count < there.Count || !_names.HasName(u.Target)) parts.Add(AccessNames.Reference(u.Target));
-                if (his.Count < named.Count) parts.Add($"NPC {AccessNames.Reference(u.ActorOrClass)}");
-                if (doing.Count < his.Count) parts.Add($"action {u.Action}");
-                if (doing.Count > 1) parts.Add(u.OriginOrPackage is { } p ? AccessNames.Package(p) : "no package");
-                if (parts.OfType<string>().ToList() is { Count: > 0 } said) all[AccessIdentity.Use(u)] = string.Join(", ", said);
+                var one = there.Where(o => string.Equals(o.Target, u.Target, StringComparison.OrdinalIgnoreCase)).ToList();
+                var said = Apart(u, one).Prepend(one.Count < there.Count || !_names.HasName(u.Target) ? AccessNames.Reference(u.Target) : null);
+                if (said.OfType<string>().ToList() is { Count: > 0 } parts) all[AccessIdentity.Use(u)] = string.Join(", ", parts);
             }
         return all;
+    }
+
+    /// <summary>What tells <paramref name="u"/> from the others of <paramref name="one"/>, the interactions with its object, where who it is by name is not enough: the NPC's reference, the action, the package. Empty: the name is enough.</summary>
+    internal IReadOnlyList<string> Apart(AccessUse u, IReadOnlyList<AccessUse> one)
+    {
+        static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        var named = one.Where(o => Who(o) == Who(u)).ToList(); var his = named.Where(o => Same(o.ActorOrClass, u.ActorOrClass)).ToList(); var doing = his.Where(o => Same(o.Action, u.Action)).ToList();
+        var parts = new List<string?>();
+        if (his.Count < named.Count) parts.Add($"NPC {AccessNames.Reference(u.ActorOrClass)}");
+        if (doing.Count < his.Count) parts.Add($"action {u.Action}");
+        if (doing.Count > 1) parts.Add(u.OriginOrPackage is { } p ? AccessNames.Package(p) : "no package");
+        return [.. parts.OfType<string>()];
     }
 
     /// <summary>The use keys whose sentence says who uses the object, because others of these interactions are somebody else's with an object that reads the same.</summary>
@@ -379,9 +385,11 @@ public sealed class AccessWords
         if (j.Totals.NpcAccessible is { } npc && (npc > inRoom || inRoom == 0)) parts.Add(N(npc - inRoom, "NPC interaction"));
         if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
+        // the groups are those of each interaction's first reason
+        bool further = j.NotSettled.Any(u => u.Outcome.AlsoWithheldBy.Count > 0);
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    KeepAccess(),
-                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}."
+                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, further ? "main reason" : "reason")} listed with {(open == 1 ? "it" : "them")}.{(further ? " Any further reason is listed with its object." : "")}"
                        + (AccessReasons.NotLookedPast(j.NotSettled, j.NpcConfiguration) is { } past ? " " + past : ""));
 
         // with no full clearance to open the line, what became of a check without a number stands in a sentence of its own
@@ -429,6 +437,11 @@ public sealed class AccessWords
     /// <summary>What the uses of a group share, as a modder reads it: the first of a reason's values that names something; empty when none does.</summary>
     internal static string SharedBy(IReadOnlyDictionary<string, string> parts, AccessNames names) => names.Plain(Sharing.Select(parts.GetValueOrDefault).FirstOrDefault(s => s is not null) ?? "");
 
+    /// <summary>A reason as a modder reads it, of one interaction.</summary>
+    internal static AccessSentence Said(NotAssessedReason why, AccessNames names) => Said(why.Words, why, names);
+
+    static AccessSentence Said(AccessSentence words, NotAssessedReason why, AccessNames names) => new(names.Plain(words.Established, why), names.Plain(words.StillOpen, why));
+
     /// <summary>The uses not settled, grouped by what they share (13.116 ruling 3): the same reason with every value the same
     /// but the target and the NPC. A group's sentence names its one object, or counts them (<see cref="AccessIdentity.PerObject"/>); the group lists every use.</summary>
     public static IReadOnlyList<AccessNotSettledGroup> NotSettled(IReadOnlyList<AccessUseResult> uses, AccessNames names)
@@ -446,7 +459,7 @@ public sealed class AccessWords
                     "actor" => members.All(m => m.Outcome.Reason!.Parts[p.Key] == p.Value) ? p.Value : "each NPC here",
                     _ => p.Value,
                 })).ToArray()).Words;
-                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), new(names.Plain(words.Established, first), names.Plain(words.StillOpen, first)),
+                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), Said(words, first, names),
                                                  members.Select(m => AccessIdentity.Use(m.Use)).ToList());
             })
             .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal).ToList();
