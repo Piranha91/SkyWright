@@ -246,6 +246,30 @@ public class AccessArmsReviewTests
         Assert.Empty(Diff(a, w.Walk(f, o, f.Master), room.Cell));                          // control
     }
 
+    /// <summary>A mod that changes nothing of a door but whether it starts open has changed the door, and so has one that changes the script on the base record of doors.</summary>
+    [Fact]
+    public void A_door_that_only_starts_open_in_one_setup_is_a_unit()
+    {
+        using var w = new Walked();
+        var (f, room, mod, _, _, _) = Hall();
+        var leaf = f.DoorWith("Leaf", new FixtureMesh([], []), "LeafScript");
+        var shut = f.Master.DoorOf(room, leaf, new(200, 200, 0), 0); var twin = f.Master.DoorOf(room, leaf, new(300, 200, 0), 0, startsOpen: true);
+        mod.StartsOpen(shut, true); mod.StartsOpen(twin, true);      // the twin's override says what the master says
+        var o = w.Write(f);
+        var a = w.Walk(f, o, f.Master); var b = w.Walk(f, o, f.Master, mod);
+        AccessOrderRead.ViewRef Of(AccessOrderRead r, FixtureRef x) => r.ViewOf(room.Cell, r.Combined).Of(x.Key)!;
+        var u = Assert.Single(Diff(a, b, room.Cell));
+        Assert.Equal((AccessUnitKind.Solid, shut.Key.ToString()), (u.Kind, u.Key));
+        Assert.Equal(["starts open"], AccessArmCompare.PlacementChanges(Of(a, shut).Ref, null, Of(b, shut).Ref, null));
+        Assert.NotEqual(AccessArmCompare.RefToken(Of(a, shut).Ref, null), AccessArmCompare.RefToken(Of(b, shut).Ref, null));
+        Assert.Equal(AccessArmCompare.RefToken(Of(a, twin).Ref, null), AccessArmCompare.RefToken(Of(b, twin).Ref, null));
+        Assert.Equal(["what opens it"], AccessArmCompare.PlacementChanges(Of(a, twin).Ref, null, Of(a, twin).Ref with { Scripts = ["Other"] }, null));
+        var its = Of(a, shut).Base!;
+        Assert.Equal(["LeafScript"], its.Scripts);
+        Assert.NotEqual(AccessArmCompare.BaseToken(its), AccessArmCompare.BaseToken(its with { Scripts = [] }));
+        Assert.Equal(["LeafScript"], a.SceneInputs(a.ViewOf(room.Cell, a.Combined)).Single(i => i.Ref.FormKey == shut.Key).Scripts);
+    }
+
     static (AccessFixture F, FixtureRoom Room, FixtureRef Here) Doors(int to)
     {
         var f = new AccessFixture("Dr"); var m = f.Master;

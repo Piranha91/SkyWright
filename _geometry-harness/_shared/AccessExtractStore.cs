@@ -53,6 +53,7 @@ public sealed partial class AccessOrderRead
             foreach (var m in x.Markers) { b.Write(m.Index); b.Write(m.Enabled); b.Write(m.Animation); b.Write((int)m.Sides); b.Write((int)m.Disabled); }
             b.Write(x.Bounds is not null); if (x.Bounds is { } bb) { Vec(b, bb.Min); Vec(b, bb.Max); }
             b.Write(x.Plugin);
+            b.Write(x.Scripts.Count); foreach (var s in x.Scripts) b.Write(s);
         }
         Keys(e.OtherBases);
         b.Write(e.Records.Count);
@@ -121,6 +122,7 @@ public sealed partial class AccessOrderRead
         Vector3 Vec() => new(rd.ReadSingle(), rd.ReadSingle(), rd.ReadSingle());
 
         List<(FormKey, sbyte)> Ranks() { int n = Count(rd); var l = new List<(FormKey, sbyte)>(n); for (int i = 0; i < n; i++) l.Add((Key(), rd.ReadSByte())); return l; }
+        List<string> Strings() { int n = Count(rd); var l = new List<string>(n); for (int i = 0; i < n; i++) l.Add(rd.ReadString()); return l; }
         int nm = Count(rd); var masters = new List<string>(nm); for (int i = 0; i < nm; i++) masters.Add(rd.ReadString());
         var e = new PluginExtract { Name = name, Scope = scope, Masters = masters, Reopen = reopen };
         int nb = Count(rd);
@@ -130,7 +132,7 @@ public sealed partial class AccessOrderRead
             int nmk = Count(rd); var markers = new List<AccessFurnitureMarkerRecord>(nmk);
             for (int j = 0; j < nmk; j++) markers.Add(new AccessFurnitureMarkerRecord(rd.ReadInt32(), rd.ReadBoolean(), rd.ReadString(), (AccessEntrySides)rd.ReadInt32(), (AccessEntrySides)rd.ReadInt32()));
             (Vector3, Vector3)? bounds = rd.ReadBoolean() ? (Vec(), Vec()) : null;
-            e.Bases.Add(new AccessBaseRecord(k, type, edid, model, marker, markers, bounds, rd.ReadString()));
+            e.Bases.Add(new AccessBaseRecord(k, type, edid, model, marker, markers, bounds, rd.ReadString()) { Scripts = Strings() });
         }
         e.OtherBases.AddRange(Keys());
         int nr = Count(rd);
@@ -248,7 +250,7 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 4;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for
+    const int Format = 5;   // 5: the scripts on a door's base record; 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for
 
     public string Folder { get; } = Path.GetFullPath(folder);
     public AccessPluginCells Cells => cells;

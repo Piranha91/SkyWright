@@ -38,6 +38,21 @@ public sealed partial class FixturePlugin
         return new FixtureRef(r.FormKey, doorBase, room, at, yaw);
     }
 
+    /// <summary>Say in this plugin whether an existing placed door starts open (an override of it with nothing else changed).</summary>
+    public void StartsOpen(FixtureRef door, bool open)
+    {
+        var r = Ref(door.Key, door.Base, door.Position, door.Yaw, 1);
+        r.IsOpenByDefault = open;
+        Cell(door.Room!).Persistent.Add(r);
+    }
+
+    /// <summary>Hang a door this plugin placed on another reference that switches it on and off.</summary>
+    public void Parent(FixtureRef door, FixtureRef on)
+    {
+        var r = (PlacedObject)Cell(door.Room!).Persistent.Single(x => x.FormKey == door.Key);
+        r.EnableParent = new EnableParent(); r.EnableParent.Reference.SetTo(on.Key);
+    }
+
     /// <summary>Place a reference initially disabled by its own placer (not an override).</summary>
     public FixtureRef PlaceDisabled(FixtureRoom room, FormKey baseKey, Vector3 at, float yaw = 0)
     {

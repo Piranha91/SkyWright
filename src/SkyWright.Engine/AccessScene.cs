@@ -41,7 +41,11 @@ public sealed record AccessLockRecord(int Level, FormKey? Key, bool Leveled);
 /// it an editor marker, the furniture markers it states (empty for other types) and its object bounds (null: none), with the
 /// plugin whose version this is.</summary>
 public sealed record AccessBaseRecord(FormKey Key, string RecordType, string? EditorId, string? Model, bool MarkerFlag,
-                                      IReadOnlyList<AccessFurnitureMarkerRecord> Markers, (Vector3 Min, Vector3 Max)? Bounds, string Plugin);
+                                      IReadOnlyList<AccessFurnitureMarkerRecord> Markers, (Vector3 Min, Vector3 Max)? Bounds, string Plugin)
+{
+    /// <summary>Of a door: the scripts on its base record.</summary>
+    public IReadOnlyList<string> Scripts { get; init; } = [];
+}
 
 /// <summary>A placed reference handed to the scene: the winning record in the view, its plugin, its base as the view takes it
 /// (null: no plugin of the view defines it), whether it is there at load, whether that answer is settled (an enable chain read
@@ -62,6 +66,9 @@ public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBas
     /// <summary>Whom its own record names as its owner; null where it names nobody, and where <see cref="OwnerRead"/> says the caller did not read it.</summary>
     public FormKey? Owner { get; init; }
     public bool OwnerRead { get; init; }
+
+    /// <summary>The scripts on it and on its base record, where the reader hands them on (it does for doors).</summary>
+    public IReadOnlyList<string> Scripts { get; init; } = [];
 
     /// <summary>Its base is of a type that has no body and is no use's target (a sound, a decal).</summary>
     public bool NoBody { get; init; }

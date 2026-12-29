@@ -280,6 +280,7 @@ public class AccessSavedExtractionsTests
                      ("not a saved extraction", "not an extraction at all"u8.ToArray(), "its saved extraction is cut short or not a saved extraction"),
                      ("of another plugin", other, "its saved extraction belongs to another plugin, reading or build"),
                      ("empty", [], "its saved extraction is cut short or not a saved extraction"),
+                     ("of the format before a door's scripts were kept", [.. good[..8], .. BitConverter.GetBytes(4), .. good[12..]], "its saved extraction is of another format"),
                      ("held by another program", null, "its saved extraction could not be read"),
                  })
         {

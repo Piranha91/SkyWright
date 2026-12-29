@@ -14,7 +14,7 @@ namespace SkyWright.Engine;
 
 sealed partial class NpcAccessRun
 {
-    readonly Dictionary<string, (IReadOnlyList<RepairUnit> Units, string Baseline)> _undo = new(StringComparer.Ordinal);
+    Dictionary<string, (IReadOnlyList<RepairUnit> Units, string Baseline)> _undo = new(StringComparer.Ordinal);
     readonly Dictionary<(string Arm, string Use), (AccessNpcGround Ground, Dictionary<AccessPass, IReadOnlySet<int>> Reach)> _reachOf = new();
     readonly Dictionary<(string Arm, string Use), IReadOnlySet<int>> _useAt = new();
 
@@ -402,6 +402,8 @@ sealed partial class NpcAccessRun
             }
             var a = ga.Scene.Refs.ToDictionary(r => r.Key);
             var b = gb.Scene.Refs.ToDictionary(r => r.Key);
+            // a door that starts open in one of the two alone stands elsewhere there, though its record places it at the same spot
+            HashSet<int> opensNow = [.. ga.Scene.Doors.Where(d => d.OpenByDefault).Select(d => d.Ref)], openedThen = [.. gb.Scene.Doors.Where(d => d.OpenByDefault).Select(d => d.Ref)];
             bool Touch(AccessNpcGround g, int owner, (AccessNpcGround Ground, Dictionary<AccessPass, IReadOnlySet<int>> Reach)? at, AccessPass pass) =>
                 at is { } x && x.Ground.Scene.Cell.ToString() == cell && g.Bounds(owner) is { } box && Near(x.Ground, x.Reach[pass], box.Min, box.Max);
             foreach (var (k, ra) in a)
@@ -416,7 +418,7 @@ sealed partial class NpcAccessRun
                 }
                 bool before = Touch(gb, rb.Index, prevReach, AccessPass.Strict) || Touch(ga, ra.Index, prevReach, AccessPass.Strict);
                 bool now = Touch(ga, ra.Index, combReach, AccessPass.Generous) || Touch(gb, rb.Index, combReach, AccessPass.Generous);
-                if (ra.Position != rb.Position || ra.Rotation != rb.Rotation || ra.Scale != rb.Scale || ra.Base != rb.Base)
+                if (ra.Position != rb.Position || ra.Rotation != rb.Rotation || ra.Scale != rb.Scale || ra.Base != rb.Base || opensNow.Contains(ra.Index) != openedThen.Contains(rb.Index))
                     Add(new RepairUnit(RepairUnitKind.PlacedReference, k.ToString(), ra.Plugin, UndoKind.ReferencePutBack, comb.Name(k)), before, now);
                 if (ra.Base != rb.Base) continue;   // another object in its place: the placement is the change
                 if (ra.Base is { } bk && ra.BasePlugin != rb.BasePlugin && ra.BasePlugin is { } bp)

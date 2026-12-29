@@ -649,6 +649,14 @@ public sealed partial class AccessFixture
         return AddBase(s);
     }
 
+    /// <summary>A door that leads nowhere, whose model the table holds as given, with <paramref name="script"/> on its base record.</summary>
+    public FormKey DoorWith(string name, FixtureMesh mesh, string? script = null)
+    {
+        var d = new Door(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = Mesh(name.ToLowerInvariant(), mesh) } };
+        if (script is not null) { d.VirtualMachineAdapter = new VirtualMachineAdapter(); d.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = script }); }
+        return AddBase(d);
+    }
+
     /// <summary>A static whose model the table holds as given (a bridge, a ledge, a shutter of any shape).</summary>
     public FormKey StaticOf(string name, FixtureMesh mesh, (Vector3 Min, Vector3 Max)? bounds = null)
     {
