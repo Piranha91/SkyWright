@@ -102,27 +102,12 @@ internal static class AccessTally
 
     /// <summary>One reason said of <paramref name="kept"/>, the members of its group a filter keeps; none when it keeps none, and several when
     /// the reasons the file saved as one are not one as they are read now (each names its own object). The
-    /// engine composes the sentence (<see cref="AccessWords.NotSettled"/>). It counts the interactions it is given as objects, so
-    /// of several objects it is given one interaction each, and the group still lists every interaction.</summary>
+    /// engine composes the sentence and counts its objects (<see cref="AccessWords.NotSettled"/>).</summary>
     static IReadOnlyList<AccessNotSettledGroup> Part(AccessNotSettledGroup g, IReadOnlyList<AccessUseResult> kept, AccessNames names)
     {
-        if (kept.Count == 0) return [];
-        var byObject = kept.GroupBy(u => u.Use.Target, StringComparer.OrdinalIgnoreCase).Select(o => o.ToList()).ToList();
-        // a reason that is read under another code now is said as it is read, and not as it was saved
-        if (kept.Count == g.Uses.Count && (byObject.Count == 1 || byObject.Count == kept.Count) && kept.All(u => u.Outcome.Reason?.Code == g.Code)) return [g];
-        if (AccessWords.NotSettled(kept, names) is { Count: > 1 } several)
-            return several.SelectMany(s => Part(s, kept.Where(u => s.Uses.Contains(AccessIdentity.Use(u.Use), StringComparer.Ordinal)).ToList(), names)).ToList();
-        var each = kept;
-        if (byObject.Count > 1)
-        {
-            static string? Actor(AccessUseResult u) => u.Outcome.Reason?.Parts.GetValueOrDefault("actor");
-            var one = byObject.Select(o => o[0]).ToList();
-            // the NPCs differ between the interactions kept: the ones given say so too
-            if (one.Select(Actor).Distinct().Count() == 1 && kept.FirstOrDefault(u => Actor(u) != Actor(one[0])) is { } other)
-                one[byObject.FindIndex(o => o.Contains(other))] = other;
-            each = one;
-        }
-        return [AccessWords.NotSettled(each, names).Single() with { Uses = kept.Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList() }];
+        // a reason that is read under another code now is said as it is read, and not as it was saved; a sentence about an object with several interactions may be saved with the number of these
+        bool asSaved = kept.Count == g.Uses.Count && AccessIdentity.PerObject(kept, u => u.Use).Count == kept.Count && kept.All(u => u.Outcome.Reason?.Code == g.Code);
+        return kept.Count == 0 ? [] : asSaved ? [g] : AccessWords.NotSettled(kept, names);
     }
 
     /// <summary>Each access check's line, NPC first. A warning with NPC and player interactions is on both lines; the engine's

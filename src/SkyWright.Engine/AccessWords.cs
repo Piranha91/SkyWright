@@ -430,7 +430,7 @@ public sealed class AccessWords
     internal static string SharedBy(IReadOnlyDictionary<string, string> parts, AccessNames names) => names.Plain(Sharing.Select(parts.GetValueOrDefault).FirstOrDefault(s => s is not null) ?? "");
 
     /// <summary>The uses not settled, grouped by what they share (13.116 ruling 3): the same reason with every value the same
-    /// but the target and the NPC. A group's sentence names its one target, or counts them.</summary>
+    /// but the target and the NPC. A group's sentence names its one object, or counts them (<see cref="AccessIdentity.PerObject"/>); the group lists every use.</summary>
     public static IReadOnlyList<AccessNotSettledGroup> NotSettled(IReadOnlyList<AccessUseResult> uses, AccessNames names)
     {
         static string Rest(NotAssessedReason r) => AccessCanonical.Of("reason", r.Parts.Where(p => p.Key is not ("target" or "actor")).OrderBy(p => p.Key, StringComparer.Ordinal).SelectMany(p => new[] { p.Key, p.Value }));
@@ -439,15 +439,11 @@ public sealed class AccessWords
             {
                 var members = g.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
                 var first = members[0].Outcome.Reason!;
-                string One(string part, string many)
-                {
-                    var said = members.Select(m => m.Outcome.Reason!.Parts[part]).Distinct(StringComparer.Ordinal).ToList();
-                    return said.Count == 1 ? said[0] : many;
-                }
+                int objects = AccessIdentity.PerObject(members, m => m.Use).Count;
                 var words = first.With(first.Parts.Select(p => (p.Key, p.Key switch
                 {
-                    "target" => One("target", $"these {members.Count} objects"),
-                    "actor" => One("actor", "each NPC here"),
+                    "target" => objects == 1 ? p.Value : $"these {objects} objects",
+                    "actor" => members.All(m => m.Outcome.Reason!.Parts[p.Key] == p.Value) ? p.Value : "each NPC here",
                     _ => p.Value,
                 })).ToArray()).Words;
                 return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), new(names.Plain(words.Established, first), names.Plain(words.StillOpen, first)),
@@ -622,7 +618,7 @@ public sealed class AccessWords
     {
         static string Many(int n, string one, string name) => name.StartsWith("an " + one, StringComparison.Ordinal) ? $"{n} {one}s{name[("an " + one).Length..]}" : $"{n} {one}s named {name}";
         var use = rows[0].Use; string who = Who(use), at = At(use, rows[0].Cell);
-        int objects = rows.Select(r => r.Use.Target.Trim()).Distinct(AccessIdentity.SameSlot).Count(), npcs = rows.Select(r => r.Use.ActorOrClass.Trim()).Distinct(AccessIdentity.SameSlot).Count();
+        int objects = AccessIdentity.PerObject(rows, r => r.Use).Count, npcs = rows.Select(r => r.Use.ActorOrClass.Trim()).Distinct(AccessIdentity.SameSlot).Count();
         if (objects > 1) at = Many(objects, "object", at);
         return objects == rows.Count ? sayWho ? $"{who} at {at}" : at : objects == 1 && npcs == rows.Count ? $"{Many(npcs, "NPC", who)} at {at}" : $"{rows.Count} interactions {(sayWho ? $"of {who} " : "")}with {at}";
     }

@@ -24,8 +24,8 @@ public static class AccessObjects
     public static string? NotSettled(AccessJoinResult j, AccessNotSettledGroup g, AccessNames names)
     {
         var of = g.Uses.ToHashSet(AccessIdentity.Same);
-        var said = j.NotSettled.Where(u => of.Contains(AccessIdentity.Use(u.Use))).OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
-                    .DistinctBy(u => u.Use.Target.Trim(), AccessIdentity.SameSlot).Select(u => names.WithReference($"{names.Object(u.Use.Target)} in {names.Place(u.Cell)}", AccessNames.Reference(u.Use.Target))).ToList();
+        var said = AccessIdentity.PerObject(j.NotSettled.Where(u => of.Contains(AccessIdentity.Use(u.Use))).OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal), u => u.Use)
+                    .Select(u => names.WithReference($"{names.Object(u.Use.Target)} in {names.Place(u.Cell)}", AccessNames.Reference(u.Use.Target))).ToList();
         if (said.Count == 0) return null;
         return (said.Count == 1 ? "Object: " : $"{said.Count} objects: ") + string.Join("; ", said.Take(NamedAtMost)) + (said.Count > NamedAtMost ? $"; and {said.Count - NamedAtMost} more." : ".");
     }

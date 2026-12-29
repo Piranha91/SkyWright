@@ -176,6 +176,9 @@ public static class AccessIdentity
     /// <summary>Whether two causes, or the keys of two records, name the same one: <see cref="Same"/>'s rule for one slot alone, which <see cref="Same"/> itself compares exactly because it is no whole identity.</summary>
     public static readonly IEqualityComparer<string> SameSlot = new SameOneSlot();
 
+    /// <summary>The first of <paramref name="items"/> for each placed object their uses are with: the one count behind every sentence that says how many objects there are. An object is its key (<see cref="SameSlot"/>), however many interactions it has and whatever it is called.</summary>
+    public static IReadOnlyList<T> PerObject<T>(IEnumerable<T> items, Func<T, AccessUse> use) => items.DistinctBy(x => use(x).Target.Trim(), SameSlot).ToList();
+
     /// <summary>Whether a text is one record's key in the form it is saved in: a slot that names a record, and no token.</summary>
     public static bool IsKey(string? text)
     {

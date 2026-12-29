@@ -51,6 +51,32 @@ public sealed class AccessNotSettledTests
         Assert.Equal(3, AccessTally.NotSettled(v, new(AccessSaved.TwoSeatsRoom, null)).Groups.Single().Uses.Count);
     }
 
+    /// <summary>The sentence the scan saved and the one the list shows count the same objects: the seat that is asked about twice is one of them.</summary>
+    [Fact]
+    public void The_saved_sentence_and_the_list_give_one_number_of_objects()
+    {
+        var v = View(reopened: true, again: true);
+        var saved = Assert.Single(v.Source!.NotSettledGroups);
+        Assert.StartsWith("These 6 objects", saved.Words.Text, StringComparison.Ordinal);
+        Assert.Equal(Reason(v, null), saved.Words.Text);
+        Assert.Equal(7, saved.Uses.Count);
+        Assert.Contains(Said(v, null), t => t.StartsWith("6 objects: ", StringComparison.Ordinal));
+    }
+
+    /// <summary>Two chairs of one name in one room and a third in another, the first asked about twice: the room box and the whole list count the chairs, not the names and not the interactions.</summary>
+    [Theory]
+    [InlineData(null, "These 3 objects", 4)] [InlineData(AccessSaved.TwoSeatsRoom, "These 2 objects", 3)] [InlineData(AccessSaved.OneSeatRoom, "Chair", 1)]
+    public void Objects_of_one_name_are_counted_by_their_key_under_every_room(string? room, string who, int uses)
+    {
+        static AccessUseResult Open(AccessUse use, string cell) => new(use, cell, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
+            NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Behind"), ("target", "Chair"))), [], [], [], null, "test", []);
+        var r = new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Use(Open(ResultBuilder.Npc("000A05"), AccessSaved.TwoSeatsRoom)).Use(Open(ResultBuilder.Npc("000A05") with { ActorOrClass = "000E01:People.esp" }, AccessSaved.TwoSeatsRoom))
+            .Use(Open(ResultBuilder.Npc("000A06"), AccessSaved.TwoSeatsRoom)).Use(Open(ResultBuilder.Npc("000A07"), AccessSaved.OneSeatRoom)).Build();
+        var v = AccessRows.Of(AccessJoinFile.Read(AccessJoinFile.Write(AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, r), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), []))).Saved!);
+        Assert.StartsWith(who + (uses == 1 ? " has" : " have") + " entry flags", Reason(v, room), StringComparison.Ordinal);
+        Assert.Equal(uses, AccessTally.NotSettled(v, new(room, null)).Groups.Single().Uses.Count);
+    }
+
     /// <summary>A use left open because an earlier load order could not be opened: the list says which load order that was and why, for the
     /// load order without the selected mods and for a mod with its masters alone, and the clear use beside it stays clear.</summary>
     [Fact]
