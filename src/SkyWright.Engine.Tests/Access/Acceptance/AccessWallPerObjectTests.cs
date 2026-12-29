@@ -12,10 +12,10 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 /// each object, with its own collision layer and depth and whether it closes the whole way.</summary>
 public class AccessWallPerObjectTests
 {
-    static readonly FormKey Redguard = FormKey.Factory("013748:Skyrim.esm"), Orc = FormKey.Factory("013747:Skyrim.esm");
+    internal static readonly FormKey Redguard = FormKey.Factory("013748:Skyrim.esm"), Orc = FormKey.Factory("013747:Skyrim.esm");
     const string Wall = AccessBehaviours.NpcWallOnWalkingGround;
 
-    static JsonObject Count(string cls, float depth, string layer, FormKey race, string name, string sex, float height, int stopped = 4) => new()
+    internal static JsonObject Count(string cls, float depth, string layer, FormKey race, string name, string sex, float height, int stopped = 4) => new()
     {
         ["class"] = cls, ["numerator"] = stopped, ["denominator"] = 4, ["scored"] = true, ["depth"] = depth, ["solidLayer"] = layer,
         ["conditions"] = new JsonArray(AccessScopeConditions.SolidClosesTheWay),
@@ -24,12 +24,20 @@ public class AccessWallPerObjectTests
     };
 
     /// <summary>The diagnostic calibration, whose wall row is read by cases and holds only these.</summary>
-    internal static AccessCalibration Cases(params JsonObject[] counts)
+    internal static AccessCalibration Cases(params JsonObject[] counts) => Cases(false, counts);
+
+    /// <summary>The same, with <paramref name="openGap"/> the row of gaps in walking ground open too, so that the generous body crosses them.</summary>
+    internal static AccessCalibration Cases(bool openGap, params JsonObject[] counts)
     {
         var path = Path.Combine(Path.GetDirectoryName(Contracts.AccessCalibrationTests.TestPath())!, "test-diagnostic-solids.json");
         var doc = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == Wall);
         row.Remove("answer"); row["status"] = "cases"; row["counts"] = new JsonArray([.. counts]);
+        if (openGap)
+        {
+            var gap = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcWalkingGroundGap);
+            gap["status"] = "open"; gap["generous"] = null; gap["strict"] = null;
+        }
         return AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-wardrobe.json", allowTest: true);
     }
 
@@ -370,6 +378,92 @@ public class AccessWallPerObjectTests
         // another place to start from has its own answer
         Assert.Equal([false, false, false], Ask(new HashSet<int>(g.Near(new Vector3(800, 100, 0), 24, 64)), east));
         Assert.Equal((read, 6), (g.StepsRead, g.WaysWalked));
+    }
+
+    /// <summary>Only the solids on one way to the goal are asked whether they close it. Whatever solid cuts the goal off is on that way, for each solid of the room, each place to start
+    /// from and each goal; and each solid named as on the way does cross a step between the two.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Every_solid_that_cuts_the_goal_off_is_on_the_one_way_taken(bool secondWay, bool halves)
+    {
+        var (s, chair, mod, wardrobe) = Room("Wo15", secondWay: secondWay, halves: halves);
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        int closet = g.Scene.Refs.Single(r => r.Key == wardrobe.Key).Index;
+        Vector3[] spots = [new(200, 150, 0), new(200, 450, 0), new(800, 100, 0), new(900, 256, 0), new(900, 450, 0)];
+        int cut = 0, asked = 0;
+        foreach (var a in spots)
+            foreach (var b in spots)
+            {
+                var inside = g.Near(a, 24, 64).ToHashSet(); var goal = g.Near(b, 24, 64);
+                Assert.NotEmpty(inside); Assert.NotEmpty(goal);
+                if (!AccessNpcGround.MayCutOff(inside, goal)) continue;
+                Assert.False(g.CutsOff(-1, inside, goal), "the premise fails: the navmesh does not join the two");
+                var on = g.OnOneWay(inside, goal);
+                foreach (var r in g.Scene.Refs)
+                {
+                    asked++;
+                    if (!g.CutsOff(r.Index, inside, goal)) continue;
+                    cut++;
+                    Assert.True(on.Contains(r.Index), $"{r.Key} cuts {b} off from {a} and is not on the way taken");
+                }
+                if (secondWay) Assert.DoesNotContain(closet, on);
+            }
+        Assert.True(asked > 0);
+        if (secondWay || halves) Assert.Equal(0, cut); else Assert.True(cut > 0, "the premise fails: the wardrobe cuts nothing off");
+    }
+
+    /// <summary>The ways kept are in what the room says it holds: eight bytes for each place of the room, once for each place to start from, and they are counted when the room is let go.</summary>
+    [Fact]
+    public void The_ways_kept_are_counted_in_what_the_room_holds()
+    {
+        var (s, chair, mod, _) = Room("Wo18");
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        var west = g.Near(new Vector3(200, 150, 0), 24, 64).ToHashSet(); var other = g.Near(new Vector3(800, 100, 0), 24, 64).ToHashSet(); var east = g.Near(new Vector3(900, 256, 0), 24, 64);
+        foreach (var from in new[] { west, other }) g.CutsOff(-1, from, east);
+        long set = g.Samples.Count * 8L, before = g.HeldBytes;
+        g.OnOneWay(west, east); Assert.Equal(before + set, g.HeldBytes);
+        g.OnOneWay(west.ToHashSet(), east); Assert.Equal(before + set, g.HeldBytes);
+        g.OnOneWay(other, east); Assert.Equal(before + 2 * set, g.HeldBytes);
+        Assert.Equal((2, 2 * set), g.WaysHeld);
+        // in a run: the room let go of counts at least what its ground with the ways holds
+        var grounds = new List<AccessNpcGround>();
+        var work = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]) with { PastHeadRoom = true }, new NpcAccessOptions { GroundBuilt = grounds.Add }).SearchWork;
+        Assert.True(grounds.Sum(x => x.WaysHeld.Bytes) > 0, "the premise fails: the run kept no way");
+        var held = grounds.Where(x => x.WaysHeld.Bytes > 0).Max(x => x.HeldBytes);
+        Assert.True(work.Tables.Max(t => t.BytesReleased) >= held, $"{work.Tables.Max(t => t.BytesReleased)} bytes let go, {held} held by a ground that keeps ways");
+    }
+
+    /// <summary>No way leads there at all: nothing is on it.</summary>
+    [Fact]
+    public void Where_no_way_leads_there_no_solid_is_on_one()
+    {
+        var (s, chair, mod, _) = Room("Wo16", gap: true);
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        var inside = g.Near(new Vector3(200, 256, 0), 24, 64).ToHashSet(); var goal = g.Near(new Vector3(900, 256, 0), 24, 64);
+        Assert.NotEmpty(inside); Assert.NotEmpty(goal);
+        Assert.True(g.CutsOff(-1, inside, goal));
+        Assert.Empty(g.OnOneWay(inside, goal));
+    }
+
+    /// <summary>Two halves of a wardrobe stand over most of the way across. A line passes beside them, so neither is on the way taken, and no walk past either is made.</summary>
+    [Fact]
+    public void No_walk_past_a_solid_is_made_for_one_beside_the_way_taken()
+    {
+        var (s, chair, mod, _) = Room("Wo17", halves: true, sides: "Left, Right");
+        using var _s = s;
+        var grounds = new List<AccessNpcGround>();
+        var o = ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]) with { PastHeadRoom = true }, new NpcAccessOptions { GroundBuilt = grounds.Add })).Outcome;
+        Assert.DoesNotContain(o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!), r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured);
+        // the one walk with no solid in the way
+        Assert.Equal(1, grounds.Max(g => g.WaysWalked));
     }
 
     /// <summary>One set filled again with other samples is another place to start from: the answer for what it held before is not given.</summary>

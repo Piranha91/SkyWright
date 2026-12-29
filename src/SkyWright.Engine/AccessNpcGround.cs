@@ -324,6 +324,11 @@ public sealed class AccessNpcMoveStore(AccessScene scene, AccessCalibration cali
     internal readonly Dictionary<AccessNpcMoveRules, int[]?[]> Moves = new();
     /// <summary>The room tables of this scene, one per body and rules (<see cref="AccessNpcRoomTable"/>).</summary>
     internal readonly Dictionary<AccessNpcMoveRules, AccessNpcRoomTable> Tables = new();
+    /// <summary>For each sample, whether a body gets along the line to each of its neighbours, in their order (0: not asked yet, 1: it does, -1: something stops it). What stops a body on a line
+    /// hangs on the body, on what the calibration answers for solids and on whether unread shapes stop it, and not on the links, strips or gaps the walk may take: every table of the
+    /// same body asks here.</summary>
+    internal readonly Dictionary<(AccessNpcBody Body, bool Unread, string Solids), sbyte[]?[]> Beside = new();
+    internal long BesideBytes => Beside.Values.Sum(v => v.Length * 8L + v.Sum(x => x is null ? 0 : 24L + x.Length));
 }
 
 /// <summary>Everything besides the scene and the calibration that changes what a move may do, the key of the saved moves: the
@@ -773,6 +778,45 @@ public sealed partial class AccessNpcGround
         return _startedFrom.Count - 1;
     }
     readonly List<(int Count, System.Collections.BitArray Has)> _startedFrom = new();
+
+    /// <summary>The solids that cross one way from <paramref name="inside"/> to <paramref name="to"/>, a way crossed by as few steps with a solid on them as any; empty where no way leads there.
+    /// The steps are those <see cref="CutsOff"/> walks (<see cref="StepsFrom"/>). A solid that is not among them leaves this very way open, so it cannot be one that cuts the two off:
+    /// only of these is it worth asking.</summary>
+    public IReadOnlySet<int> OnOneWay(IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
+    {
+        var (by, order) = WaysFrom(inside);
+        var on = new HashSet<int>();
+        int at = to.Where(k => by[k] >= 0).DefaultIfEmpty(-1).MinBy(k => k < 0 ? 0 : order[k]);
+        for (; at >= 0 && by[at] != at; at = by[at]) on.UnionWith(StepsFrom(by[at]).First(x => x.To == at).Crossed);
+        return on;
+    }
+
+    /// <summary>For each sample come to from <paramref name="inside"/>, whatever solids stand in the way, the one before it (a sample of <paramref name="inside"/>: itself; -1: not come to) and
+    /// when it was come to: those behind fewer steps with a solid on them first. Kept as <see cref="PastSolid"/> is.</summary>
+    (int[] By, int[] Order) WaysFrom(IReadOnlySet<int> inside)
+    {
+        int from = StartedFrom(inside);
+        if (_waysFrom.TryGetValue(from, out var known)) return known;
+        int[] by = new int[_samples.Count], order = new int[_samples.Count]; Array.Fill(by, -1);
+        int count = 0; var q = new Queue<int>(); var behind = new List<(int To, int From)>();
+        void Come(int k, int before) { if (by[k] >= 0) return; by[k] = before; order[k] = count++; q.Enqueue(k); }
+        foreach (var k in inside) Come(k, k);
+        while (q.Count > 0)
+        {
+            while (q.TryDequeue(out var k))
+            {
+                if (InterruptNaming?.Invoke() == true) throw new NpcBudgetStop();   // the time is up in the walk for a way
+                foreach (var (to, crossed) in StepsFrom(k)) if (crossed.Length == 0) Come(to, k); else if (by[to] < 0) behind.Add((to, k));
+            }
+            foreach (var (to, k) in behind) Come(to, k);
+            behind.Clear();
+        }
+        return _waysFrom[from] = (by, order);
+    }
+    readonly Dictionary<int, (int[] By, int[] Order)> _waysFrom = new();
+
+    /// <summary>From how many places to start the ways are kept, and the bytes they take.</summary>
+    internal (int Starts, long Bytes) WaysHeld => (_waysFrom.Count, _waysFrom.Values.Sum(v => (v.By.Length + v.Order.Length) * 4L));
 
     /// <summary>How many walks past one solid were made.</summary>
     internal int WaysWalked { get; private set; }
@@ -1915,6 +1959,15 @@ public sealed partial class AccessNpcGround
             .Where(r => r.Stops && !Body(AccessPass.Strict).Floats(r.Underside - feet) && !Body(pass).StepsUp(r.Top - feet)).ToList();
     }
 
+    int SolidsInTheWay(int from, int to, AccessPass pass)
+    {
+        SolidsCounted++;
+        return InTheWay(from, to, pass).SelectMany(r => r.Named).Distinct().Count();
+    }
+
+    /// <summary>For how many crossings the solids standing in them were counted.</summary>
+    internal int SolidsCounted { get; private set; }
+
     /// <summary>The tops, in the unit round <paramref name="u"/> of the line from <paramref name="a"/> to <paramref name="b"/>, of what stands there and is no step: of the solids
     /// in the column at <paramref name="p"/>, each from its underside to its top whatever triangles its faces are cut into, those that do not hang. An upright sheet has no
     /// column; it stands in the one unit it lies in.</summary>
@@ -2008,9 +2061,12 @@ public sealed partial class AccessNpcGround
         var ok = Passable(pass, true);
         var got = new HashSet<int>(before);
         // the crossing that asks least first: the narrowest gap, the widest strip (its width counted down from none at all)
-        var next = new PriorityQueue<(int Land, (int From, int To, float Width, float Step)? At), (float Missing, float Asks, int Solids, int Sample)>();
-        // of two that ask the same, the one with fewer solids standing in it: a line that only grazes the room's wall is not the way
-        void From(IReadOnlyCollection<int> ground, float missing, float asks, int solids, (int From, int To, float Width, float Step)? at)
+        // of two that ask the same, the one with fewer solids standing in it: a line that only grazes the room's wall is not the way. They are counted when two do ask the same
+        var next = new PriorityQueue<(int Land, (int From, int To, float Width, float Step)? At), (float Missing, float Asks, Lazy<int> Solids, int Sample)>(
+            Comparer<(float Missing, float Asks, Lazy<int> Solids, int Sample)>.Create((a, b) => a.Missing.CompareTo(b.Missing) is not 0 and var m ? m : a.Asks.CompareTo(b.Asks) is not 0 and var l ? l
+                : !ReferenceEquals(a.Solids, b.Solids) && a.Solids.Value.CompareTo(b.Solids.Value) is not 0 and var c ? c : a.Sample.CompareTo(b.Sample)));
+        var none = new Lazy<int>(0);
+        void From(IReadOnlyCollection<int> ground, float missing, float asks, Lazy<int> solids, (int From, int To, float Width, float Step)? at)
         {
             // a strip that could not be measured is taken last: a way without one says what limits it
             // a floor missing further asks more than any length
@@ -2018,12 +2074,12 @@ public sealed partial class AccessNpcGround
             {
                 // the limit is one crossing with its own numbers and place, never the numbers of two
                 float own = width is not { } w ? float.PositiveInfinity : strips ? -w : w;
-                if (gone > missing || gone == missing && own > asks) next.Enqueue((n, (k, n, width ?? 0, step)), (gone, own, strips ? 0 : InTheWay(k, n, pass).SelectMany(r => r.Named).Distinct().Count(), n));
+                if (gone > missing || gone == missing && own > asks) next.Enqueue((n, (k, n, width ?? 0, step)), (gone, own, strips ? none : new(() => SolidsInTheWay(k, n, pass)), n));
                 else next.Enqueue((n, at), (missing, asks, solids, n));
             }
             if (!strips)
             {
-                foreach (var k in ground) foreach (var (n, width, gone, step) in Crossings(k, pass, true, any: pits, pits)) if (!got.Contains(n)) To(n, width, gone, k, step);
+                foreach (var k in ground) foreach (var (n, width, gone, step) in Crossings(k, pass, true, any: pits, pits, n => !got.Contains(n))) To(n, width, gone, k, step);
                 return;
             }
             foreach (var strip in ground.SelectMany(k => StripsAt(k).Select(id => (K: k, Id: id))).GroupBy(x => x.Id, x => x.K).OrderBy(x => x.Key))
@@ -2041,7 +2097,7 @@ public sealed partial class AccessNpcGround
                 }
             }
         }
-        From(before, 0, float.NegativeInfinity, 0, null);
+        From(before, 0, float.NegativeInfinity, none, null);
         while (next.TryDequeue(out var come, out var limit))
         {
             int land = come.Land;
@@ -2126,13 +2182,19 @@ public sealed partial class AccessNpcGround
         var work = _work[pass];
         var s = _samples[node];
         var to = new List<int>(6);
-        foreach (var n in Neighbours(node))
+        var key = (rules.Body, rules.Unread, rules.Solids);
+        var beside = _moves.Beside.TryGetValue(key, out var known) ? known : _moves.Beside[key] = new sbyte[]?[_samples.Count];
+        int[] neighbours = [.. Neighbours(node)];
+        var clear = beside[node] ??= new sbyte[neighbours.Length];
+        for (int at = 0; at < neighbours.Length; at++)
         {
+            int n = neighbours[at];
             if (wanted?.Invoke(n) == false || !ok[n]) continue;
             work.Tested();
             var t = _samples[n];
             // both ends are footing already: what is left to test is the line between them
-            if (rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z)) && MayStep(node, n, rules.Links) && !StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any()) to.Add(n);
+            if (rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z)) && MayStep(node, n, rules.Links)
+                && (clear[at] != 0 ? clear[at] : clear[at] = StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any() ? (sbyte)-1 : (sbyte)1) > 0) to.Add(n);
         }
         if (rules.Strips)
         {
@@ -2153,7 +2215,7 @@ public sealed partial class AccessNpcGround
 
     /// <summary>Roughly how many bytes the room's samples, tables and body tests take (their entries by their sizes; the
     /// scene's own collision and navmesh are not counted).</summary>
-    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L) + WideMovesHeld.Bytes;
+    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _moves.BesideBytes + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L) + WideMovesHeld.Bytes + WaysHeld.Bytes;
 
     /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
     public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>
@@ -2219,8 +2281,9 @@ public sealed partial class AccessNpcGround
         Crossings(k, pass, unread, any, pits: false).Select(x => (x.To, x.Width));
 
     /// <summary>The same, and with <paramref name="pits"/> also those over a missing floor, each with the units of it that have none (used only
-    /// to name what stops a walk: no body crosses there). <c>Step</c> is the height within which navmesh, floor and landing were looked for.</summary>
-    IEnumerable<(int To, float Width, float Missing, float Step)> Crossings(int k, AccessPass pass, bool unread, bool any, bool pits)
+    /// to name what stops a walk: no body crosses there). <c>Step</c> is the height within which navmesh, floor and landing were looked for.
+    /// Only the crossings to places <paramref name="wanted"/> (null: all): a place that is not wanted ends the line as ever, and the line to it is not measured.</summary>
+    IEnumerable<(int To, float Width, float Missing, float Step)> Crossings(int k, AccessPass pass, bool unread, bool any, bool pits, Func<int, bool>? wanted = null)
     {
         var s = _samples[k];
         var ok = Passable(pass, unread);
@@ -2241,7 +2304,7 @@ public sealed partial class AccessNpcGround
                 var land = _at.TryGetValue(cell, out var there) ? there.Where(n => body.StepsUp(MathF.Abs(_samples[n].P.Z - s.P.Z))).ToList() : [];
                 foreach (int n in land)
                 {
-                    if (!ok[n]) continue;
+                    if (wanted?.Invoke(n) == false || !ok[n]) continue;
                     var t = _samples[n];
                     float width = 0, missing = 0;
                     float len = Vector2.Distance(new(s.P.X, s.P.Y), new(t.P.X, t.P.Y));

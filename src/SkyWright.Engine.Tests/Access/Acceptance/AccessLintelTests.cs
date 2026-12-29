@@ -73,9 +73,9 @@ public class AccessLintelTests
         SidesBeside(x);
     }
 
-    /// <summary>The solids at the edge of the walk are gathered as often for a bed as before hanging objects were told apart, at most once in each walk: two boxes side by side of which neither closes the way alone, a chest that does, a lintel over it. <paramref name="depths"/>: how many of them had their depth measured in each walk.</summary>
+    /// <summary>The solids at the edge of the walk are gathered as often for a bed as before hanging objects were told apart, at most once in each walk: two boxes side by side of which neither closes the way alone, a chest that does, a lintel over it. <paramref name="depths"/>: how many of them had their depth measured in each walk, which is asked only of those that cross one way to the bed.</summary>
     [Theory]
-    [InlineData("Lni", null, false, "1 0 0 1 0 0", "5 0 0 5 0 0")] [InlineData("Lnj", null, true, "1 0 0 1 0 0", "4 0 0 4 0 0")] [InlineData("Lnk", 100f, false, "1 0 1 1 0 1", "4 0 4 4 0 4")]
+    [InlineData("Lni", null, false, "1 0 0 1 0 0", "1 0 0 1 0 0")] [InlineData("Lnj", null, true, "1 0 0 1 0 0", "1 0 0 1 0 0")] [InlineData("Lnk", 100f, false, "1 0 1 1 0 1", "1 0 1 1 0 1")]
     public void The_edge_of_the_walk_is_gathered_once_for_a_bed(string name, float? under, bool chest, string times, string depths)
     {
         using var s = new Scene(name);
@@ -92,9 +92,9 @@ public class AccessLintelTests
     }
 
     /// <summary>The dearest order: a beam over the whole hall is the first object at the edge of the walk, and two boxes and two walls of the hall come after it. Whether one of them stands across the way has to be known before
-    /// the beam's height is said. The walk itself has measured the depth of each by then, once, and nothing is measured for this.</summary>
+    /// the beam's height is said. One way to the bed is crossed by the beam alone, so none of the other four can close it and none of them has its depth measured.</summary>
     [Fact]
-    public void After_an_object_that_only_hangs_over_the_way_every_other_at_the_edge_is_measured_once()
+    public void After_an_object_that_only_hangs_over_the_way_no_other_at_the_edge_is_measured()
     {
         using var s = new Scene("Lnl");
         // no navmesh near the hall's end wall: the beam is met on more steps than any other object
@@ -109,7 +109,7 @@ public class AccessLintelTests
         var first = grounds[0]; int at = first.Near(new Vector3(200, 256, 0), 24, 16)[0];
         var edge = first.FrontierSolids(first.Reach([at], AccessPass.Strict), AccessPass.Strict, null).ToList();
         Assert.Equal((beam.Key, 5), (first.Scene.Refs[edge[0]].Key, edge.Count));
-        Assert.Equal(("1 0 0 1 0 0", "5 0 0 5 0 0"), (string.Join(" ", counted.Select(c => c.FrontiersRead)), string.Join(" ", counted.Select(c => c.DepthsRead))));
+        Assert.Equal(("1 0 0 1 0 0", "1 0 0 1 0 0"), (string.Join(" ", counted.Select(c => c.FrontiersRead)), string.Join(" ", counted.Select(c => c.DepthsRead))));
         Assert.All(counted, c => Assert.True(c.DepthsRead <= edge.Count));
     }
 }

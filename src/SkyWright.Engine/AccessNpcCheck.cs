@@ -2324,7 +2324,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // where the navmesh does not join up no solid closes the way; where the walk gets to the ground at the entry, only what stands between the two is in it
             var there = goal.Where(strictNow.Contains).ToList();
             bool mayClose = AccessNpcGround.MayCutOff(strictNow, goal);
-            bool Closes(int w) => strictNow.Count > 0 && mayClose && Joins() && g.DepthAcrossWay(w) is not null && g.CutsOff(w, strictNow, goal);
+            IReadOnlySet<int>? on = null;
+            bool Closes(int w) => strictNow.Count > 0 && mayClose && Joins() && (on ??= g.OnOneWay(strictNow, goal)).Contains(w) && g.DepthAcrossWay(w) is not null && g.CutsOff(w, strictNow, goal);
             bool Between(int w) => there.Count == 0 || there.Any(k => stands.Any(a => g.StoppersOn(g.Samples[k].P, a.Stand, AccessPass.Strict, seatRef, unread: false).Contains(w)));
             NotAssessedReason Wall(int w, bool onAWay = false) => Closes(w)
                 ? NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
@@ -2376,8 +2377,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     static IEnumerable<(int W, float Depth)> AcrossTheWay(AccessNpcGround g, IReadOnlySet<int> strictNow, HashSet<int> goal, int seatRef)
     {
         if (strictNow.Count == 0 || !AccessNpcGround.MayCutOff(strictNow, goal) || g.CutsOff(-1, strictNow, goal)) yield break;
+        var on = g.OnOneWay(strictNow, goal);
         foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef))
-            if (g.WallFor(w) != AccessWalkAnswer.Blocked && g.DepthAcrossWay(w) is { } depth && g.CutsOff(w, strictNow, goal)) yield return (w, depth);
+            if (on.Contains(w) && g.WallFor(w) != AccessWalkAnswer.Blocked && g.DepthAcrossWay(w) is { } depth && g.CutsOff(w, strictNow, goal)) yield return (w, depth);
     }
 
     /// <summary>The seat's four sides at each of its entries, whichever of them the game uses; null where an entry is turned by other than a
