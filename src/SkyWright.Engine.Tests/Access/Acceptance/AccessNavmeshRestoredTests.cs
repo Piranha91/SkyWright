@@ -206,7 +206,7 @@ public class AccessNavmeshRestoredTests
     [Fact]
     public void An_earlier_result_without_the_state_earns_nothing_and_its_file_is_read_as_it_was()
     {
-        Assert.Equal(4, AccessJoinFile.SchemaVersion);
+        Assert.Equal(5, AccessJoinFile.SchemaVersion);
         var (join, later, chair20, fix, _) = InHall(earlier: r => r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x with { NavmeshesBefore = null })] })] });
         join = Edited(join, o => { foreach (var r in Rows(o)) r.Remove("navmeshesBefore"); });
         Assert.DoesNotContain("navmeshesBefore", join, StringComparison.Ordinal);

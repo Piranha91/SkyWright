@@ -61,8 +61,9 @@ public static class AccessJoinFile
     /// or be credited with something it does not show, without being refused. A part whose absence is read as not recorded keeps the number, as the part of a head-room reason that says how its object
     /// was chosen does, and so does one whose absence is itself refused in words, as the navmesh states of a change do. 3: what an interaction's outcome rests on is written in full
     /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for). 4: a recheck holds the record of each change that was proved only together with others; one without
-    /// them could call such a warning cleared while one of the changes still stood.</summary>
-    public const int SchemaVersion = 4;
+    /// them could call such a warning cleared while one of the changes still stood. 5: the pace the results speak for and what an answer about a faction's object rests on are kept with the counts; a file without them
+    /// would be called damaged though no count in it is wrong.</summary>
+    public const int SchemaVersion = 5;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";

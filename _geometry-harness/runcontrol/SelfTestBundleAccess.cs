@@ -20,6 +20,7 @@ public static partial class SelfTestFinalize
         foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm", "000007:Base.esm" }) PlayerCase(ka, actor);
         foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm" }) PlayersOwnCase(ka, actor);
         foreach (bool faction in new[] { true, false }) ClaimsCase(ka, faction);
+        ClaimsFormatCase(ka);
     }
 
     // The player is two records of Skyrim.esm and no other plugin's record of the same number (AccessPlayer): the game's own name for the player is not looked up, an NPC's is.
@@ -41,7 +42,32 @@ public static partial class SelfTestFinalize
         var limits = L(AccessJoinBundle.Results(dir, saved, null)!["limits"]).Select(Ev.Str).ToList();
         string Times(string text) => limits.Count(l => l.Contains(text, StringComparison.Ordinal)).ToString();
         return Same("the pace", Times(AccessSentences.NpcPace), "1") ?? Same("the factions", Times(AccessSentences.FactionMembers), faction ? "1" : "0");
-    }, npc: made => AccessJson.Write(AccessJson.Read<AccessCheckResult>(ClearBeside(made, [])) is var r ? r! with { PaceClaim = AccessSentences.NpcPace, Uses = [.. r.Uses.Select(u => u with { FactionMembersRead = faction ? true : null })] } : null!)));
+    }, npc: WithLimits(faction)));
+
+    // The format before this one kept neither limit. Such a file is another version's, not a damaged one: the one sentence says so and nothing is compared. A file of this format that lacks one of them is damaged, and one that holds both verifies.
+    static void ClaimsFormatCase(PyDict ka) => Case("bundle: a joined file of the format before the pace and the faction limit were kept is refused as another version's, and one of this format without either is not what the scan gives", () => AccessBundle(ka, dir =>
+    {
+        string file = Path.Combine(dir, AccessJoinBundle.FileRel), manifest = Path.Combine(dir, "manifest.json"), made = File.ReadAllText(file), listed = File.ReadAllText(manifest);
+        (string Exit, string Defects) Saved(Action<System.Text.Json.Nodes.JsonNode> how)
+        {
+            var n = System.Text.Json.Nodes.JsonNode.Parse(made)!; how(n); File.WriteAllText(file, n.ToJsonString()); File.WriteAllText(manifest, listed); string was = Hashing.Sha256File(file);
+            var m = D(PyJson.LoadEvalFile(manifest)); foreach (var e in Ev.Items(m["evidence"]).Select(PyValue.Dict)) if (Ev.Eq(e["path"], AccessJoinBundle.FileRel)) e["sha256"] = was;
+            EnrichCommit.Write(manifest, m); int exit = Captured(() => VerifyBundle.Run(dir, quiet: true)).exit;
+            var found = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "verify.json")))!["bundle"]!["defects"]!.AsArray();
+            return (exit.ToString(), string.Join("; ", found.Select(d => $"{d!["kind"]}: {d["detail"]}")) + (Hashing.Sha256File(file) == was ? "" : "; the file was changed"));
+        }
+        static void Without(System.Text.Json.Nodes.JsonNode n, params string[] parts) { foreach (string p in parts) if (!n["join"]!["words"]!.AsObject().Remove(p)) throw new InvalidOperationException("the fixture's file does not hold " + p); }
+        const string Other = "access-join-version: These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again.";
+        if ((Same("this version's own file", Saved(_ => { }).ToString(), "(0, )") ?? Same("the format before", Saved(n => { Without(n, "pace", "faction"); n["schemaVersion"] = 4; }).ToString(), $"(3, {Other})")) is { } wrong) return wrong;
+        foreach (string part in new[] { "pace", "faction" })
+        {
+            var (exit, said) = Saved(n => Without(n, part));
+            if (exit != "3" || !said.StartsWith("access-join-content: ", StringComparison.Ordinal) || !said.EndsWith($"words lacks the property {part}", StringComparison.Ordinal)) return $"this format without {part} gives exit {exit} and: {said}";
+        }
+        return null;
+    }, npc: WithLimits(true)));
+
+    static Func<string, string> WithLimits(bool faction) => made => AccessJson.Write(AccessJson.Read<AccessCheckResult>(ClearBeside(made, [])) is var r ? r! with { PaceClaim = AccessSentences.NpcPace, Uses = [.. r.Uses.Select(u => u with { FactionMembersRead = faction ? true : null })] } : null!);
 
     // A result whose one interaction works for its room, with these NPCs named for it.
     static string ClearBeside(string made, (string Actor, string Name, string? From, AccessOutcomeKind? Outcome)[] named)

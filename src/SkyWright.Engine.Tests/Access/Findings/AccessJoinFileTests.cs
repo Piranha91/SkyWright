@@ -126,7 +126,7 @@ public class AccessJoinFileTests
         var saved = Both();
         var direct = AccessJoin.Join(Receipt(NpcResult()) with { Arms = Config().Arms }, Receipt(PlayerResult()) with { Arms = Config().Arms }, []);
         string text = AccessJoinFile.Write(saved);
-        Assert.Contains("\"schemaVersion\": 4", text);
+        Assert.Contains("\"schemaVersion\": 5", text);
         Assert.Contains($"\"kind\": \"{AccessJoinFile.JoinKind}\"", text);
         var back = AccessJoinFile.Read(text);
         Assert.Null(back.Refusal);
@@ -166,7 +166,7 @@ public class AccessJoinFileTests
         OtherCheckRow[] rows = [new("route", "route-2", Blocks(Wall), null), new("route", "route-1", Blocks(Wall), null), new("record.navmesh-override", "o-1", null, "000D09:Strip.esp")];
         string a = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult()), PlayerFile(PlayerResult()), rows));
         string b = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult(reversed: true)), PlayerFile(PlayerResult()), rows.Reverse().ToArray()));
-        Assert.Contains("\"schemaVersion\": 4", a);
+        Assert.Contains("\"schemaVersion\": 5", a);
         Assert.Equal(a, b);
     }
 
@@ -192,25 +192,25 @@ public class AccessJoinFileTests
     [Fact]
     public void A_property_written_twice_is_damage_and_stops_nothing()
     {
-        string Twice(string t) => "{ \"schemaVersion\": 4," + t[(t.IndexOf('{') + 1)..];
+        string Twice(string t) => $"{{ \"schemaVersion\": {AccessJoinFile.SchemaVersion}," + t[(t.IndexOf('{') + 1)..];
         AccessJoinRead? twice = null; (AccessRecheckSaved? Saved, string? Refusal)? against = null; bool other = true;
         Assert.Null(Record.Exception(() => twice = AccessJoinFile.Read(Twice(Earlier())))); Assert.Equal((null, AccessJoinFile.Damaged), (twice!.Saved, twice.Refusal));
         Assert.Null(Record.Exception(() => { var a = AccessJoinStep.Recheck(Twice(Earlier()), NpcFile(NpcResult()), PlayerFile(PlayerResult())); against = (a.Saved, a.Refusal); })); Assert.Equal((null, AccessJoinFile.Damaged), against);
-        Assert.Null(Record.Exception(() => other = AccessJoinFile.ReadRecheck("{ \"kind\": \"" + AccessJoinFile.RecheckKind + "\", \"schemaVersion\": 4, \"schemaVersion\": 4 }") is not null)); Assert.False(other);
+        Assert.Null(Record.Exception(() => other = AccessJoinFile.ReadRecheck("{ \"kind\": \"" + AccessJoinFile.RecheckKind + $"\", \"schemaVersion\": {AccessJoinFile.SchemaVersion}, \"schemaVersion\": {AccessJoinFile.SchemaVersion} }}") is not null)); Assert.False(other);
     }
 
     [Fact]
     public void An_unreadable_cut_short_or_other_version_file_is_refused_with_one_sentence_saying_what_to_do()
     {
         string text = AccessJoinFile.Write(Both());
-        Assert.Contains("\"schemaVersion\": 4", text);
+        Assert.Contains("\"schemaVersion\": 5", text);
         JsonNode With(Action<JsonObject> change) { var n = JsonNode.Parse(text)!.AsObject(); change(n); return n; }
         var cases = new (string Text, string Want)[]
         {
             ("this is not JSON", AccessJoinFile.NotJson),
             (text[..(text.Length / 2)], AccessJoinFile.CutShort),
             ("", AccessJoinFile.CutShort),
-            (With(n => n["schemaVersion"] = 1).ToJsonString(), OtherVersion), (With(n => n["schemaVersion"] = 2).ToJsonString(), OtherVersion), (With(n => n["schemaVersion"] = 5).ToJsonString(), OtherVersion),
+            (With(n => n["schemaVersion"] = AccessJoinFile.SchemaVersion - 1).ToJsonString(), OtherVersion), (With(n => n["schemaVersion"] = AccessJoinFile.SchemaVersion + 1).ToJsonString(), OtherVersion),
             (With(n => n.Remove("schemaVersion")).ToJsonString(), AccessJoinFile.NotThisKind), (With(n => n["schemaVersion"] = false).ToJsonString(), AccessJoinFile.NotThisKind),
             (With(n => n["schemaVersion"] = "broken").ToJsonString(), AccessJoinFile.NotThisKind), (With(n => n["schemaVersion"] = 2.5).ToJsonString(), AccessJoinFile.NotThisKind),
             (With(n => n["kind"] = "NPC-ACCESS").ToJsonString(), AccessJoinFile.NotThisKind),
@@ -225,7 +225,7 @@ public class AccessJoinFileTests
             Assert.DoesNotContain('\n', r.Refusal);
         }
         // an earlier scan of another format is refused with the same sentence, and nothing of it is answered
-        var before = JsonNode.Parse(Earlier())!; before["schemaVersion"] = 2;
+        var before = JsonNode.Parse(Earlier())!; before["schemaVersion"] = AccessJoinFile.SchemaVersion - 1;
         var asked = AccessJoinStep.Recheck(before.ToJsonString(), NpcFile(NpcResult()), PlayerFile(PlayerResult()));
         Assert.Equal((null, OtherVersion), (asked.Saved, asked.Refusal));
         string missing = Path.Combine(Path.GetTempPath(), "skywright-no-such-dir-" + Guid.NewGuid().ToString("N"), "access-join.json");
@@ -268,7 +268,7 @@ public class AccessJoinFileTests
         foreach (var (saved, results) in cases)
         {
             string text = AccessJoinFile.Write(saved);
-            Assert.Contains("\"schemaVersion\": 4", text);
+            Assert.Contains("\"schemaVersion\": 5", text);
             var back = AccessJoinFile.Read(text).Saved!;
             Assert.Equal(text, AccessJoinFile.Write(back));
             Assert.Equal(AccessCauses.Findings(results).Findings.Select(Dump), back.Join.Warnings.Select(Dump));
@@ -484,7 +484,7 @@ public class AccessJoinFileTests
         string before = Earlier();
         string changed = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult(wallGone: true)), PlayerFile(PlayerResult()), []));
         string undone = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult()), PlayerFile(PlayerResult()), []));
-        Assert.Contains("\"schemaVersion\": 4", before);
+        Assert.Contains("\"schemaVersion\": 5", before);
         Assert.NotEqual(before, changed);
         Assert.Equal(before, undone);
         var r = Recheck(NpcResult(), PlayerResult(), before);

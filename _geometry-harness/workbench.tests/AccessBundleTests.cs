@@ -75,6 +75,16 @@ public class AccessBundleTests
         Assert.Empty(v.All); Assert.Null(v.Recheck); Assert.Null(v.AnswersSaid);
     }
 
+    /// <summary>The format before the pace and the faction limit were kept in the joined file: such a file is another version's, said in the one sentence, and never damaged.</summary>
+    [Fact]
+    public void A_file_of_the_format_before_the_limits_were_kept_is_another_versions_and_not_damaged()
+    {
+        var old = JsonNode.Parse(AccessJoinFile.Write(AccessSaved.Both()))!; var words = old["join"]!["words"]!.AsObject(); words.Remove("pace"); words.Remove("faction"); old["schemaVersion"] = 4;
+        var v = Access(old.ToJsonString())!;
+        Assert.Equal((AccessBanner.Unreadable, AccessCountKind.None, "These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again."), (v.Banner, v.CountKind, v.Reason));
+        Assert.Empty(v.All); Assert.Null(v.Recheck);
+    }
+
     [Fact]
     public void A_file_whose_totals_are_not_what_its_rows_give_is_not_read_as_a_result()
     {
