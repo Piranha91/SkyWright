@@ -784,12 +784,16 @@ public sealed partial class AccessNpcGround
     /// only of these is it worth asking.</summary>
     public IReadOnlySet<int> OnOneWay(IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
     {
+        if (AskEverySolid) return Scene.Refs.Select(r => r.Index).ToHashSet();
         var (by, order) = WaysFrom(inside);
         var on = new HashSet<int>();
         int at = to.Where(k => by[k] >= 0).DefaultIfEmpty(-1).MinBy(k => k < 0 ? 0 : order[k]);
         for (; at >= 0 && by[at] != at; at = by[at]) on.UnionWith(StepsFrom(by[at]).First(x => x.To == at).Crossed);
         return on;
     }
+
+    /// <summary>For a test: every solid counts as on the way, so each at the edge of the walk is asked, which is what the answers of <see cref="OnOneWay"/> are compared with.</summary>
+    internal bool AskEverySolid { get; set; }
 
     /// <summary>For each sample come to from <paramref name="inside"/>, whatever solids stand in the way, the one before it (a sample of <paramref name="inside"/>: itself; -1: not come to) and
     /// when it was come to: those behind fewer steps with a solid on them first. Kept as <see cref="PastSolid"/> is.</summary>

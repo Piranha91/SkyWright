@@ -1,4 +1,5 @@
 using System.Numerics;
+using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 using SkyWright.TestKit;
 using Xunit;
@@ -89,6 +90,57 @@ public class AccessLintelTests
         var grounds = new List<AccessNpcGround>();
         NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { GroundBuilt = grounds.Add });
         Assert.Equal((times, depths), (string.Join(" ", grounds.Select(g => g.FrontiersRead)), string.Join(" ", grounds.Select(g => g.DepthsRead))));
+    }
+
+    /// <summary>Asking only the solids on one way changes no answer: the whole result is the same, field by field, as with every solid at the edge asked. A chest in the doorway, or in front of it, is what closes the way under a lintel or before it; it is met first
+    /// there, and the lintel is not asked any more. The counts are of the walk that asks the most.</summary>
+    [Theory]
+    [InlineData("Loa", null, null, false, 1)] [InlineData("Lob", null, 512f, true, 1)] [InlineData("Loc", 100f, null, true, 1)] [InlineData("Lod", 100f, 512f, true, 1)] [InlineData("Loe", 100f, 480f, true, 1)]
+    public void Asking_only_the_solids_on_one_way_gives_the_answer_that_asking_every_one_gives(string name, float? under, float? chest, bool one, int depths)
+    {
+        using var s = new Scene(name);
+        var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320), outsideDoor: false);
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Bed", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Lay", "Left, Right")]))[0]);
+        s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
+        if (under is { } low) RealShapes.Piece(s, hall, "room piece", [.. AccessStartPlacesTests.Box(new(504, 0, 0), new(520, 192, 200)), .. AccessStartPlacesTests.Box(new(504, 192, low), new(520, 320, 200)), .. AccessStartPlacesTests.Box(new(504, 320, 0), new(520, 512, 200))]);
+        var mod = s.F.Plugin("Mod"); FixtureRef? box = null;
+        if (chest is { } x) s.L(box = mod.Solid(hall, new Vector3(x, 256, 0), new Vector3(16, 128, 90)), "chest");
+        else if (!one) foreach (int y in new[] { 224, 288 }) s.L(mod.Solid(hall, new Vector3(512, y, 0), new Vector3(16, 64, 90)), "box" + y);
+        (AccessCheckResult Result, int Depths) Judged(bool every)
+        {
+            var grounds = new List<AccessNpcGround>();
+            var r = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { GroundBuilt = g => { g.AskEverySolid = every; grounds.Add(g); } });
+            return (r with { SearchWork = AccessSearchWork.None }, grounds.Max(g => g.DepthsRead));
+        }
+        var (way, all) = (Judged(false), Judged(true));
+        Assert.Equal(AccessJson.Write(all.Result), AccessJson.Write(way.Result)); Assert.Equal(NpcAccessCheck.Answers(all.Result), NpcAccessCheck.Answers(way.Result));
+        Assert.True(all.Depths > depths, $"the premise fails: {all.Depths} depths with every solid asked"); Assert.Equal(depths, way.Depths);
+        var first = way.Result.Uses.Single(u => s.InFocus(u.Use.Target) && AccessActors.IsToken(u.Use.ActorOrClass)).Outcome.Reason!;
+        if (box is null) return;
+        Assert.Equal((NotAssessedCode.NpcWayClosedUnmeasured, name + "Mod.esp", "16"), (first.Code, first.Parts["mod"], first.Parts["depth"])); Assert.Contains(box.Key.ToString(), first.Parts["object"], StringComparison.Ordinal);
+    }
+
+    /// <summary>Two objects cross the one way, and the one that only hangs over it is met first: a beam of the later plugin over the one passage, and a chest that fills it. Both have their depth measured, and the chest is what closes the way.</summary>
+    [Fact]
+    public void A_second_solid_across_the_one_way_is_still_measured_and_still_closes_it()
+    {
+        using var s = new Scene("Lof");
+        var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320), outsideDoor: false);
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Bed", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Lay", "Left, Right")]))[0]);
+        s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
+        var mod = s.F.Plugin("Mod"); var beam = mod.Solid(hall, new Vector3(512, 256, 100), new Vector3(16, 128, 16)); var chest = s.F.Master.Solid(hall, new Vector3(512, 256, 0), new Vector3(16, 128, 90));
+        (AccessCheckResult Result, List<AccessNpcGround> Grounds) Judged(bool every)
+        {
+            var grounds = new List<AccessNpcGround>();
+            return (NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { GroundBuilt = g => { g.AskEverySolid = every; grounds.Add(g); } }) with { SearchWork = AccessSearchWork.None }, grounds);
+        }
+        var (way, all) = (Judged(false), Judged(true)); Assert.Equal(AccessJson.Write(all.Result), AccessJson.Write(way.Result));
+        var first = way.Grounds[0]; var inside = first.Reach([first.Near(new Vector3(200, 256, 0), 24, 16)[0]], AccessPass.Strict); FormKey Key(int w) => first.Scene.Refs[w].Key;
+        var edge = first.FrontierSolids(inside, AccessPass.Strict, null).Select(Key).ToList();
+        var on = first.OnOneWay(inside, first.Near(new Vector3(700, 256, 0), 24, 64)).Select(Key).ToList(); var asked = edge.Where(on.Contains).ToList(); Assert.Equal([beam.Key, chest.Key], asked); Assert.True(edge.Count > 2);
+        Assert.Equal(2, way.Grounds.Max(g => g.DepthsRead));
+        var why = way.Result.Uses.Single(u => s.InFocus(u.Use.Target) && AccessActors.IsToken(u.Use.ActorOrClass)).Outcome.Reason!;
+        Assert.Equal((NotAssessedCode.NpcWayClosedUnmeasured, "16"), (why.Code, why.Parts["depth"])); Assert.Contains(chest.Key.ToString(), why.Parts["object"], StringComparison.Ordinal);
     }
 
     /// <summary>The dearest order: a beam over the whole hall is the first object at the edge of the walk, and two boxes and two walls of the hall come after it. Whether one of them stands across the way has to be known before
