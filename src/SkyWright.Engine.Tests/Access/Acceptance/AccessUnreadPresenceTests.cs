@@ -15,7 +15,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 public partial class AccessRealScenesTests
 {
     /// <summary>Hangs a reference <paramref name="p"/> places on <paramref name="parent"/>, which need not be placed anywhere.</summary>
-    static void Hang(FixturePlugin p, FixtureRef r, FormKey parent, bool opposite = false)
+    internal static void Hang(FixturePlugin p, FixtureRef r, FormKey parent, bool opposite = false)
     {
         var to = new EnableParent { Flags = opposite ? EnableParent.Flag.SetEnableStateToOppositeOfParent : 0 }; to.Reference.SetTo(parent);
         switch (p.Cell(r.Room!).Temporary.Concat(p.Cell(r.Room!).Persistent).Single(x => x.FormKey == r.Key))

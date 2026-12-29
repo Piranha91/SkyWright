@@ -1146,8 +1146,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 // 13.28 (2): no walking ground underfoot, an object whose shape could not be read over the actor, and a solid
                 // over the actor on intact walking ground are three different results
                 // An actor that is not among what the room holds when it loads is switched off: no start of its own was ever measured
+                // The records alone show that, so it is asked in a room the scan was not to read too; there only a definite answer counts
                 var home = Ground(arm, actorCell, h); var placed = home?.Scene.Refs.FirstOrDefault(r => r.Key == actor);
-                if (home is not null && placed is null)
+                if (home is not null ? placed is null : !Asked(actorCell) && view.AtLoad(actor) == AccessAtLoad.Off)
                     offGround = view.AtLoad(actor) == AccessAtLoad.NotDecided
                         ? NotKnownThere(arm, actorCell, new AccessUndecidedRef(actor, view.WinnerPlugin(actor) ?? actor.ModKey.FileName.String, AccessRefRole.Actor, view.SwitchUnread(actor)), 0, c)
                         : NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", view.Name(actor)), ("start", view.Place(actorCell)), ("target", view.Name(target)));
