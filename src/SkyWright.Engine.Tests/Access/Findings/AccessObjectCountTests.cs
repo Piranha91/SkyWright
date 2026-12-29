@@ -47,15 +47,14 @@ public class AccessObjectCountTests
         Assert.Equal(2, one.Uses.Count);
     }
 
-    /// <summary>A saved sentence that counted the interactions with its objects: a file another version wrote is accepted, and what is shown is remade; from this version it is a defect. Unchanged, the file agrees whoever wrote it.</summary>
-    [Theory]
-    [InlineData(AccessWriter.Another, false)] [InlineData(AccessWriter.Unknown, false)] [InlineData(AccessWriter.Same, true)]
-    public void A_sentence_that_counted_interactions_is_accepted_from_another_version_only(AccessWriter writer, bool defect)
+    /// <summary>A file this version wrote whose saved sentence names another number of objects than its results hold is damaged: a defect, never accepted. Unchanged it agrees.</summary>
+    [Fact]
+    public void A_saved_sentence_with_a_wrong_number_of_objects_is_a_defect()
     {
         var npc = AccessNamedWalkCase.File(Npcs().Use(Open(Npc("000A01"), "Noble Chair (000A01:Chairs.esp)")).Use(Open(Npc("000A01") with { ActorOrClass = "000E01:People.esp" }, "Noble Chair (000A01:Chairs.esp)")).Use(Open(Npc("000A03"), "Bench (000A03:Chairs.esp)")).Build());
-        var made = AccessJoinStep.Make(npc, AccessNamedWalkCase.NoPlayer, [], Names); string file = AccessJoinFile.Write(made), old = file.Replace("These 2 objects have entry flags", "These 3 objects have entry flags", StringComparison.Ordinal);
-        Assert.NotEqual(file, old);
-        string? Said(string text) => AccessJoinCheck.Disagreement(text, made, new Dictionary<AccessCheckKind, string?> { [npc.Kind] = npc.ResultText }, Names, writer);
-        Assert.Null(Said(file)); Assert.Equal(defect ? "a sentence in it is not the one this version writes for the same results" : null, Said(old));
+        var made = AccessJoinStep.Make(npc, AccessNamedWalkCase.NoPlayer, [], Names); string file = AccessJoinFile.Write(made), wrong = file.Replace("These 2 objects have entry flags", "These 41 objects have entry flags", StringComparison.Ordinal);
+        Assert.NotEqual(file, wrong);
+        string? Said(string text) => AccessJoinCheck.Disagreement(text, made, new Dictionary<AccessCheckKind, string?> { [npc.Kind] = npc.ResultText }, Names, AccessWriter.Same);
+        Assert.Null(Said(file)); Assert.Equal("a sentence in it is not the one this version writes for the same results", Said(wrong));
     }
 }
