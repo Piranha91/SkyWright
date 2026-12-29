@@ -12,6 +12,16 @@ public class AccessBundleTests
 {
     static AccessView? Access(string? text) { using var f = AccessSaved.Bundle(text); return AccessSaved.Open(f).Access; }
 
+    /// <summary>A result that contradicts itself is refused in the modder's words: its object and room as the scan named them, and what to do.</summary>
+    [Fact]
+    public void A_result_that_contradicts_itself_names_the_object_and_says_to_scan_again()
+    {
+        var saved = AccessSaved.Both(); string key = saved.Join.KeepsAccess[0]; var use = AccessIdentity.ParseUse(key)!;
+        var v = Access(AccessJoinFile.Write(saved with { Join = saved.Join with { ClearInRoom = [new(use, AccessSaved.Hall, [], [], [], "x") { TargetName = "Noble Chair" }] } }))!;
+        Assert.Equal((AccessBanner.Unreadable, $"The saved result lists Noble Chair in {AccessNames.None.Place(AccessSaved.Hall)} ({AccessNames.Reference(use.Target)}) as clear inside its room only, but names no NPC whose walk is open or blocked. It was changed or is damaged; scan the same mods again."), (v.Banner, v.Reason));
+        Assert.DoesNotContain("|", v.Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_bundle_with_both_checks_finished_opens_with_the_joined_warnings()
     {

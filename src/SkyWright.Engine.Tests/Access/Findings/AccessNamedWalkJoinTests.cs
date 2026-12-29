@@ -131,19 +131,19 @@ public class AccessNamedWalkJoinTests
 
     /// <summary>A current file whose list cannot be true is refused, by itself and as the earlier scan of a comparison, where nothing of its source is there to compare it with.</summary>
     [Theory]
-    [InlineData("0FFFFF", "026F13:Skyrim.esm", "", "", " as clear inside its room and not among those that keep access.")]
-    [InlineData("054A15", "", "", "", " as clear inside its room only and names no NPC whose walk is open or blocked.")]
-    [InlineData("054A15", "026F13:Skyrim.esm", "", "026F13:Skyrim.esm", " as clear inside its room only and calls a walk open before that it does not list as blocked.")]
-    [InlineData("054A15", "026F13:Skyrim.esm", "026F13:skyrim.esm", "", " as clear inside its room only and lists the walk of 026F13:skyrim.esm more than once.")]
-    [InlineData("054A15", "026F13:Skyrim.esm", "026f13:skyrim.esm", "", " as clear inside its room only and does not say whose walk is open or blocked.")]
-    [InlineData("054A15", "026F13:Skyrim.esm,026F13:Skyrim.esm", "", "", " as clear inside its room only and lists the walk of 026F13:Skyrim.esm more than once.")]
-    [InlineData("054A15", "026F13:Skyrim.esm, ", "", "", " as clear inside its room only and does not say whose walk is open or blocked.")]
+    [InlineData("0FFFFF", "026F13:Skyrim.esm", "", "", "an object from Skyrim.esm in Four Shields Tavern (reference 000FFFFF) as clear inside its room only, but not among the interactions measured clear")]
+    [InlineData("054A15", "", "", "", "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but names no NPC whose walk is open or blocked")]
+    [InlineData("054A15", "026F13:Skyrim.esm", "", "026F13:Skyrim.esm", "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but calls a walk open before that it does not list as blocked")]
+    [InlineData("054A15", "026F13:Skyrim.esm", "026F13:skyrim.esm", "", "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but lists the walk of Julienne Lylvieve more than once")]
+    [InlineData("054A15", "026F13:Skyrim.esm", "026f13:skyrim.esm", "", "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but does not say whose walk is open or blocked")]
+    [InlineData("054A15", "026F13:Skyrim.esm,026F13:Skyrim.esm", "", "", "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but lists the walk of Julienne Lylvieve more than once")]
+    [InlineData("054A15", "026F13:Skyrim.esm, ", "", "", "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but does not say whose walk is open or blocked")]
     public void A_list_that_cannot_be_true_contradicts_the_file_and_is_compared_with_nothing(string target, string open, string blocked, string before, string said)
     {
         static JsonArray Who(string s) => [.. s.Length == 0 ? [] : s.Split(',').Select(x => (JsonNode?)x.Trim())];
         var node = JsonNode.Parse(AccessJoinFile.Write(Saved()))!; string key = target + ":Skyrim.esm";
         node["join"]!["clearInRoom"] = new JsonArray(new JsonObject { ["use"] = JsonNode.Parse(AccessJson.Write(Use(key))), ["cell"] = Inn, ["open"] = Who(open), ["blocked"] = Who(blocked), ["openBefore"] = Who(before), ["words"] = "x" });
-        Assert.Equal($"The joined file lists the interaction {AccessIdentity.Use(Use(key))}{said}", AccessJoinFile.TotalsDisagreement(AccessJoinFile.Read(node.ToJsonString()).Saved!));
+        Assert.Equal($"The saved result lists {said}. It was changed or is damaged; scan the same mods again.", AccessJoinFile.TotalsDisagreement(AccessJoinFile.Read(node.ToJsonString()).Saved!, Names));
         var compared = AccessJoinStep.Recheck(node.ToJsonString(), File(AccessNamedWalkCase.Npcs()), NoPlayer, names: Names); Assert.Null(compared.Saved); Assert.Equal(AccessJoinFile.EarlierContradicts, compared.Refusal);
     }
 
@@ -152,6 +152,18 @@ public class AccessNamedWalkJoinTests
     {
         var node = JsonNode.Parse(AccessJoinFile.Write(Saved()))!; node["join"]!["clearInRoom"] = new JsonArray((JsonNode?)null);
         Assert.Equal(AccessJoinFile.Damaged, AccessJoinFile.Read(node.ToJsonString()).Refusal);
+    }
+
+    /// <summary>An interaction or a row listed twice is told by its object and room, with no key of the file.</summary>
+    [Fact]
+    public void What_the_file_lists_twice_is_named_as_a_modder_knows_it()
+    {
+        const string marker = "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm)", again = " 2 times. It was changed or is damaged; scan the same mods again.";
+        var s = Saved(); string key = AccessIdentity.Use(Use(Alone));
+        Assert.Equal($"The saved result lists {marker} as clear inside its room only{again}", AccessJoinFile.TotalsDisagreement(s with { Join = s.Join with { ClearInRoom = [.. s.Join.ClearInRoom!, s.Join.ClearInRoom!.Single(c => c.Use == Use(Alone))] } }, Names));
+        Assert.Equal($"The saved result lists SweepIdleMarker (reference 00054A15 in Skyrim.esm) among the interactions measured clear{again}", AccessJoinFile.TotalsDisagreement(s with { Join = s.Join with { KeepsAccess = [.. s.Join.KeepsAccess, key] } }, Names));
+        var lost = Saved(There(ResultBuilder.Npcs().Lost(Use(Alone), new Rep([Ref("000B01", "Wall.esp")]))));
+        Assert.Equal($"The saved result lists {marker} as blocked by one change{again}", AccessJoinFile.TotalsDisagreement(lost with { Join = lost.Join with { Rows = [.. lost.Join.Rows, lost.Join.Rows[0]] } }, Names));
     }
 
     const string FarmHouse = "Lylvieve Family's House", TheFarm = "013A7E:Skyrim.esm";

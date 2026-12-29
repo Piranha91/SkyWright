@@ -340,10 +340,10 @@ public static class AccessJoinBundle
             return null;
         }
         var answer = new AccessJoinAnswer(d, writer);
-        var read = AccessJoinFile.ReadFile(path);
+        var read = AccessJoinFile.ReadFile(path); var names = AccessNamesFile.In(d);
         if (read.Refusal == AccessJoinFile.OtherVersion) { defect(OtherVersionKind, rel, read.Refusal); return answer; }
         if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return answer; }
-        if (AccessJoinFile.TotalsDisagreement(read.Saved) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
+        if (AccessJoinFile.TotalsDisagreement(read.Saved, names) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
         // which of the two reasons holds is a fact of the version that made the file, so it is read from the file, not from this version
         AccessCheckFile AsSaved(AccessCheckKind kind)
         {
@@ -359,7 +359,6 @@ public static class AccessJoinBundle
             return read.Saved!.Receipts.Any(r => r.Kind == kind && r.State == older.State && r.Why == older.Why) ? older : f;
         }
         AccessCheckFile npc = Held(AccessCheckKind.NpcAccess, found[0]), player = Held(AccessCheckKind.PlayerAccess, found[1]);
-        var names = AccessNamesFile.In(d);
         var (others, whyNone, _) = OtherChecksOf(d, npc);
         var again = AccessJoinStep.Make(npc, player, others, names, whyNone);
         var results = new Dictionary<AccessCheckKind, string?> { [npc.Kind] = npc.ResultText, [player.Kind] = player.ResultText };

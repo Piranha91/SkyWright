@@ -249,6 +249,12 @@ internal static partial class SelfTestAccessJoin
             return Finds(b, "a sentence in it is not the one this version writes for the same results");
         });
 
+        test("access join W20: a file that contradicts itself is a defect that names the object and says to scan again", () =>
+        {
+            using var b = Joined(Twice()); Edit(b, AccessJoinBundle.FileRel, n => n["join"]!["clearInRoom"] = JsonNode.Parse(AccessJson.Write(new[] { new AccessClearInRoom(Chair(AccessCheckKind.NpcAccess, "000A01"), "000C01:Chairs.esp", [], [], [], "x") })));
+            return Finds(b, "(reference 00000A01") ?? Finds(b, " as clear inside its room only, but names no NPC whose walk is open or blocked. It was changed or is damaged; scan the same mods again");
+        });
+
         // the later scan: chair 1 clear again, chair 2 still blocked
         static string? Rechecked(string writer, Func<Bundle, string, string?> then)
         {

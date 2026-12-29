@@ -246,40 +246,44 @@ public static class AccessJoinFile
 
     /// <summary>The validator's rule on a saved join (brief S3b turn 2 item 4): its totals equal what its warnings, rows and
     /// uses not lost give (recomputed by the join's own rule), its rows are those its warnings rest on, and a combined count stands only on a verified join. Null when
-    /// they agree, else one sentence naming the first total that differs.</summary>
-    public static string? TotalsDisagreement(AccessJoinSaved saved)
+    /// they agree, else one sentence naming the first total that differs. <paramref name="names"/>: what the scan read, for an interaction the sentence is about; null: its reference alone tells which.</summary>
+    public static string? TotalsDisagreement(AccessJoinSaved saved, AccessNames? names = null)
     {
         // a list that is there and empty of anything a reader can use (null) is no form a scan writes
-        try { return Compared(saved); }
+        try { return Compared(saved, names ?? AccessNames.None); }
         catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { return "The joined file lacks something that its totals or its warnings rest on."; }
     }
 
-    static string? Compared(AccessJoinSaved saved)
+    static string? Compared(AccessJoinSaved saved, AccessNames names)
     {
         // a refused join's views of one check each hold their own totals
         foreach (var v in saved.Join.CheckViews)
-            if (Compared(saved with { Join = v, CombinedWarnings = null }) is { } inView) return inView;
+            if (Compared(saved with { Join = v, CombinedWarnings = null }, names) is { } inView) return inView;
         var j = saved.Join;
         var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess, j.Checks);
         var got = j.Totals;
         string? Diff(string what, object? a, object? b) => Equals(a, b) ? null : $"The joined file counts {a ?? "no number of"} {what} and its rows give {b ?? "none"}.";
         string Counts(IReadOnlyDictionary<NotAssessedCode, int> d) => string.Join(", ", d.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
-        string? Twice(string what, IEnumerable<string> ids) =>
-            ids.GroupBy(x => x, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? $"The joined file lists the {what} {g.Key} {g.Count()} times." : null;
+        // an interaction as a modder finds it: its object, its room where the file says one, and the object's reference
+        string It(AccessUse use, string? cell, string? saved = null) => names.WithReference(names.Object(use.Target, saved) + (cell is null ? "" : $" in {names.Place(cell)}"), AccessNames.Reference(use.Target));
+        string Wrong(string it, string what) => $"The saved result lists {it} {what}. It was changed or is damaged; scan the same mods again.";
+        string? Twice<T>(IEnumerable<T> items, Func<T, string> id, Func<T, string> it, string what) =>
+            items.GroupBy(id, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? Wrong(it(g.First()), $"{what} {g.Count()} times") : null;
+        const string RoomOnly = "as clear inside its room only";
         string? InRoom()
         {
-            var its = (j.ClearInRoom ?? []).Select(c => (Key: AccessIdentity.Use(c.Use), Named: c.Open.Concat(c.Blocked).ToList(), Before: c.OpenBefore)).ToList(); var keeps = j.KeepsAccess.ToHashSet(AccessIdentity.Same);
-            return Twice("interaction clear inside its room", its.Select(x => x.Key))
-                ?? its.Where(x => !keeps.Contains(x.Key)).Select(x => $"The joined file lists the interaction {x.Key} as clear inside its room and not among those that keep access.").FirstOrDefault()
-                ?? its.Where(x => x.Named.Count == 0).Select(x => Only(x.Key, "names no NPC whose walk is open or blocked")).FirstOrDefault()
-                ?? its.Where(x => !x.Named.Concat(x.Before).All(AccessIdentity.IsKey)).Select(x => Only(x.Key, "does not say whose walk is open or blocked")).FirstOrDefault()
+            var its = (j.ClearInRoom ?? []).Select(c => (Key: AccessIdentity.Use(c.Use), It: It(c.Use, c.Cell, c.TargetName), Named: c.Open.Concat(c.Blocked).ToList(), Before: c.OpenBefore)).ToList(); var keeps = j.KeepsAccess.ToHashSet(AccessIdentity.Same);
+            return Twice(its, x => x.Key, x => x.It, RoomOnly)
+                ?? its.Where(x => !keeps.Contains(x.Key)).Select(x => Only(x.It, "not among the interactions measured clear")).FirstOrDefault()
+                ?? its.Where(x => x.Named.Count == 0).Select(x => Only(x.It, "names no NPC whose walk is open or blocked")).FirstOrDefault()
+                ?? its.Where(x => !x.Named.Concat(x.Before).All(AccessIdentity.IsKey)).Select(x => Only(x.It, "does not say whose walk is open or blocked")).FirstOrDefault()
                 // each named NPC's walk has one answer: open or blocked
-                ?? its.Select(x => x.Named.GroupBy(n => n, AccessIdentity.SameSlot).FirstOrDefault(g => g.Count() > 1) is { } g ? Only(x.Key, $"lists the walk of {g.Last()} more than once") : null).FirstOrDefault(s => s is not null)
-                ?? (j.ClearInRoom ?? []).Where(c => c.OpenBefore.Except(c.Blocked, AccessIdentity.SameSlot).Any()).Select(c => Only(AccessIdentity.Use(c.Use), "calls a walk open before that it does not list as blocked")).FirstOrDefault();
-            static string Only(string key, string what) => $"The joined file lists the interaction {key} as clear inside its room only and {what}.";
+                ?? its.Select(x => x.Named.GroupBy(n => n, AccessIdentity.SameSlot).FirstOrDefault(g => g.Count() > 1) is { } g ? Only(x.It, $"lists the walk of {names.Actor(g.Last())} more than once") : null).FirstOrDefault(s => s is not null)
+                ?? (j.ClearInRoom ?? []).Where(c => c.OpenBefore.Except(c.Blocked, AccessIdentity.SameSlot).Any()).Select(c => Only(It(c.Use, c.Cell, c.TargetName), "calls a walk open before that it does not list as blocked")).FirstOrDefault();
+            string Only(string it, string what) => Wrong(it, $"{RoomOnly}, but {what}");
         }
-        return Twice("row", j.Rows.Select(r => r.Identity))
-            ?? Twice("interaction that keeps access", j.KeepsAccess)
+        return Twice(j.Rows, r => r.Identity, r => It(r.Use, r.Cell), "as blocked by one change")
+            ?? Twice(j.KeepsAccess, k => k, k => AccessIdentity.ParseUse(k) is { } use ? It(use, null) : "an interaction it does not name", "among the interactions measured clear")
             ?? InRoom()
             ?? AccessCauses.RowsDisagreement(j.Warnings, j.Rows)
             ?? Diff("warnings", got.Warnings, want.Warnings)
