@@ -227,6 +227,8 @@ public sealed record NotAssessedReason
         }
         // what the records say of a door is saved with the reason and chooses its words
         var door = AccessDoorWords.Take(code, dict);
+        // whether it was asked of the place the object is used at, and not of a start
+        var used = AccessUsePointWords.Take(code, dict);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
         if (code == NotAssessedCode.NpcWallUnmeasured && dict.ContainsKey(AtUsePart)) want.Add(AtUsePart);
@@ -244,6 +246,11 @@ public sealed record NotAssessedReason
         {
             form = AccessDoorWords.Words(code, form ?? Templates[code], door) ?? form;
             foreach (var (n, v) in door) dict.Add(n, v);
+        }
+        if (used is not null)
+        {
+            form = AccessUsePointWords.Words(code, form ?? Templates[code], dict, used);
+            dict.Add(AtUsePart, used);
         }
         if (far) dict.Add(ReachedPart, reached!);
         if (chosen is not null) dict.Add(ChosenPart, chosen);

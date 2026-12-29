@@ -216,7 +216,8 @@ sealed partial class NpcAccessRun
                 // each door it came to in each setup, is kept beside that
                 || o.Reason?.Code == NotAssessedCode.NpcRouteNotFound)
                 walks = new[] { AccessArms.Combined, u.PreviousState?.Key ?? before }.Distinct().Select(arm => WalkEnd(arm, c)).ToList();
-            if (o.Reason?.Code == NotAssessedCode.NpcStartObstructed)
+            // a use point is no start: nobody is placed there
+            if (o.Reason?.Code == NotAssessedCode.NpcStartObstructed && !AccessUsePointWords.IsUsePoint(o.Reason))
                 // a start is blocked in the combined setup or, where the earlier setup is what is open, in that one
                 starts = u.Comparisons.Where(x => Equals(x.Open, o.Reason)).Select(x => x.From).Prepend(AccessArms.Combined).Distinct()
                           .Select(arm => StartObstacles(arm, c)).FirstOrDefault(x => x.Count > 0) ?? [];

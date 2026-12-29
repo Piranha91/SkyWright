@@ -348,7 +348,9 @@ public class AccessWayRoundRepairTests
         // the names a recheck writes with where it is given none: those of the earlier join
         string because = AccessNames.None.WithEarlier(join).Plain(lost ? now.WayNotProved!.Sentence : now.Outcome.Reason!.Sentence);
         Assert.True(w.Words.Contains(because, StringComparison.Ordinal), $"not said: {because}\nin: {w.Words}");
-        if (!box && what is (At.CloseToTheMarker or At.OnTheMarker)) Assert.Contains("An NPC at RrpIdle starts at RrpHall with its body reaching into RrpBox6 from RrpMod.esp", w.Words, StringComparison.Ordinal);
+        // beside the marker the strict body comes to its ground and has no room there; on the marker it is not shown to come to it, and that is not said
+        if (!box && what is (At.CloseToTheMarker or At.OnTheMarker))
+            Assert.Contains("RrpBox6 from RrpMod.esp overlaps the space checked for an NPC at RrpIdle, in RrpHall" + (what == At.CloseToTheMarker ? "; the walk reaches the navmesh there. Whether" : ". Whether"), w.Words, StringComparison.Ordinal);
         Assert.DoesNotContain("it now stops at", w.Words, StringComparison.OrdinalIgnoreCase);
     }
 
