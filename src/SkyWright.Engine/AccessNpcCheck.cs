@@ -607,7 +607,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var own = rows[(c.Use.Target, c.Use.Action, a.Actor.ToString())].OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
                 .Select(u => (u.OriginName ?? u.Use.OriginOrPackage, u.Outcome)).ToList();
             yield return AccessSentences.DoesNotCover(a.Name, view.Name(t), a.StartsIn, a.Owner, a.NamedBy, own, own.Count > 0 ? null : named.First(n => n.Actor == a.Actor.ToString()),
-                a.AsOwner is not { } asks || asks.Bodies.Count == 0 && asks.Gap is null ? null : asks.Gap is null && its.HeadRoom is not null).Text;
+                a.AsOwner is not { } asks || asks.Bodies.Count == 0 && asks.Gap is null ? null : asks.Gap is null && its.HeadRoom is not null, view.AtLoad(a.Actor)).Text;
         }
     }
 

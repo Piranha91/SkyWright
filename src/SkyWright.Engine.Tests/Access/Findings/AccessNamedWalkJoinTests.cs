@@ -67,6 +67,17 @@ public class AccessNamedWalkJoinTests
         Assert.Equal($"The approach was measured clear for 1 player interaction. {Open}", both.Words!.KeepAccess);
     }
 
+    /// <summary>Gaius Maro owns idle markers and stands switched off in a room the scan did not read. The row keeps its clearance for the room and says so in the names the scan has, his and the room's.</summary>
+    [Fact]
+    public void An_owner_who_is_switched_off_at_load_is_said_so_by_the_names_the_scan_has()
+    {
+        const string start = "DragonBridgePenitusOculatusOutpost"; var names = new AccessNames(new Dictionary<string, AccessNamed> { [Inn] = new("Four Shields Tavern", null), [Alone] = new(null, "SweepIdleMarker"), ["044051:Skyrim.esm"] = new("Gaius Maro", "GaiusMaro"), ["013A7B:Skyrim.esm"] = new("Penitus Oculatus Outpost", start) });
+        var maro = new AccessNamedElsewhere("044051:Skyrim.esm", "GaiusMaro (044050:Skyrim.esm)", "idle", Alone, start + " (013A7B:Skyrim.esm)", true, null, AccessOutcomeKind.NotAssessed,
+            NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", "GaiusMaro (044050:Skyrim.esm)"), ("start", start), ("target", $"SweepIdleMarker ({Alone})")));
+        Assert.Equal([$"{Alone} 1/0/0: {InThisRoom}Gaius Maro owns SweepIdleMarker. The walk of Gaius Maro from Penitus Oculatus Outpost is not assessed: Gaius Maro is placed in Penitus Oculatus Outpost and is switched off there when the room loads, so there is no walk to SweepIdleMarker to measure yet. "
+            + "Whether Gaius Maro gets to SweepIdleMarker depends on what switches Gaius Maro on later, such as a quest or a script, and where Gaius Maro stands then."], Listed(AccessJoinStep.Make(File(Of(InRoom(Alone, maro))), NoPlayer, [], names)));
+    }
+
     [Fact]
     public void An_owner_without_a_name_or_an_editor_id_is_an_NPC_there()
     {

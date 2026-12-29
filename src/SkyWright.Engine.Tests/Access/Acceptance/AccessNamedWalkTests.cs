@@ -86,6 +86,22 @@ public class AccessNamedWalkTests
         Assert.Equal(how switch { "on" => NotAssessedCode.RoomNotScanned, "a parent nobody places" => NotAssessedCode.ObjectPresenceUnread, _ => NotAssessedCode.NpcNotThereAtLoad }, why?.Code);
         Assert.Equal(cellar.EditorId, why!.Parts[why.Code == NotAssessedCode.NpcNotThereAtLoad ? "start" : "place"]); Assert.Empty(r.SearchWork.RoomsReadBeyond);
         if (why.Code == NotAssessedCode.NpcNotThereAtLoad) Assert.Contains("is switched off there when the room loads", why.Sentence, StringComparison.Ordinal);
+        // only an owner the records show there when the room loads starts there; one switched off, or whose switch could not be read, is placed there
+        string beside = Assert.Single(RoomsOwn(h, r).Covers, c => c.Contains(" owns ", StringComparison.Ordinal)); bool on = how == "on";
+        Assert.Equal((!on, on), (beside.Contains($" and is placed in {cellar.EditorId}", StringComparison.Ordinal), beside.Contains($" and starts in {cellar.EditorId}", StringComparison.Ordinal)));
+    }
+
+    /// <summary>The same owner beside an interaction that is not clear for the room's NPCs (0CC873 and 0CC874 of the Falkreath scan): no walk of the owner is measured, the room's own reason stands, and the line still says placed.</summary>
+    [Theory]
+    [InlineData("on", "starts")] [InlineData("off", "is placed")] [InlineData("not decided", "is placed")]
+    public void An_owner_beside_an_open_interaction_has_no_walk_and_starts_there_only_where_the_records_show_it(string how, string says)
+    {
+        using var h = new Hall("Nwp" + how.Length, 130); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+        var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc); var cellar = Cellar(h, door: true); var at = h.M.Actor(cellar, npc, new Vector3(152, 136, 0), switchedOff: how == "off"); if (how == "not decided") AccessRealScenesTests.Hang(h.M, at, h.M.NewKey()); h.AskAll();
+        var u = RoomsOwn(h, NpcAccessCheck.Run(h.S.Input(Cal.Shipped, [h.M, h.Bar]) with { Cells = new HashSet<string>(StringComparer.Ordinal) { h.Room.Cell.ToString() } }));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, false), (u.Outcome.Kind, u.Outcome.Reason?.Code == NotAssessedCode.NpcNotThereAtLoad));
+        var named = Assert.Single(u.NamedElsewhere); Assert.Null(named.Outcome); Assert.Null(named.Why);
+        Assert.Contains($" and {says} in {cellar.EditorId}", Assert.Single(u.Covers, c => c.Contains(" owns ", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
     /// <summary>The owner's walk is part of what the use costs and is done before the use is told as finished; and a stop in the middle of it leaves the use unfinished, with what was established for the room's NPCs, and is

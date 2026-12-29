@@ -1445,11 +1445,11 @@ public static class AccessSentences
 
     /// <summary>What a result for the NPCs in a room leaves out: an NPC a record ties to the target who starts elsewhere. Where the same action on the target has a row for that NPC, the row is named, with why it is
     /// not assessed where it is not; else whose walk was not followed, or that no placement of the NPC was read. <paramref name="room"/>: for the one NPC that owns the target, whether the head room asked for takes that NPC's height into
-    /// account; null where the NPC asks for no room here, so that the result says nothing about that NPC at all.</summary>
-    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, AccessOutcome Outcome)> own, AccessNamedElsewhere? walked = null, bool? room = null)
+    /// account; null where the NPC asks for no room here, so that the result says nothing about that NPC at all. <paramref name="atLoad"/>: what the records say of the NPC when the room loads; only one they show there starts there, and of any other the line says where the plugins place it.</summary>
+    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, AccessOutcome Outcome)> own, AccessNamedElsewhere? walked = null, bool? room = null, AccessAtLoad? atLoad = null)
     {
         string tie = owner && namedBy is not null ? $"owns {target} and is named for it by {namedBy}" : owner ? $"owns {target}" : $"is named for {target}{(namedBy is null ? "" : $" by {namedBy}")}";
-        string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and starts in {startsIn}.")}";
+        string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and {(atLoad == AccessAtLoad.On ? "starts" : "is placed")} in {startsIn}.")}";
         // every row of that NPC is reported: one through each package, and one of them may be assessed where another is not, or was not measured because the mods change when the target is there
         string One(AccessOutcome o) => o is { Kind: AccessOutcomeKind.NotAssessed, Reason: { } why } ? $"is not assessed there: {why.Sentence}"
             : o.Kind == AccessOutcomeKind.StateChanged ? AccessStanding.TargetChanged(name, target) : "is assessed there.";

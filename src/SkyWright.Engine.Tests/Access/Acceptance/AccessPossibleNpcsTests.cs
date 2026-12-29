@@ -373,7 +373,7 @@ public class AccessPossibleNpcsTests
     {
         var why = NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", "Chair"), ("place", "Hall"));
         var many = (IReadOnlyList<(string?, AccessOutcome)>)[("Eat", new(AccessOutcomeKind.Lost, AccessStep.OnTheWay)), ("Sleep", new(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, why))];
-        Assert.Equal($"Ann is named for Chair by Eat and starts in Yard. Ann has 2 rows of its own. Through Eat it is assessed there. Through Sleep it is not assessed there: {why.Sentence}", AccessSentences.DoesNotCover("Ann", "Chair", "Yard", false, "Eat", many).Text);
+        Assert.Equal($"Ann is named for Chair by Eat and starts in Yard. Ann has 2 rows of its own. Through Eat it is assessed there. Through Sleep it is not assessed there: {why.Sentence}", AccessSentences.DoesNotCover("Ann", "Chair", "Yard", false, "Eat", many, atLoad: AccessAtLoad.On).Text);
         Assert.Equal("Ann owns Chair; no placement of Ann was read. This result says nothing about Ann.", AccessSentences.DoesNotCover("Ann", "Chair", null, true, null, []).Text);
     }
 
@@ -390,7 +390,9 @@ public class AccessPossibleNpcsTests
         var why = NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", "Chair"), ("place", "Hall"));
         const string changed = "was not measured, because these mods change when Chair is there: they switch it off or tie it to another object. Whether Ann gets there depends on whether Chair is there at that time.";
         (string?, AccessOutcome)[] own = [.. rows.Split(", ").Select(Enum.Parse<AccessOutcomeKind>).Select((k, i) => ((string?)$"P{i}", new AccessOutcome(k, AccessStep.OnTheWay, k == AccessOutcomeKind.NotAssessed ? why : null)))];
-        Assert.Equal("Ann is named for Chair by Eat and starts in Yard. Ann has " + said.Replace("{changed}", changed).Replace("{why}", why.Sentence), AccessSentences.DoesNotCover("Ann", "Chair", "Yard", false, "Eat", own).Text);
+        Assert.Equal("Ann is named for Chair by Eat and starts in Yard. Ann has " + said.Replace("{changed}", changed).Replace("{why}", why.Sentence), AccessSentences.DoesNotCover("Ann", "Chair", "Yard", false, "Eat", own, atLoad: AccessAtLoad.On).Text);
+        // no answer about the switch is never worded as on
+        Assert.StartsWith("Ann is named for Chair by Eat and is placed in Yard. ", AccessSentences.DoesNotCover("Ann", "Chair", "Yard", false, "Eat", own).Text, StringComparison.Ordinal);
     }
 
     /// <summary>A list known to hold no NPC: alone, there is nobody to judge the use for; beside a local NPC, that one is judged and the result says both.</summary>
