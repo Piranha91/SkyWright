@@ -39,7 +39,7 @@ public sealed partial class AccessOrderRead
         _cellEdid = walk._cellEdid; _nav = walk._nav; _navLater = walk._navLater; _navGate = walk._navGate;
         _bases = walk._bases; _otherBases = walk._otherBases; _locks = walk._locks; _enable = walk._enable; _last = walk._last;
         _npcPackages = walk._npcPackages; _packages = walk._packages; _aliases = walk._aliases; _doorLast = walk._doorLast;
-        _npcTraits = walk._npcTraits; _races = walk._races; _owners = walk._owners; _factions = walk._factions;
+        _npcTraits = walk._npcTraits; _races = walk._races; _owners = walk._owners; _factions = walk._factions; _factionVersions = walk._factionVersions; _questVersions = walk._questVersions;
         _actorTypeNpc = walk._actorTypeNpc; _leveledNpcs = walk._leveledNpcs; _extLand = walk._extLand; _lockLevelNames = walk._lockLevelNames;
         // listed whole by their readers, so each holds the named records as replayed
         _actors = Replaced(walk._actors, undo.Own._actors); _ext = Replaced(walk._ext, undo.Own._ext); _extNav = Replaced(walk._extNav, undo.Own._extNav);

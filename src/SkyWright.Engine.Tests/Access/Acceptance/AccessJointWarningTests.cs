@@ -147,7 +147,7 @@ public class AccessJointWarningTests
     public void A_result_of_the_model_before_is_refused_and_clears_nothing()
     {
         var a = Ar9.Value; Assert.Equal(AccessConfigurationIdentity.CurrentModelVersion, a.After.Configuration!.ModelVersion);
-        var older = a.Before with { Configuration = a.Before.Configuration! with { ModelVersion = "access-model-16" } };
+        var older = a.Before with { Configuration = a.Before.Configuration! with { ModelVersion = "access-model-18" } };
         var r = AccessJoinStep.Recheck(AccessJoinFile.Write(Save(older, null)), File(a.After), NoPlayer, fixPlugins: [a.Fix]);
         var refused = r.Saved!.Recheck; Assert.NotNull(refused.Refusal);
         Assert.Equal("The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings.", refused.Refusal!.Text);

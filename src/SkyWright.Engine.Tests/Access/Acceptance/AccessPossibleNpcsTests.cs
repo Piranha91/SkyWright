@@ -329,19 +329,25 @@ public class AccessPossibleNpcsTests
         Assert.Equal("Accessible", Said(h.Use()));
     }
 
-    /// <summary>The chair's owner starts in a closed cellar and has a body that was not measured; the guard in the hall has the measured one. The owner is not traced and adds no body: the hall's use is settled,
-    /// and says whose walk was not followed. Moving the owner alone from one closed room to another changes nothing of the answer.</summary>
+    /// <summary>The chair's owner starts in a closed room and has a body that was not measured; the guard in the hall has the measured one. Under a beam the use is asked about the owner's room too and stays open, as it does for such a body in the
+    /// hall. With no beam it is settled. Either way the owner is not traced, the use says whose walk was not followed, and moving the owner alone from one closed room to another changes nothing of the answer.</summary>
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void An_owner_who_starts_in_another_room_adds_no_body_to_the_use_and_is_said_to_be_untraced(bool elsewhere)
+    [InlineData(true)] [InlineData(false)]
+    public void An_owner_who_starts_in_another_room_is_asked_about_for_head_room_alone_and_is_said_to_be_untraced(bool beam)
     {
-        using var h = new Hall("Pn8" + (elsewhere ? "b" : "a"), 150, "NordRace a");
-        var room = elsewhere ? RealShapes.Plain(h.S, "Attic") : RealShapes.Plain(h.S, "Cellar"); if (elsewhere) RealShapes.Plain(h.S, "Cellar");
-        var owner = h.Person("ElfRace o"); h.M.Actor(room, owner, new Vector3(152, 136, 0)); Own(h, owner);
-        var u = h.Use();
-        Assert.Equal("Accessible", Said(u)); Assert.Single(u.NotTraced);
-        Assert.Contains(u.Covers, x => x.StartsWith($"{h.Name(owner)} owns {h.S.Name(h.Chair)} and starts in ", StringComparison.Ordinal) && x.Contains(elsewhere ? "Attic" : "Cellar", StringComparison.Ordinal)
-                                       && x.EndsWith($"No package or quest alias read in this scan sends {h.Name(owner)} there for this action. The way from there is not assessed: {u.NamedElsewhere.Single().Why?.Sentence}", StringComparison.Ordinal));
+        string At(string place)
+        {
+            string tag = "Pn8" + place[0] + (beam ? "b" : "n"); using var h = new Hall(tag, beam ? 150 : float.NaN, "NordRace a");
+            foreach (var other in new[] { "Attic", "Cellar" }) if (other != place) RealShapes.Plain(h.S, other);
+            var owner = h.Person("ElfRace o"); h.M.Actor(RealShapes.Plain(h.S, place), owner, new Vector3(152, 136, 0)); Own(h, owner);
+            var u = h.Use(); Assert.Equal(beam ? "NotAssessed NpcHeadRoomUnmeasured" : "Accessible", Said(u)); Assert.Single(u.NotTraced);
+            Assert.Contains(u.Covers, x => x.StartsWith($"{h.Name(owner)} owns {h.S.Name(h.Chair)} and starts in ", StringComparison.Ordinal) && x.Contains(place, StringComparison.Ordinal)
+                                           && x.EndsWith((beam ? $"The walk of {h.Name(owner)} from there was not followed, so this result says nothing about that walk." : $"No package or quest alias read in this scan sends {h.Name(owner)} there for this action. The way from there is not assessed: {u.NamedElsewhere.Single().Why?.Sentence}"), StringComparison.Ordinal));
+            // the owner is whom the room is not known for, by name, under the beam's lowest part; the way is not the owner's
+            if (beam) Assert.Equal((h.Name(owner), "158"), (u.Outcome.Reason!.Parts["holder"], u.Outcome.Reason.Parts["height"]));
+            return System.Text.RegularExpressions.Regex.Replace(u.Outcome.Reason?.Sentence ?? "", @" \([0-9A-Fa-f]{6}:[^)]+\)", "").Replace(tag, "", StringComparison.Ordinal);
+        }
+        string cellar = At("Cellar"); Assert.Equal(beam, cellar.Length > 0); Assert.Equal(cellar, At("Attic")); if (beam) Assert.Contains(" above the navmesh on the way to Chair. Chair belongs to ElfRaceo. Whether ElfRaceo can get under ", cellar, StringComparison.Ordinal);
     }
 
     internal static void Own(Hall h, FormKey owner) => h.M.Cell(h.Room).Temporary.Concat(h.M.Cell(h.Room).Persistent).OfType<PlacedObject>().Single(o => o.FormKey == h.Chair.Key).Owner.SetTo(owner);

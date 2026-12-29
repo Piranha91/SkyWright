@@ -159,6 +159,9 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// faction's members, a presence not read). Null beside a <see cref="SpeaksFor"/> of an earlier version, which counted them as NPCs.</summary>
     public int? SpeaksForNotRead { get; init; }
 
+    /// <summary>True where a faction owns the target and its members were read, so that head room was asked for their bodies too. Null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public bool? FactionMembersRead { get; init; }
+
     /// <summary>How many further actors a levelled list picks, every NPC it can pick asked about. Null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? SpeaksForPossible { get; init; }
 
@@ -193,10 +196,13 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool OwnRow { get; init; }
 
     /// <summary>The walk was measured, and does not get there: a known obstruction, never the same as a walk with no answer.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => !IsOpen && !HasAWay;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => !IsPlayer && !IsOpen && !HasAWay;
+
+    /// <summary>The player, who owns the target by its record: no NPC, so no walk is missing and none is open.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsPlayer => Mutagen.Bethesda.Plugins.FormKey.TryFactory(Actor, out var k) && AccessPlayer.Is(k);
 
     /// <summary>Nothing says whether the walk gets there: none was measured, or it is not assessed, or a mod changed the target's state.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => !IsPlayer && Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
 
     /// <summary>The walk is blocked, and was not in a load order it was compared with.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool WasOpenBefore => Outcome is AccessOutcomeKind.Lost or AccessOutcomeKind.ClosedByEachAlone;
@@ -350,6 +356,10 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>The pace the whole result speaks for, in one sentence, said once (plan 13.111 ruling 4); a single use repeats it
     /// only where head room decided it. Null: the result makes no claim about pace.</summary>
     public string? PaceClaim { get; init; }
+
+    /// <summary>What the answers for objects a faction owns rest on, said once for the whole result. Null where none does: no such object, its members not all known, or a use left open before its head room decided anything.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FactionClaim => Uses.Any(u => u.FactionMembersRead == true && (u.Outcome.Kind != AccessOutcomeKind.NotAssessed || u.Outcome.Reason?.Code == NotAssessedCode.NpcHeadRoomUnmeasured)) ? AccessSentences.FactionMembers : null;
 
     /// <summary>Earlier setups built and cause searches run (plan 13.2).</summary>
     public AccessWork Work { get; init; } = new(0, 0);

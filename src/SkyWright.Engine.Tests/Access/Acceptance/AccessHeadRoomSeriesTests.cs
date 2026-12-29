@@ -21,7 +21,7 @@ public class AccessHeadRoomSeriesTests
 
     /// <summary>The test file's rows, all settled, beside the shipped file's own head-room row, each file read under its own rules: nothing but the
     /// head room can hold the use open. A test file may not state a shipped row (the lab's rule binds shipped rows alone), so the two are joined after reading.</summary>
-    static AccessCalibration WithShippedHeadRoom()
+    internal static AccessCalibration WithShippedHeadRoom()
     {
         var shipped = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath);
         var test = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.TestPath(), allowTest: true);

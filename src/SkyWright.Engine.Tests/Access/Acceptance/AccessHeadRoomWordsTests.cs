@@ -13,7 +13,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 /// where an NPC starts from which no way is shown.</summary>
 public class AccessHeadRoomWordsTests
 {
-    const string Sides = "the record and the model of the seat name no side an NPC gets in from";
+    const string Sides = "the record and the model of that furniture name no side an NPC approaches from";
 
     /// <summary>The sentence without the keys its names carry.</summary>
     static string Plain(NotAssessedReason r, string? text = null) => Regex.Replace(text ?? r.Sentence, @" \([0-9A-Fa-f]{6}:[^)]+\)", "");
@@ -83,6 +83,9 @@ public class AccessHeadRoomWordsTests
         if (owned)
         {
             var guild = new Faction(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "Guild" }; s.F.Master.Mod.Factions.Add(guild);
+            // who is in it is not all known: a quest gives it to somebody when it runs
+            var joins = new QuestAlias { ID = 1, Name = "Member" }; joins.Factions.Add(new FormLink<IFactionGetter>(guild.FormKey));
+            var quest = new Quest(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "GuildQuest" }; quest.Aliases.Add(joins); s.F.Master.Mod.Quests.Add(quest);
             var cell = s.F.Master.Cell(hall); cell.Temporary.Concat(cell.Persistent).OfType<PlacedObject>().Single(o => o.FormKey == chair.Key).Owner.SetTo(guild.FormKey);
         }
         var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(600, 256, 130), new Vector3(32, 512, 16)), "beam");
@@ -97,10 +100,85 @@ public class AccessHeadRoomWordsTests
     {
         var r = Hall("Hwa", NotAssessedCode.NpcHeightUnread, guest: false, owned: true, sides: true);
         Assert.StartsWith("the faction Guild (", r.Parts["actor"], StringComparison.Ordinal);
-        Assert.Contains(" belongs to the faction Guild, and this check does not list its members.", Plain(r), StringComparison.Ordinal);
+        Assert.Contains(" belongs to the faction Guild, and SkyWright couldn't identify every eligible member of the faction Guild because the quest alias Member of GuildQuest gives it to an NPC the plugins do not name.", Plain(r), StringComparison.Ordinal);
         Assert.DoesNotContain("height of the faction", r.Sentence, StringComparison.Ordinal);
         Assert.Matches(@"^the faction Guild \([0-9A-F]{6}:[^)]+\)$", Owner(r));
     }
+
+    /// <summary>A box closes the way to a chair of a faction nobody is in. The NPC it may stop is "an NPC": the faction is not one, and nobody of it walks there.</summary>
+    [Fact]
+    public void A_faction_nobody_is_in_is_never_called_the_NPC_on_the_way()
+    {
+        using var s = new Scene("Hwf"); var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var guild = new Faction(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "Guild" }; s.F.Master.Mod.Factions.Add(guild);
+        var cell = s.F.Master.Cell(hall); cell.Temporary.Concat(cell.Persistent).OfType<PlacedObject>().Single(o => o.FormKey == chair.Key).Owner.SetTo(guild.FormKey);
+        var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(600, 256, 0), new Vector3(32, 512, 128)), "box");
+        using var store = new AccessSavedRunTests.StoreDir();
+        var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath) }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        var said = Assert.IsType<NotAssessedReason>(u.Outcome.Reason) is var first ? new[] { first }.Where(r => r.Parts.ContainsKey("actor")).ToList() : []; Assert.NotEmpty(said);
+        Assert.All(said, r => Assert.Equal("an NPC", r.Parts["actor"]));
+    }
+
+    /// <summary>A plugin's beam at the height that stopped this body in the lab stops the room's own NPC on the way to a chair, with every other question settled (<see cref="AccessHeadRoomSeriesTests"/>). A faction that owns the chair, not all of whose members are known, changes nothing of that: the same loss,
+    /// step, cause, search, evidence and repairs as in the same plugins where nobody owns it, and one use. Three things differ: one of those the use speaks for was not read; what room the use needs is not stated,
+    /// because the owners' part of it is not known; and the result names the faction and what keeps its members from being known.</summary>
+    [Fact]
+    public void A_stop_measured_for_the_rooms_own_NPC_stays_where_the_owners_are_not_all_known()
+    {
+        AccessUseResult Judged(bool owned)
+        {
+            using var s = new Scene("Hwg"); var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+            var npc = s.F.Npc("Guest").Npc; AccessHeadRoomSeriesTests.Dress(s.F.Master, npc, AccessHeadRoomSeriesTests.Body("Nord woman")); s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+            // the same records in both, so that every key is the same
+            var guild = new Faction(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "Guild" }; s.F.Master.Mod.Factions.Add(guild);
+            var joins = new QuestAlias { ID = 1, Name = "Member" }; joins.Factions.Add(new FormLink<IFactionGetter>(guild.FormKey));
+            var quest = new Quest(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "GuildQuest" }; quest.Aliases.Add(joins); s.F.Master.Mod.Quests.Add(quest);
+            var cell = s.F.Master.Cell(hall); if (owned) cell.Temporary.Concat(cell.Persistent).OfType<PlacedObject>().Single(o => o.FormKey == chair.Key).Owner.SetTo(guild.FormKey);
+            var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(600, 256, 128), new Vector3(32, 512, 16)), "beam");
+            using var store = new AccessSavedRunTests.StoreDir();
+            return Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = AccessHeadRoomSeriesTests.WithShippedHeadRoom() }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        }
+        // the control: a measured stop, with its cause, where nobody owns the chair
+        var alone = Judged(false); Assert.True(alone.Outcome.Kind == AccessOutcomeKind.Lost && alone.Search is not null, $"control: {alone.Outcome.Kind} {alone.Outcome.Reason}");
+        var owned = Judged(true); Assert.True(owned.Outcome.Kind == AccessOutcomeKind.Lost, $"with the owner: {owned.Outcome.Kind} {owned.Outcome.Reason}");
+        Assert.Equal((alone.Outcome.Step, alone.Assessment), (owned.Outcome.Step, owned.Assessment)); Assert.NotEmpty(alone.Comparisons);
+        Assert.Equal((0, 1), (alone.SpeaksForNotRead, owned.SpeaksForNotRead));
+        // from what height the use walks under: 131 units for the guest and the default adult alone, and no figure where a member may need more
+        Assert.Equal(131f, alone.HeadRoom?.WalksUnderFrom); Assert.Null(owned.HeadRoom);
+        // saved, and said again when the result is reopened
+        const string gap = " belongs to the faction Guild, and SkyWright couldn't identify every eligible member of the faction Guild because the quest alias Member of GuildQuest gives it to an NPC the plugins do not name.";
+        var reopened = AccessJson.Read<AccessUseResult>(AccessJson.Write(owned))!; string said = Assert.Single(reopened.Notes); Assert.Empty(alone.Notes); Assert.DoesNotContain("belongs to", AccessJson.Write(alone), StringComparison.Ordinal);
+        Assert.Equal(2, AccessJson.Write(owned).Split("belongs to the faction Guild").Length);
+        Assert.EndsWith(gap, System.Text.RegularExpressions.Regex.Replace(said, @" \([0-9A-F]{6}:[^)]+\)", ""), StringComparison.Ordinal);
+        // everything else, field by field
+        Assert.Equal(AccessJson.Write(alone), AccessJson.Write(owned with { SpeaksForNotRead = alone.SpeaksForNotRead, HeadRoom = alone.HeadRoom, Notes = alone.Notes }));
+    }
+
+    /// <summary>One line of the whole result says whose bodies an answer for a faction's object was checked for, and only where there is such an answer.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_result_says_once_which_members_were_checked_and_only_where_a_faction_owns_something(bool owned)
+    {
+        using var s = new Scene("Hwl"); var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var guild = new Faction(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "Guild" }; s.F.Master.Mod.Factions.Add(guild);
+        var cell = s.F.Master.Cell(hall); if (owned) cell.Temporary.Concat(cell.Persistent).OfType<PlacedObject>().Single(o => o.TeleportDestination is not null).Owner.SetTo(guild.FormKey);
+        // the default adult an object is checked for: a playable race of the usual height
+        var people = new Keyword(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" }; s.F.Master.Mod.Keywords.Add(people);
+        s.F.Master.Mod.Races.Add(new Race(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "PeopleRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1, 1), Flags = Race.Flag.Playable, Keywords = [new FormLink<IKeywordGetter>(people.FormKey)] });
+        var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(600, 256, 200), new Vector3(32, 512, 32)), "box");
+        using var store = new AccessSavedRunTests.StoreDir();
+        var r = AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath) }).Result;
+        Assert.Contains(r.Uses, x => x.Use.Action == "open" && x.Outcome.Kind == AccessOutcomeKind.Accessible && x.FactionMembersRead == (owned ? true : null));
+        Assert.Equal(owned ? "For an object a faction owns, head room was checked against the faction members the plugins name, including any NPC a quest can add; a script or a distribution file (such as SPID's) can add others, which SkyWright does not read." : null, r.FactionClaim);
+        // saved with the result, once, and said again when the result is reopened
+        string saved = AccessJson.Write(r); Assert.Equal(owned ? 2 : 1, saved.Split("\"factionClaim\"").Length); Assert.Equal(r.FactionClaim, AccessJson.Read<AccessCheckResult>(saved)!.FactionClaim);
+    }
+
+    /// <summary>Beside those two gaps, a third sentence for a reader that lists no members at all.</summary>
+    [Fact]
+    public void Members_never_read_are_said_so() => Assert.Contains(" belongs to the faction Guild, and SkyWright didn't read any of its members.",
+        Plain(Of(NotAssessedCode.NpcHeightUnread, ("actor", "the faction Guild (000805:A.esp)"), NotAssessedReason.MembersNotListed)), StringComparison.Ordinal);
 
     /// <summary>The faction the target belongs to, as a reader of a saved file finds it: by the part's name, never in a sentence.</summary>
     static string Owner(NotAssessedReason r) => AccessJson.Read<NotAssessedReason>(AccessJson.Write(r)).Parts.GetValueOrDefault("owner") ?? "<no owner saved>";
@@ -113,7 +191,7 @@ public class AccessHeadRoomWordsTests
         Assert.Equal(Owner(r), r.Parts["faction"]);
         Assert.DoesNotContain("Guild", r.Parts["actor"], StringComparison.Ordinal);
         Assert.Contains("The height of " + Plain(r, r.Parts["actor"]) + " could not be read from the load order. ", Plain(r), StringComparison.Ordinal);
-        Assert.Contains(" belongs to the faction Guild, and this check does not list its members.", Plain(r), StringComparison.Ordinal);
+        Assert.Contains(" belongs to the faction Guild, and SkyWright couldn't identify every eligible member of the faction Guild because the quest alias Member of GuildQuest gives it to an NPC the plugins do not name.", Plain(r), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed partial class AccessOrderRead
     readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior, PlacedRef? R, bool Removed)>> _actors = new();
     readonly Dictionary<FormKey, List<(int P, IReadOnlyList<FormKey> Packages)>> _npcPackages = new();
     readonly Dictionary<FormKey, List<(int P, string? EditorId, IReadOnlyList<FormKey> Targets)>> _packages = new();
-    readonly Dictionary<(FormKey Quest, uint Alias), List<(int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)>> _aliases = new();
+    readonly Dictionary<(FormKey Quest, uint Alias), List<(int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages, IReadOnlyList<FormKey> Factions)>> _aliases = new();
     readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior)>> _doorLast = new();
     // what a placed actor's height is read from (plan 13.55 (3)): every plugin's version of each NPC's traits, race heights
     // and levelled NPC lists, so a subset of the plugins reads its own winners
@@ -52,11 +52,14 @@ public sealed partial class AccessOrderRead
     readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child, bool Playable)>> _races = new();
     // whom a use by the room's NPCs speaks for (plan 13.70 (3), (4)): each plugin's owner of each placed object (XOWN), the
     // factions by editor id, and the keywords named ActorTypeNPC (a humanoid's race carries one; stateprobe's humanoid rule)
-    readonly Dictionary<(int P, FormKey Ref), FormKey> _owners = new();
+    readonly Dictionary<(int P, FormKey Ref), (FormKey By, int? Rank)> _owners = new();
     readonly Dictionary<FormKey, string?> _factions = new();
+    /// <summary>Each plugin's version of a faction and of a quest, whether that version deletes it: what an earlier plugin's version gave counts only in a setup where that version wins.</summary>
+    readonly Dictionary<FormKey, List<(int P, bool Deleted)>> _factionVersions = new(), _questVersions = new();
     readonly HashSet<FormKey> _actorTypeNpc = new();
     readonly Dictionary<FormKey, List<(int P, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries)>> _leveledNpcs = new();
-    internal sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted);
+    internal sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted,
+                                     bool TemplateFactions, IReadOnlyList<(FormKey Faction, sbyte Rank)> Factions);
     static void Note<K, V>(Dictionary<K, List<V>> d, K k, V v) where K : notnull { if (!d.TryGetValue(k, out var l)) d[k] = l = new(1); l.Add(v); }
     static bool Last<V>(List<V>? versions, Func<V, int> plugin, PluginSet? set, out V v)
     {
@@ -174,7 +177,7 @@ public sealed partial class AccessOrderRead
         internal bool WholeExterior;
         internal readonly List<((FormKey World, int X, int Y) Square, string Token)> Terrain = new();
         internal readonly List<(FormKey Ref, AccessLockRecord Lock, string LevelName)> Locks = new();
-        internal readonly List<(FormKey Ref, FormKey Owner)> Owners = new();
+        internal readonly List<(FormKey Ref, FormKey Owner, int? Rank)> Owners = new();
         Func<FormKey, bool>? _without;
 
         /// <summary>This extraction without the plugin's versions of the records <paramref name="skip"/> names: as if the plugin
@@ -224,7 +227,7 @@ public sealed partial class AccessOrderRead
         static FormKey KeyOf(object record) => record switch
         {
             NpcRecord n => n.Key, RaceRecord r => r.Key, FactionRecord f => f.Key, NpcKeywordRecord k => k.Key, LeveledNpcRecord l => l.Key,
-            PackageRecord p => p.Key, AliasRecord a => a.Quest,
+            PackageRecord p => p.Key, AliasRecord a => a.Quest, QuestRecord q => q.Key,
             _ => throw new ArgumentOutOfRangeException(nameof(record), record.GetType().Name, "a kind of record the reading does not keep"),
         };
     }
@@ -234,8 +237,9 @@ public sealed partial class AccessOrderRead
     /// <summary>One plugin's version of a levelled list of NPCs: whether that version deletes it, and what its entries name, each once (null: an entry that names nothing). No entry at all is a list known to be empty.</summary>
     internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries);
     internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
-    internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages);
-    internal sealed record FactionRecord(FormKey Key, string? EditorId);
+    internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages, IReadOnlyList<FormKey> Factions);
+    internal sealed record FactionRecord(FormKey Key, string? EditorId, bool Deleted);
+    internal sealed record QuestRecord(FormKey Key, bool Deleted);
     internal sealed record NpcKeywordRecord(FormKey Key);
 
     /// <summary>Read one plugin for <paramref name="scope"/>'s reading (null: whole).</summary>
@@ -279,7 +283,7 @@ public sealed partial class AccessOrderRead
 
     static void ExtractRefRecord(PluginExtract e, IPlacedObjectGetter r)
     {
-        if (r.Owner.FormKeyNullable is { IsNull: false } owner) e.Owners.Add((r.FormKey, owner));
+        if (r.Owner.FormKeyNullable is { IsNull: false } owner) e.Owners.Add((r.FormKey, owner, r.FactionRank));
         if (r.Lock is { } lk) e.Locks.Add((r.FormKey, Lock(lk), lk.Level.ToString()));
     }
 
@@ -295,13 +299,14 @@ public sealed partial class AccessOrderRead
                     e.Records.Add(new NpcRecord(npc.FormKey, npc.Packages.Select(k => k.FormKey).ToList(),
                         new NpcTraits(npc.EditorID, npc.Race.FormKey, npc.Template.FormKeyNullable is { IsNull: false } t ? t : null,
                             npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Traits), npc.Configuration.Flags.HasFlag(NpcConfiguration.Flag.Female),
-                            npc.Height, npc.IsDeleted)));
+                            npc.Height, npc.IsDeleted, npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Factions),
+                            npc.Factions.Where(f => !f.Faction.IsNull).Select(f => (f.Faction.FormKey, f.Rank)).ToList())));
                     break;
                 case IRaceGetter race:
                     e.Records.Add(new RaceRecord(race.FormKey, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
                                                  race.Keywords?.Select(k => k.FormKey).ToList() ?? [], race.Flags.HasFlag(Race.Flag.Child), race.Flags.HasFlag(Race.Flag.Playable)));
                     break;
-                case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID)); break;
+                case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID, fac.IsDeleted)); break;
                 case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
                 case ILeveledNpcGetter list: e.Records.Add(new LeveledNpcRecord(list.FormKey, list.EditorID, list.IsDeleted,
                     list.Entries?.Select(x => x.Data?.Reference.FormKey is { IsNull: false } k ? k : (FormKey?)null).Distinct().ToList() ?? [])); break;
@@ -310,9 +315,10 @@ public sealed partial class AccessOrderRead
                         .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
                     break;
                 case IQuestGetter q:
+                    e.Records.Add(new QuestRecord(q.FormKey, q.IsDeleted));
                     foreach (var a in q.Aliases)
                         e.Records.Add(new AliasRecord(q.FormKey, a.ID, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
-                                                      a.PackageData.Select(k => k.FormKey).ToList()));
+                                                      a.PackageData.Select(k => k.FormKey).ToList(), a.Factions.Where(k => !k.IsNull).Select(k => k.FormKey).ToList()));
                     break;
             }
         }
@@ -339,11 +345,12 @@ public sealed partial class AccessOrderRead
             {
                 case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); break;
                 case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child, r.Playable)); break;
-                case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); break;
+                case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); Note(_factionVersions, f.Key, (p, f.Deleted)); break;
+                case QuestRecord q: Note(_questVersions, q.Key, (p, q.Deleted)); break;
                 case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
                 case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId, l.Deleted, l.Entries)); break;
                 case PackageRecord pk: Note(_packages, pk.Key, (p, pk.EditorId, pk.Targets)); break;
-                case AliasRecord a: Note(_aliases, (a.Quest, a.Id), (p, a.QuestEditorId, a.Name, a.Forced, a.Unique, a.Packages)); break;
+                case AliasRecord a: Note(_aliases, (a.Quest, a.Id), (p, a.QuestEditorId, a.Name, a.Forced, a.Unique, a.Packages, a.Factions)); break;
             }
         foreach (var (cp, later) in e.Cells)
         {
@@ -351,7 +358,7 @@ public sealed partial class AccessOrderRead
             if (later >= 0) Note(_navLater, cp.Cell, (p, e, later));
         }
         foreach (var (sq, token) in e.Terrain) _extLand[sq] = token;
-        foreach (var (r, owner) in e.Owners) _owners[(p, r)] = owner;
+        foreach (var (r, owner, rank) in e.Owners) _owners[(p, r)] = (owner, rank);
         foreach (var (r, rec, level) in e.Locks) { _locks[(p, r)] = rec; _lockLevelNames.TryAdd(rec.Level, level); }
     }
 
@@ -691,9 +698,8 @@ public sealed partial class AccessOrderRead
                     if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, actor, PackageName(pk), pk);
         var uniquePlacement = actors.Where(a => a.Value.Npc is not null).GroupBy(a => a.Value.Npc!.Value).Where(g => g.Count() == 1)
                                     .ToDictionary(g => g.Key, g => g.Single().Key);
-        foreach (var (_, versions) in _aliases)
+        foreach (var al in WinningAliases(set))
         {
-            if (!Last(versions, x => x.P, set, out var al)) continue;
             string origin = $"{al.Quest ?? "quest"} alias {al.Name}";
             FormKey? actor = al.Forced is { } f && actors.ContainsKey(f) ? f
                            : al.Unique is { } u && uniquePlacement.TryGetValue(u, out var up) ? up : null;
@@ -1125,7 +1131,7 @@ public sealed partial class AccessOrderRead
     }
 
     /// <summary>The rooms whose uses speak for an NPC that has another body here than in <paramref name="other"/> (its race's or its own
-    /// height, its scale, a child or an adult, an NPC or not): the room it stands in, and the rooms of what its NPC owns. An actor
+    /// height, its scale, a child or an adult, an NPC or not): the room it stands in, and the rooms of what its NPC or a faction with other bodies in it owns. An actor
     /// only one of the two orders places is no change of a body.</summary>
     public IReadOnlySet<FormKey> RoomsWhereBodiesDiffer(AccessOrderRead other)
     {
@@ -1139,8 +1145,14 @@ public sealed partial class AccessOrderRead
             if (LastOf(k) is { Interior: true } l && PresenceOf(k) is var e && (e.Enabled || !e.Resolved)) res.Add(l.Cell);
             if (r.Base is { } b) npcs.Add(b);
         }
-        foreach (var ((p, reference), owner) in _owners)
-            if (npcs.Contains(owner) && LastOf(reference) is { Interior: true } l && l.P == p) res.Add(l.Cell);
+        ILookup<FormKey, PlacedRef> ByNpc(AccessOrderRead o) => o.PlacedActors(o.Combined).Values.Where(r => r.Base is not null).OrderBy(r => r.FormKey.ToString(), StringComparer.Ordinal).ToLookup(r => r.Base!.Value);
+        var (here, there) = (ByNpc(this), ByNpc(other)); var asks = new Dictionary<FormKey, bool>();
+        // an NPC that owns something asks for its room by its own body, placed or not
+        bool AsksOtherwise(FormKey owner) => asks.TryGetValue(owner, out var known) ? known
+            : asks[owner] = _npcTraits.ContainsKey(owner) && other._npcTraits.ContainsKey(owner) && OwnerKey(owner, here) != other.OwnerKey(owner, there);
+        foreach (var ((p, reference), (owner, rank)) in _owners)
+            if (LastOf(reference) is { Interior: true } l && l.P == p && !res.Contains(l.Cell)
+                && (npcs.Contains(owner) || AsksOtherwise(owner) || (_factions.ContainsKey(owner) || other._factions.ContainsKey(owner)) && FactionMembers(owner, rank, Combined).BodiesKey != other.FactionMembers(owner, rank, other.Combined).BodiesKey)) res.Add(l.Cell);
         return res;
 
         static bool NotJudged(AccessSpokenForKind kind) => kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin;
@@ -1162,7 +1174,8 @@ public sealed partial class AccessOrderRead
     /// <summary>Whom a use by the room's NPCs of <paramref name="target"/> speaks for in <paramref name="view"/> (plan 13.70 (3),
     /// (4)): the actors placed in the room and there when it loads, the actors of the NPC that owns the target (its own owner
     /// record), and every actor a package or quest alias names for it (<paramref name="names"/>), each read from its own
-    /// records wherever it is placed, with its kind and heights. A faction owner, an owner no plugin defines and an actor whose
+    /// records wherever it is placed, with its kind and heights. A faction that owns the target is one entry, with its members' bodies
+    /// (<see cref="FactionMembers"/>). An owner no plugin defines and an actor whose
     /// presence rests on an enable chain not read to the end are listed as not read, each with one sentence.</summary>
     public AccessSpeaksFor SpeaksFor(View view, ViewRef target, IEnumerable<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>? names)
     {
@@ -1182,19 +1195,22 @@ public sealed partial class AccessOrderRead
         }
         var placed = PlacedActors(set);
         string targetName = $"{target.Base?.EditorId ?? target.Ref.FormKey.ToString()} ({target.Ref.FormKey})"; AccessSpokenFor? unplaced = null;
-        if (_owners.TryGetValue((target.P, target.Ref.FormKey), out var owner))
+        AccessFactionMembers? members = null;
+        if (_owners.TryGetValue((target.P, target.Ref.FormKey), out var owned))
         {
+            var owner = owned.By;
             if (Last(_npcTraits.GetValueOrDefault(owner), x => x.P, set, out _))
             {
                 var stands = placed.Values.Where(r => r.Base == owner).ToList();
                 foreach (var r in stands) Tie(r.FormKey.ToString(), r, "owner of the target");
-                // an owner no plugin places has no start: it is listed by its own record, and nothing of its body is read
-                if (stands.Count == 0) unplaced = new AccessSpokenFor(owner.ToString(), NpcName(owner, set), "owner of the target", AccessSpokenForKind.Npc, null, null) { TiedBy = AccessActorTie.Named, Owner = true };
+                // an owner no plugin places has no start: it is listed by its own record, which says what room it asks for
+                if (stands.Count == 0) unplaced = new AccessSpokenFor(owner.ToString(), NpcName(owner, set), "owner of the target", AccessSpokenForKind.Npc, null, null) { TiedBy = AccessActorTie.Named, Owner = true, AsOwner = OwnerBody(Unplaced(owner), targetName, set) };
             }
             else if (_factions.TryGetValue(owner, out var fe))
-                Tie("faction " + owner, null, "owner of the target",
-                    $"{targetName} is owned by the faction {fe ?? owner.ToString()} ({owner}), whose members the reader does not list, so whom this use speaks for among them is not read.",
-                    $"the faction {fe ?? owner.ToString()} ({owner})");
+            {
+                members = FactionMembers(owner, owned.Rank, set);
+                Tie("faction " + owner, null, "owner of the target", members.Gap is { } gap ? $"{targetName} is owned by the faction {fe ?? owner.ToString()} ({owner}): {gap}." : null, FactionName(owner));
+            }
             else
                 Tie("owner " + owner, null, "owner of the target",
                     $"{targetName} is owned by {owner}, which no plugin of this load order defines as an NPC or a faction, so whom this use speaks for as its owner is not read.",
@@ -1206,11 +1222,11 @@ public sealed partial class AccessOrderRead
         foreach (var (key, (r, ties, why, label)) in found)
         {
             string tie = string.Join("; ", ties);
-            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null) { TiedBy = AccessActorTie.Named, Faction = key.StartsWith("faction ", StringComparison.Ordinal) }); continue; }
+            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null) { TiedBy = AccessActorTie.Named, Faction = key.StartsWith("faction ", StringComparison.Ordinal), Members = key.StartsWith("faction ", StringComparison.Ordinal) ? members : null }); continue; }
             var namedBy = ties.Where(t => t is not ("placed in the room" or "owner of the target")).ToList();
             list.Add(Spoken(r, tie, ties.Contains("placed in the room") ? AccessActorTie.Placed : AccessActorTie.Named, set, why) with
             {
-                Owner = ties.Contains("owner of the target"), NamedBy = namedBy.Count == 0 ? null : string.Join(" and ", namedBy),
+                Owner = ties.Contains("owner of the target"), AsOwner = ties.Contains("owner of the target") ? OwnerBody(r, targetName, set) : null, NamedBy = namedBy.Count == 0 ? null : string.Join(" and ", namedBy),
                 StartsIn = LastOf(r.FormKey) is not { } at ? null : at.Interior ? $"{CellEditorId(at.Cell) ?? at.Cell.ToString()} ({at.Cell})" : "the outdoors",
             });
         }

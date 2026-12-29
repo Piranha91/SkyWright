@@ -69,6 +69,25 @@ public class AccessNamedWalkTests
         else { Assert.Equal(NotAssessedCode.RoomNotScanned, one.Why?.Code); Assert.EndsWith(one.Why!.Sentence, u.Headline, StringComparison.Ordinal); Assert.False(AccessStanding.Settled(u)); }
     }
 
+    /// <summary>GaiusMaro (044051, idle markers 0CC862 to 0CC86F) stands switched off in a room the scan did not ask for. The records alone say that there is no walk of his to measure when the game loads; for an NPC who is there the room
+    /// that was not scanned stays the reason, and for one whose switch cannot be read to its end, that it could not be read. The same is said of an NPC a package sends, who has a row of its own.</summary>
+    [Theory]
+    [InlineData("its own flag", false)] [InlineData("a parent that is off", false)] [InlineData("on", false)] [InlineData("a parent nobody places", false)]
+    [InlineData("its own flag", true)] [InlineData("a parent that is off", true)] [InlineData("on", true)]
+    public void A_named_NPC_who_is_switched_off_in_a_room_not_scanned_is_not_there_when_it_loads(string how, bool sent)
+    {
+        using var h = new Hall("Nwo" + how.Length + (sent ? "s" : "o"), float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+        var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc); if (sent) h.Record(npc).Packages.Add(new FormLink<IPackageGetter>(h.S.F.Npc("Carrier", h.Chair).Packages[0]));
+        var cellar = Cellar(h, door: true); var at = h.M.Actor(cellar, npc, new Vector3(152, 136, 0), switchedOff: how == "its own flag");
+        if (how == "a parent that is off") AccessRealScenesTests.Hang(h.M, at, h.M.Actor(cellar, h.Person("NordRace p"), new Vector3(200, 136, 0), switchedOff: true).Key);
+        if (how == "a parent nobody places") AccessRealScenesTests.Hang(h.M, at, h.M.NewKey());
+        h.AskAll(); var r = NpcAccessCheck.Run(h.S.Input(Cal.Test, [h.M, h.Bar]) with { Cells = new HashSet<string>(StringComparer.Ordinal) { h.Room.Cell.ToString() } });
+        var why = sent ? r.Uses.Single(x => x.Use.ActorOrClass == at.Key.ToString()).Outcome.Reason : Assert.Single(RoomsOwn(h, r).NamedElsewhere).Why;
+        Assert.Equal(how switch { "on" => NotAssessedCode.RoomNotScanned, "a parent nobody places" => NotAssessedCode.ObjectPresenceUnread, _ => NotAssessedCode.NpcNotThereAtLoad }, why?.Code);
+        Assert.Equal(cellar.EditorId, why!.Parts[why.Code == NotAssessedCode.NpcNotThereAtLoad ? "start" : "place"]); Assert.Empty(r.SearchWork.RoomsReadBeyond);
+        if (why.Code == NotAssessedCode.NpcNotThereAtLoad) Assert.Contains("is switched off there when the room loads", why.Sentence, StringComparison.Ordinal);
+    }
+
     /// <summary>The owner's walk is part of what the use costs and is done before the use is told as finished; and a stop in the middle of it leaves the use unfinished, with what was established for the room's NPCs, and is
     /// not used again at the next scan.</summary>
     [Theory]

@@ -97,8 +97,12 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     /// <summary>Whether the records say it is an NPC who is there: false for one a levelled list picks when the game loads, the members of a
     /// faction and one whose presence was not read. Such an actor stays in the assessment and is never counted as a known NPC.</summary>
     public bool KnownNpc { get; init; } = true;
-    /// <summary>Whether it stands for the members of a faction that owns the target, which are not listed: no NPC, and no body to ask about.</summary>
+    /// <summary>Whether it stands for the members of a faction that owns the target: no NPC itself, and none of the room's.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool Faction { get; init; }
+    /// <summary>For the one NPC that owns the target, wherever it starts: what it asks of the way to the target as its owner, by the records of this setup. Null: it owns nothing here, or it is the player.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessFactionMembers? AsOwner { get; init; }
+    /// <summary>For <see cref="Faction"/>: the members' bodies. Null: the reader does not list them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessFactionMembers? Members { get; init; }
     /// <summary>Whether the actor is there when its room loads rests on an enable chain that could not be read to its end. What it is, is a question of
     /// its own (<see cref="KnownNpc"/>).</summary>
     public bool PresenceUnread { get; init; }
@@ -125,6 +129,23 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     /// its heights were not read.</summary>
     public AccessActorScope? Walking => RaceHeight is { } race && OwnHeight is { } own
         ? new AccessActorScope(Body, race, own, PlacedScale, AccessUnderside.Flat, AccessGait.Walk) { Race = Race, RaceName = RaceName, Sex = Sex } : null;
+}
+
+/// <summary>The player's own record and reference, told by their exact keys and nothing else. The player owns things by record; no NPC check gives the player a body, a walk or a gap: the tallest playable adult stands for the room the player's races need.</summary>
+public static class AccessPlayer
+{
+    public static readonly FormKey Record = FormKey.Factory("000007:Skyrim.esm"), Reference = FormKey.Factory("000014:Skyrim.esm");
+    public static bool Is(FormKey? key) => key is { } k && (k == Record || k == Reference);
+}
+
+/// <summary>The bodies of the NPCs in a faction that owns a target, each different one once and named by one NPC that has it: those the plugins put into it, and those a quest alias can. <paramref name="Gap"/>: what keeps them from all being
+/// known, as a clause that names it; null where the plugins' records leave nothing open. No body and no gap is a faction known to have nobody in it. They ask for room over the way and are no evidence that one of them comes, sets out or is stopped.</summary>
+public sealed record AccessFactionMembers(IReadOnlyList<AccessUseActor> Bodies, string? Gap)
+{
+    public bool Equals(AccessFactionMembers? o) => o is not null && Gap == o.Gap && Bodies.SequenceEqual(o.Bodies);
+    public override int GetHashCode() => HashCode.Combine(Bodies.Count, Gap);
+    /// <summary>What a use reads of them, without whose bodies they are: two setups with the same key ask for the same room.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string BodiesKey => Gap + "|" + string.Join(";", Bodies.Select(b => FormattableString.Invariant($"{b.Race} {b.Sex} {b.RaceHeight:R} {b.OwnHeight:R} {b.PlacedScale:R} {b.Body}")).Order(StringComparer.Ordinal));
 }
 
 /// <summary>One body of <see cref="AccessPossibleNpcs"/>, and which of the list's NPCs have it (their places in the list's order; one NPC has several where it takes its body from a list too).</summary>
@@ -218,6 +239,10 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     public string? StartsIn { get; init; }
     /// <summary>As <see cref="AccessUseActor.Faction"/>.</summary>
     public bool Faction { get; init; }
+    /// <summary>As <see cref="AccessUseActor.Members"/>.</summary>
+    public AccessFactionMembers? Members { get; init; }
+    /// <summary>As <see cref="AccessUseActor.AsOwner"/>.</summary>
+    public AccessFactionMembers? AsOwner { get; init; }
 
     /// <summary>The actor as the NPC check takes it (plan 13.71 (4)). Where the records do not say who or whether, its heights
     /// are left unread with the reason, so no measured end is claimed for it.</summary>
@@ -225,7 +250,7 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
         {
-            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, Faction = Faction,
+            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, Faction = Faction, Members = Members, AsOwner = AsOwner,
             Body = Body, NotReadWhy = Possible is not null ? null : NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
             NotAPerson = Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin ? Kind : null,
             Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
@@ -242,7 +267,7 @@ public sealed record AccessSpeaksFor(IReadOnlyList<AccessSpokenFor> Actors)
     /// <summary>Creatures, mannequins and bodies that start dead: listed, not judged.</summary>
     public IEnumerable<AccessSpokenFor> NotJudged => Actors.Where(a => a.Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin or AccessSpokenForKind.StartsDead);
     /// <summary>Actors whose kind, presence or tie the records do not let the reader tell.</summary>
-    public IEnumerable<AccessSpokenFor> NotRead => Actors.Where(a => a.Kind == AccessSpokenForKind.NotRead);
+    public IEnumerable<AccessSpokenFor> NotRead => Actors.Where(a => a.Kind == AccessSpokenForKind.NotRead && a.Members is not { Gap: null });
 
     /// <summary>The levelled lists that pick an actor of the use, each with how many NPCs it can place and the placed actors that take theirs from it.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string ListsText => string.Join("; ", Actors.Where(a => a.Possible is not null).GroupBy(a => (a.Possible!.List, a.Possible.Npcs)).OrderBy(g => g.Key.List, StringComparer.Ordinal)

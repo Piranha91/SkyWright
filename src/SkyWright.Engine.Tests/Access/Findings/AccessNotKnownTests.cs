@@ -31,8 +31,8 @@ public class AccessNotKnownTests
     [Fact]
     public void Each_reason_names_what_is_open_and_why()
     {
-        Assert.Equal("Neither the record nor the model of Noble Chair names a side a sitter comes in from. "
-                     + "Whether NPCs reach it depends on where the game sends a sitter to such a seat.",
+        Assert.Equal("Neither the record nor the model of Noble Chair names a side an NPC approaches from. "
+                     + "Whether NPCs reach it depends on where the game sends an NPC to use such an object.",
                      Shown(NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, Chair)));
         Assert.Equal("Table from Walls.esp stands 40 units high on the navmesh on the way to Noble Chair, and its top is too deep to step across. "
                      + "Whether an NPC climbs it is not known, because the steps NPCs walked over in SkyWright's test game were all shallow.",
