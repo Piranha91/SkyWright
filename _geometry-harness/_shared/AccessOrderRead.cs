@@ -916,7 +916,8 @@ public sealed partial class AccessOrderRead
         v.Refs.Select(r =>
         {
             var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)
-            { Switch = r.Presence.Resolved ? null : SwitchUnread(r.Ref.FormKey), NoBody = r.Base is null && r.Ref.Base is { } none && _otherBases.Contains(none) };
+            { Switch = r.Presence.Resolved ? null : SwitchUnread(r.Ref.FormKey), NoBody = r.Base is null && r.Ref.Base is { } none && _otherBases.Contains(none),
+              Owner = _owners.TryGetValue((r.P, r.Ref.FormKey), out var owned) ? owned.By : null, OwnerRead = true };
             if (r.Ref.RecordType != "PlacedNpc") return input;
             var h = ActorHeightOf(r.Ref, v.Set);
             return input with { ActorHeight = h, ActorHeightFactor = h.Factor };

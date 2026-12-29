@@ -59,6 +59,10 @@ public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBas
     /// <summary>Where its presence is not settled: the switch it hangs on.</summary>
     public AccessUnreadSwitch? Switch { get; init; }
 
+    /// <summary>Whom its own record names as its owner; null where it names nobody, and where <see cref="OwnerRead"/> says the caller did not read it.</summary>
+    public FormKey? Owner { get; init; }
+    public bool OwnerRead { get; init; }
+
     /// <summary>Its base is of a type that has no body and is no use's target (a sound, a decal).</summary>
     public bool NoBody { get; init; }
 }
@@ -124,8 +128,19 @@ public sealed record AccessNavcut(int Ref, uint Layer, Aabb World);
 /// not), with the decision (a certified region's box, or none) and its reason.</summary>
 public sealed record AccessBoxMarker(int Ref, bool Settled, string Status, string? Reason, Aabb Box);
 
-public sealed record AccessLoadDoorFacts(int Ref, FormKey OtherDoor, Vec3 Arrival, Vec3 ArrivalRotation, AccessLockRecord? Lock);
-public sealed record AccessDoorFacts(int Ref, bool OpenByDefault, AccessLockRecord? Lock);
+public sealed record AccessLoadDoorFacts(int Ref, FormKey OtherDoor, Vec3 Arrival, Vec3 ArrivalRotation, AccessLockRecord? Lock)
+{
+    /// <summary>What its record says that every door's does (null: not handed on).</summary>
+    public AccessDoorFacts? Record { get; init; }
+}
+
+/// <summary>What the winning record of a door says: whether it starts open, its lock (null: none) and its owner.</summary>
+public sealed record AccessDoorFacts(int Ref, bool OpenByDefault, AccessLockRecord? Lock)
+{
+    /// <summary>Whom the reference's own record names as its owner; null where it names nobody, and where <see cref="OwnerRead"/> says it was not read.</summary>
+    public FormKey? Owner { get; init; }
+    public bool OwnerRead { get; init; }
+}
 
 /// <summary>One allowed entry of a seat in the world: the marker's index, world point, world heading (compass radians), the
 /// animation, the sides it allows, and where the sides came from ("record" when the base states this marker, "model" when
@@ -274,9 +289,10 @@ public static class AccessSceneBuilder
 
             if (r.CollisionLayerIndex is { } li && o.Layers.TryGet(li, out var layerRow) && layerRow.NavmeshObstacle)
                 navcuts.Add(new AccessNavcut(idx, li, WorldBox(tris, idx, r, b)));
+            var says = new AccessDoorFacts(idx, r.OpenByDefault, input.Lock) { Owner = input.Owner, OwnerRead = input.OwnerRead };
             if (role == AccessRefRole.LoadDoor && r.Teleport is { } tp)
-                loadDoors.Add(new AccessLoadDoorFacts(idx, tp.Door, tp.Arrival, tp.Rotation, input.Lock));
-            if (role == AccessRefRole.Door) doors.Add(new AccessDoorFacts(idx, r.OpenByDefault, input.Lock));
+                loadDoors.Add(new AccessLoadDoorFacts(idx, tp.Door, tp.Arrival, tp.Rotation, input.Lock) { Record = says });
+            if (role == AccessRefRole.Door) doors.Add(says);
             if (role == AccessRefRole.IdleMarker) idles.Add(new AccessIdleFacts(idx, r.Position, r.Rotation.Z));
             if (role == AccessRefRole.Furniture) seats.Add(Seat(idx, r, b!, facts, W));
 
