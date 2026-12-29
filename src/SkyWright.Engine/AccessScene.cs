@@ -41,7 +41,11 @@ public sealed record AccessLockRecord(int Level, FormKey? Key, bool Leveled);
 /// it an editor marker, the furniture markers it states (empty for other types) and its object bounds (null: none), with the
 /// plugin whose version this is.</summary>
 public sealed record AccessBaseRecord(FormKey Key, string RecordType, string? EditorId, string? Model, bool MarkerFlag,
-                                      IReadOnlyList<AccessFurnitureMarkerRecord> Markers, (Vector3 Min, Vector3 Max)? Bounds, string Plugin);
+                                      IReadOnlyList<AccessFurnitureMarkerRecord> Markers, (Vector3 Min, Vector3 Max)? Bounds, string Plugin)
+{
+    /// <summary>The record is marked deleted: what it leaves out, a model above all, says nothing of what it was.</summary>
+    public bool Deleted { get; init; }
+}
 
 /// <summary>A placed reference handed to the scene: the winning record in the view, its plugin, its base as the view takes it
 /// (null: no plugin of the view defines it), whether it is there at load, whether that answer is settled (an enable chain read
@@ -217,6 +221,9 @@ public static class AccessSceneBuilder
         AccessShapeRead Shape(string model) => cache.TryGetValue(model, out var known) ? known : cache[model] = shapes(model);
         ReachRegion Region(PlacedRef r, AccessBaseRecord? b)
         {
+            // the box of an activator with no model is no body, whatever its shape, layer or scale: the reach rules' own measured rule, asked first as strandprobe asks it.
+            // A deleted base may only have lost its model, so it is not decided by that
+            if (b is { Deleted: false } && MeshReach.OfPrimitiveRule(b.RecordType, b.Model is not null, r.CollisionLayerIndex, o.MarkerRefusal) is { Status: "no_geometry" } none) return none;
             var p = r.Primitive!.Value;
             return PrimitiveSolidity.ForPlacement(new PrimitiveFacts(r.Base?.ToString(), b?.RecordType, null, p.Type, new Vector3(p.Bounds.X, p.Bounds.Y, p.Bounds.Z) / 2, r.Position, r.Rotation),
                                                   r.Scale, r.CollisionLayerIndex, o.Layers, o.MarkerTable, out _);

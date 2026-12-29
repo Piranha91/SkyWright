@@ -546,7 +546,7 @@ public sealed partial class AccessOrderRead
             ? (new Vector3(bb.First.X, bb.First.Y, bb.First.Z), new Vector3(bb.Second.X, bb.Second.Y, bb.Second.Z)) : null;
         var markers = rec is IFurnitureGetter f ? Markers(f) : [];
         bool markerFlag = ((uint)rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0;
-        return new AccessBaseRecord(rec.FormKey, type, rec.EditorID, string.IsNullOrEmpty(model) ? null : model, markerFlag, markers, bounds, plugin);
+        return new AccessBaseRecord(rec.FormKey, type, rec.EditorID, string.IsNullOrEmpty(model) ? null : model, markerFlag, markers, bounds, plugin) { Deleted = rec.IsDeleted };
     }
 
     /// <summary>A furniture record's markers (Mutagen's Furniture.Markers, one per marker index the record states).</summary>
@@ -893,7 +893,7 @@ public sealed partial class AccessOrderRead
     }
 
     static string BaseToken(AccessBaseRecord b) =>
-        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"));
+        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Deleted}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"));
 
     /// <summary>What <see cref="NavToken"/> leaves out of a navmesh and the check goes by: the corners as they are stored (the token rounds them, and so does a <see cref="Vec3"/>'s own text), digested, and the triangle each door belongs to.
     /// A place to stand can lie on a corner, and an NPC reaches a load door from its own triangle.</summary>

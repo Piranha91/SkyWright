@@ -9,6 +9,7 @@ using SkyWright.TestKit;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Xunit;
+using SkActivator = Mutagen.Bethesda.Skyrim.Activator;
 
 namespace SkyWright.Engine.Tests.Access.Acceptance;
 
@@ -104,8 +105,12 @@ public class AccessSavedExtractionsTests
     public void A_saved_extraction_is_the_one_parsing_gives_and_replays_to_the_same_walk(string reading)
     {
         var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build((_, m, _, _) =>
+        {
             // a race whose record says child: the field that keeps an adult's measured body from being claimed for it
-            m.Mod.Races.Add(new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1ChildRace", Flags = Race.Flag.Child }));
+            m.Mod.Races.Add(new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1ChildRace", Flags = Race.Flag.Child });
+            // a deleted base: the field that keeps its missing model from being read as none
+            m.Mod.Activators.Add(new SkActivator(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1GoneBase", IsDeleted = true });
+        });
         using var _s = s;
         var scope = ScopeOf(reading, hall, side);
         var store = Store(StoreDir());
@@ -124,6 +129,7 @@ public class AccessSavedExtractionsTests
             var (loaded, why) = store.Find(held, p.FileName, scope, _ => throw new InvalidOperationException("not reopened here"));
             Assert.True(loaded is not null, $"{p.FileName}: {why}");
             if (p == order[0]) Assert.True(fresh.Cells.Count > 0 && fresh.Bases.Count > 0, "the master's extraction is empty");
+            if (p == order[0]) Assert.Contains(fresh.Bases, x => x is { Deleted: true, RecordType: "Activator" });
             Assert.Null(Diff(fresh, loaded, p.FileName));
         }
         // a later scan loads every plugin, parses none, and walks to what each plugin read for itself gives
