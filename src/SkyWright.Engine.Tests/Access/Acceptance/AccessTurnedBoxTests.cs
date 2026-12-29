@@ -4,11 +4,12 @@ using SkyWright.Engine;
 using SkyWright.Engine.Tests.Access.Contracts;
 using SkyWright.TestKit;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace SkyWright.Engine.Tests.Access.Acceptance;
 
 /// <summary>An invisible box is the solid its record states, turned and moved by its reference: never the larger upright box round it.</summary>
-public class AccessTurnedBoxTests
+public class AccessTurnedBoxTests(ITestOutputHelper output)
 {
     /// <summary>The game's collision marker, whose box the lab measured as a body where no layer is stated.</summary>
     internal static readonly FormKey CollisionMarker = FormKey.Factory("000021:Skyrim.esm");
@@ -117,12 +118,16 @@ public class AccessTurnedBoxTests
             Assert.Equal(here, Answer(Idle("Tbc", [box], island: by)));
     }
 
-    /// <summary>Whether the walk also comes to the navmesh beside an object standing in the space changes with where the 16-unit raster starts, for a model's box exactly as for an invisible one.</summary>
+    /// <summary>Whether the walk also comes to the navmesh beside an object standing in the space changes with where the 16-unit raster starts, for a model's box exactly as for an invisible one. This holds the behaviour as it is; stable-step assertions replace it when that is mended.</summary>
     [Fact]
     public void The_step_said_beside_an_object_in_the_space_moves_with_the_raster_for_any_solid()
     {
         var box = Panel(45, 10);
-        string Steps(Box b) => string.Join(" ", new Vector2?[] { null, new(5, 11), new(8, 8), new(13, 2) }.Select(by => Idle("Tbe", [b], island: by).Use.Outcome.Step));
+        string Steps(Box b) => string.Join(" ", new Vector2?[] { null, new(5, 11), new(8, 8), new(13, 2) }.Select(by =>
+        {
+            var x = Idle("Tbe", [b], island: by); output.WriteLine($"{(b.Model ? "model" : "box")}, raster moved by {by?.ToString() ?? "nothing"}: {x.Line}");
+            return x.Use.Outcome.Step;
+        }));
         string invisible = Steps(box), model = Steps(box with { Model = true });
         Assert.Equal(invisible, model);
         Assert.True(model.Split(' ').Distinct().Count() > 1, model);
