@@ -250,8 +250,8 @@ public sealed record NotAssessedReason
         {
             // another form of the code, chosen by exactly the values it was given
             string[] beside = [HeldPart, "passed", "refused", AtUsePart];
-            bool bed = (HeadRoomForm.Any(dict.ContainsKey) || dict.ContainsKey("furniture") || dict.ContainsKey("floor") || dict.ContainsKey(AtUsePart) || code == NotAssessedCode.EntryBandUnmeasured) && want.Overlaps(beside);
-            form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(bed ? dict.Keys.Except(beside) : dict.Keys));
+            bool withDetails = (HeadRoomForm.Any(dict.ContainsKey) || dict.ContainsKey("animation") || dict.ContainsKey("floor") || dict.ContainsKey(AtUsePart) || code == NotAssessedCode.EntryBandUnmeasured) && want.Overlaps(beside);
+            form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(withDetails ? dict.Keys.Except(beside) : dict.Keys));
             if (form is null)
                 throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
         }
@@ -463,8 +463,9 @@ public sealed record NotAssessedReason
     /// <summary>The only start is the target door's own arrival.</summary>
     public static readonly (string Name, string Value) OnlyItsOwnDoor = ("only", "it measured no walk there");
     /// <summary>Why no way is shown to lead from a start to the target.</summary>
-    public const string LinkSideUnknown = "it is not known which side an NPC approaches from", LinkBedSideUnknown = "it is not known which side of the bed an NPC gets in from",
-        LinkNoSide = "the record and the model of that furniture name no side an NPC approaches from", LinkBedNoSide = "the record and the model of the bed name no side an NPC gets in from",
+    public const string LinkSideUnknown = "it is not known which side an NPC approaches from",
+        LinkLyingSideUnknown = "the approach for lying down depends on how the game reads the entry flags",
+        LinkNoSide = "the record and the model of that furniture name no side an NPC approaches from",
         LinkOffNavmesh = "no navmesh was found where that object stands", LinkNoRoom = "no place was found there where an NPC's body fits",
         LinkOutdoors = "the way goes on outdoors, where this check does not follow an NPC", LinkNoStart = "no place was found from which an NPC could set out there", LinkEnds = "every walk this check made from there ended before it";
 
@@ -621,30 +622,28 @@ public sealed record NotAssessedReason
         [NotAssessedCode.PlayerBodyUnmeasured] = [(
             "Every way to {target} found in this load order needs room for the player's body.",
             "Whether the player fits along it depends on the size of the player's body in the game.")],
-        // a bed is slept in, not sat on: {furniture} is given for a bed alone
+        // A marker for lying down also occurs on other objects. Its animation identifies the action alone.
         [NotAssessedCode.EntrySideSenseUnmeasured] = [(
             "For {target}, {entry} and the model names {sides}.",
             "Whether an NPC approaches from there depends on whether the game uses the model's flags and which way it reads them."), (
             "For {target}, {mixed} ({sides}).",
             "Which approaches an NPC can use depends on how the game combines the record and model flags."), (
-            "The entry flags of {target} name the sides of the [{furniture}|{furniture}s] an NPC gets in from as {sides}.",
-            "Whether NPCs get in from those sides depends on which side of [the|each] {furniture} the game reads each flag as.")],
+            "For {target}, the entry flags for {animation} list {sides}.",
+            "Whether an NPC can approach from there depends on how the game reads those flags.")],
         [NotAssessedCode.SeatNamesNoEntrySide] = [(
             "For {target}, {entry}.",
-            "Whether an NPC can use [it|them] depends on where the game lets the NPC approach in that case."), (
-            "Neither the record nor the model of {target} names a side of the [{furniture}|{furniture}s] an NPC gets in from.",
-            "Whether NPCs reach [it|them] depends on where the game sends an NPC to such a {furniture}.")],
+            "Whether an NPC can use [it|them] depends on where the game lets the NPC approach in that case.")],
         [NotAssessedCode.EntryBandUnmeasured] = [(
             "For {target}, {entry} and the model gives a {side} entry. The nearest navmesh is {distance} units from that entry.",
             "Whether an NPC can use that approach depends on how the game reads the model's flags and how far the NPC can walk off the navmesh."), (
             "For {target}, {entry} and the model gives a {side} entry. The navmesh runs up to it.",
             "Whether an NPC can use that approach depends on how the game reads the model's flags and whether the NPC can leave the navmesh there."), (
-            "The nearest navmesh to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s], is {distance} units from [it|them].",
+            "For {target}, the nearest navmesh is {distance} units from the {side} entry for {animation}.",
             "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding."), (
             // no distance is given: the navmesh is right there
             "The navmesh runs up to the {side} entry of {target}.",
             "Whether an NPC leaves it there to sit down depends on the game's pathfinding."), (
-            "The navmesh runs up to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s].",
+            "For {target}, the navmesh runs up to the {side} entry for {animation}.",
             "Whether an NPC leaves it there to lie down depends on the game's pathfinding.")],
     };
 
@@ -750,11 +749,11 @@ public sealed record NotAssessedReason
             return Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", target), ("sides", sides), ("entry", source));
         if (sources.Any(s => s is not null))
             return Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", target), ("sides", sides), ("mixed", "the model supplies some or all of the entry flags"));
-        return Of(NotAssessedCode.EntrySideSenseUnmeasured, [("target", target), ("sides", sides), .. ForABed(seat.Action == AccessActions.Lay)]);
+        return Of(NotAssessedCode.EntrySideSenseUnmeasured, [("target", target), ("sides", sides), .. ForLyingDown(seat.Action)]);
     }
 
-    /// <summary>The part, for the reasons above, that says the target is a bed.</summary>
-    public static (string, string)[] ForABed(bool bed) => bed ? [("furniture", "bed")] : [];
+    internal static (string, string)[] ForLyingDown(string action) =>
+        action == AccessActions.Lay ? [("animation", "lying down")] : [];
 
     /// <summary>The placeholders whose value is a measured number (units, a count, degrees).</summary>
     public static readonly IReadOnlySet<string> Numeric = new HashSet<string>(StringComparer.Ordinal)
@@ -1334,7 +1333,7 @@ public sealed record NotAssessedReason
             "{target} [stands|stand] outdoors in {place}, and outdoors this scan follows only the approach to load doors.",
             "Whether {target} can be reached depends on the open ground round [it|them]."),
         [NotAssessedCode.EntrySideSenseUnmeasured] = (
-            // said of every furniture but a bed: the check does not read whether it is a seat or something an NPC works at
+            // The same entry flags can mark a chair, a forge or a cooking pot.
             "{target} [has|have] entry flags for the sides an NPC approaches from ({sides}).",
             "Whether those are the sides the game uses depends on which side of [the|each] object the game reads each flag as."),
         [NotAssessedCode.SeatOpenSideUnmeasured] = (

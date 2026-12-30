@@ -60,28 +60,27 @@ public class AccessCountedSentencesTests
         }
     }
 
-    /// <summary>Jail bedrolls 0EF425 and 0EF426: the reason spoke of "a sitter" and "the seat". The flags name sides; how the game reads them is open.</summary>
+    /// <summary>Bedroll is the name of an object. The same animation can belong to an unnamed marker.</summary>
     [Theory]
-    [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "Bedroll", "The entry flags of Bedroll name the sides of the bed an NPC gets in from as Left, Right. Whether NPCs get in from those sides depends on which side of the bed the game reads each flag as.")]
-    [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "these 2 objects", "The entry flags of these 2 objects name the sides of the beds an NPC gets in from as Left, Right. Whether NPCs get in from those sides depends on which side of each bed the game reads each flag as.")]
-    [InlineData(NotAssessedCode.SeatNamesNoEntrySide, "Bedroll", "Neither the record nor the model of Bedroll names a side of the bed an NPC gets in from. Whether NPCs reach it depends on where the game sends an NPC to such a bed.")]
-    [InlineData(NotAssessedCode.SeatNamesNoEntrySide, "these 2 objects", "Neither the record nor the model of these 2 objects names a side of the beds an NPC gets in from. Whether NPCs reach them depends on where the game sends an NPC to such a bed.")]
-    [InlineData(NotAssessedCode.EntryBandUnmeasured, "Bedroll", "The nearest navmesh to the left side of Bedroll, where an NPC gets into the bed, is 7 units from it. Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")]
-    [InlineData(NotAssessedCode.EntryBandUnmeasured, "these 2 objects", "The nearest navmesh to the left side of these 2 objects, where an NPC gets into the beds, is 7 units from them. Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")]
-    public void A_bed_is_spoken_of_as_a_bed(NotAssessedCode code, string target, string sentence)
+    [InlineData("Bedroll", "sides", "For Bedroll, the entry flags for lying down list Left, Right. Whether an NPC can approach from there depends on how the game reads those flags.")]
+    [InlineData("these 2 objects", "sides", "For these 2 objects, the entry flags for lying down list Left, Right. Whether an NPC can approach from there depends on how the game reads those flags.")]
+    [InlineData("Bedroll", "away", "For Bedroll, the nearest navmesh is 7 units from the left entry for lying down. Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")]
+    [InlineData("these 2 objects", "away", "For these 2 objects, the nearest navmesh is 7 units from the left entry for lying down. Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")]
+    [InlineData("Marker", "edge", "For Marker, the navmesh runs up to the left entry for lying down. Whether an NPC leaves it there to lie down depends on the game's pathfinding.")]
+    [InlineData("these 2 objects", "edge", "For these 2 objects, the navmesh runs up to the left entry for lying down. Whether an NPC leaves it there to lie down depends on the game's pathfinding.")]
+    public void An_entry_for_lying_down_keeps_the_objects_name(string target, string which, string sentence)
     {
-        (string, string)[] parts = [("target", target), .. code switch
+        var code = which == "sides" ? NotAssessedCode.EntrySideSenseUnmeasured : NotAssessedCode.EntryBandUnmeasured;
+        (string, string)[] facts = which switch
         {
-            NotAssessedCode.EntrySideSenseUnmeasured => new[] { ("sides", "Left, Right") },
-            NotAssessedCode.EntryBandUnmeasured => [("side", "left"), ("distance", "7"), (NotAssessedReason.HeldPart, "one lab game so far")],
-            _ => [],
-        }, .. NotAssessedReason.ForABed(true)];
-        var r = NotAssessedReason.Of(code, parts);
+            "sides" => [("sides", "Left, Right")],
+            "away" => [("side", "left"), ("distance", "7"), (NotAssessedReason.HeldPart, "one lab game so far")],
+            _ => [("side", "left"), (NotAssessedReason.HeldPart, "one lab game so far")],
+        };
+        var r = NotAssessedReason.Of(code, [("target", target), ("animation", "lying down"), .. facts]);
         Assert.Equal(sentence, r.Sentence);
         Assert.Null(AccessWording.Problem(r.Words));
         Assert.Equal(sentence, NotAssessedReason.FromSaved(code.ToString(), r.Parts).Sentence);
-        // a result saved before this still reads, in the words it was given
-        Assert.Contains(target == "Bedroll" && code == NotAssessedCode.EntrySideSenseUnmeasured ? "the sides an NPC approaches from" : "", NotAssessedReason.Of(code, [.. parts.Where(p => p.Item1 != "furniture")]).Sentence, StringComparison.Ordinal);
     }
 
     const string Flags = "Whether those are the sides the game uses depends on which side of ";
@@ -109,14 +108,14 @@ public class AccessCountedSentencesTests
         Assert.Null(AccessWording.Problem(r.Words));
     }
 
-    /// <summary>The same of the reason why no way to it was shown: a forge is no seat, and a bed is still a bed.</summary>
+    /// <summary>Keep the same distinction when a headroom limit also mentions the entry.</summary>
     [Theory]
     [InlineData("CraftingBlacksmithForge", false, "it is not known which side an NPC approaches from")]
-    [InlineData("CommonBed01R", true, "it is not known which side of the bed an NPC gets in from")]
-    public void A_way_not_shown_to_lead_to_a_work_object_does_not_call_it_a_seat(string target, bool bed, string because)
+    [InlineData("CommonBed01R", true, "the approach for lying down depends on how the game reads the entry flags")]
+    public void A_way_not_shown_to_lead_to_a_work_object_does_not_call_it_a_seat(string target, bool lie, string because)
     {
         var r = NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured, ("object", "Beam"), ("mod", "B.esp"), ("height", "130"), ("actor", "Lydia"), ("target", target), ("starter", "Lydia"),
-                                     (NotAssessedReason.ChosenPart, nameof(AccessNpcGround.HeadRoomChoice.AtStart)), ("link", bed ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkSideUnknown));
+                                     (NotAssessedReason.ChosenPart, nameof(AccessNpcGround.HeadRoomChoice.AtStart)), ("link", lie ? NotAssessedReason.LinkLyingSideUnknown : NotAssessedReason.LinkSideUnknown));
         Assert.Contains($"This check could not show that the way from there leads to {target}, because {because}.", r.Sentence, StringComparison.Ordinal);
     }
 

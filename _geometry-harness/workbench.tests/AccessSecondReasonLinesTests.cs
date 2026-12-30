@@ -17,7 +17,7 @@ public sealed class AccessSecondReasonLinesTests
     });
 
     static NotAssessedReason Gap(string id) => NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", $"{id}:Chairs.esp"), ("width", "64"), ("place", "the doorway"));
-    static NotAssessedReason Sides(string id, string sides) => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", $"CommonBed ({id}:Chairs.esp)"), ("furniture", "bed"), ("sides", sides));
+    static NotAssessedReason Sides(string id, string sides) => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", $"CommonBed ({id}:Chairs.esp)"), ("animation", "lying down"), ("sides", sides));
     static NotAssessedReason OffGround(string id, string place) => NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", $"{id}:Chairs.esp"), ("place", place));
 
     static AccessUseResult Open(string id, string cell, string? npc, string? package, NotAssessedReason first, params NotAssessedReason[] also)
@@ -41,7 +41,7 @@ public sealed class AccessSecondReasonLinesTests
         Open("000A04", Inn, null, null, Gap("000A04")), Open("000A04", Inn, Jonna, null, Gap("000A04"), Sides("000A04", "Left")), Open("000A06", Inn, null, null, Gap("000A06"), Sides("000A06", "Left, Right")),
         Open("000A05", Cellar, null, null, Gap("000A05"), OffGround("000A05", "InnCellar"), OffGround("000A05", "SomewhereElse")), Open("000A07", Attic, null, null, Gap("000A07")));
 
-    static string Bed(string sides) => $"The entry flags of Bed name the sides of the bed an NPC gets in from as {sides}. Whether NPCs get in from those sides depends on which side of the bed the game reads each flag as.";
+    static string Bed(string sides) => $"For Bed, the entry flags for lying down list {sides}. Whether an NPC can approach from there depends on how the game reads those flags.";
     static string Off(string what, string place) => $"{what} stands at a spot with no navmesh near its height, in {place}. Whether an NPC uses it from the navmesh nearby depends on how far from its navmesh the game lets an NPC go to use it.";
     static readonly string[] InTheInn =
     [

@@ -284,10 +284,16 @@ public class AccessWallPerObjectTests
     {
         var (s, bed, mod, wardrobe) = Room("Wo5", wardrobeY, roofed: roofed, sides: "Left, Right");
         using var _s = s;
-        var o = ByRoom(s, Run(s, mod, Scene.Calibration(Cal.Shipped)).Npc).Outcome;
+        var use = ByRoom(s, Run(s, mod, Scene.Calibration(Cal.Shipped)).Npc);
+        Assert.Equal(AccessActions.Lay, use.Use.Action);
+        var entry = Assert.Single(use.Furniture!.Markers);
+        Assert.False(entry.InRecord);
+        Assert.Equal(AccessSidesFrom.Model, entry.From);
+        Assert.Equal(AccessEntrySides.Left | AccessEntrySides.Right, entry.Allowed);
+        var o = use.Outcome;
         var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).ToList();
         var side = Assert.Single(said, r => r.Code == NotAssessedCode.EntrySideSenseUnmeasured);
-        Assert.StartsWith($"The entry flags of {s.Name(bed)} name the sides of the bed", side.Sentence, StringComparison.Ordinal);
+        Assert.Equal($"For {s.Name(bed)}, the record has no matching marker and the model names Right, Left.", side.Established);
         Assert.DoesNotContain("sitter", side.Sentence, StringComparison.Ordinal);
         Assert.Equal(roofed, said.Any(r => r.Code == NotAssessedCode.NpcHeadRoomUnmeasured));
         if (wardrobeY != 256f) { Assert.DoesNotContain(said, r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured); return; }

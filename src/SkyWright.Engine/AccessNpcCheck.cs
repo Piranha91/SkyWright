@@ -1219,7 +1219,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // why no way from a start is shown to lead to the use: where it is used from is not known, or no walk from there gets to it
         string? unplaced = point is null
             ? offLevel ? NotAssessedReason.LinkOffNavmesh : stands.Count > 0 ? null
-              : senseOpen ? IsBed(seat!) ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkSideUnknown
+              : senseOpen ? seat!.Action == AccessActions.Lay ? NotAssessedReason.LinkLyingSideUnknown : NotAssessedReason.LinkSideUnknown
               : NotAssessedReason.NoEntry(seat!) ?? NotAssessedReason.LinkNoSide
             // for a place that has no navmesh the generous walk counts any at its height, wherever in the room; that is no way to the place itself
             : !point.OnNavmesh ? NotAssessedReason.LinkOffNavmesh : point.Of(AccessPass.Generous).Any() ? null : NotAssessedReason.LinkNoRoom;
@@ -2150,7 +2150,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         NotAssessedReason SideSense() => NotAssessedReason.EntrySides(targetName, seat).HoldsWhereverDoorsStand();
         NotAssessedReason SidesOpen() => senseOpen ? SideSense()
             : NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, [("target", targetName),
-                .. NotAssessedReason.NoEntry(seat) is { } entry ? [("entry", entry)] : NotAssessedReason.ForABed(IsBed(seat))]).HoldsWhereverDoorsStand();
+                .. NotAssessedReason.NoEntry(seat) is { } entry ? [("entry", entry)] : Array.Empty<(string, string)>()]).HoldsWhereverDoorsStand();
 
         var from = new List<AccessStart>();
         int best = 0; // 1 walking ground, 2 body room, 3 swept in
@@ -2437,7 +2437,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName), .. away >= 0.01f ? [("distance", Wide(away))] : Array.Empty<(string, string)>(),
                                         .. Held(AccessBehaviours.SeatEntryOffWalkingGround),
                                         .. stands[0].Entry is { } m && NotAssessedReason.ModelEntry(m) is { } entry ? [("entry", entry)]
-                                            : NotAssessedReason.ForABed(AccessActions.For(AccessTargetKind.Furniture, stands[0].Entry?.Animation) == AccessActions.Lay)]).HoldsWhereverDoorsStand();
+                                            : NotAssessedReason.ForLyingDown(AccessActions.For(AccessTargetKind.Furniture, stands[0].Entry?.Animation))]).HoldsWhereverDoorsStand();
         // the wider body gets there once the way over small triangles is followed on the navmesh itself: this check's looked-at spots stop it there, and not its width
         if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, null, true, true), AccessPass.Strict))
             return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, [("target", targetName),
@@ -2533,10 +2533,6 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>The calibration's own sentences for the ends of <paramref name="row"/> it holds open (turn 6 ruling 1).</summary>
     (string Name, string Value)[] Held(string row) => NotAssessedReason.HeldOpen(_cal.ForVerdict(row));
-
-    /// <summary>Whether an NPC lies on it, by the animation of its first allowed entry, as the use's own action is read.</summary>
-    static bool IsBed(AccessSeatFacts seat) => seat.Action == AccessActions.Lay;
-
 
     static string Width(AccessNpcGround g, int owner, Vector3 marker)
     {

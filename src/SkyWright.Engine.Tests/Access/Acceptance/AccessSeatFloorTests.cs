@@ -34,6 +34,32 @@ public class AccessSeatFloorTests
         Assert.Equal(which == "up" ? AccessActions.Sit : AccessActions.Use, use.Use.Action);
     }
 
+    [Theory]
+    [InlineData("Eh", Furniture.Entry.Left, true)]
+    [InlineData("Ej", Furniture.Entry.Left, true)]
+    [InlineData("Ej", Furniture.Entry.Front, true)]
+    [InlineData("Ej", Furniture.Entry.Left, false)]
+    public void A_marker_names_an_action_without_identifying_a_bed(string prefix, Furniture.Entry side, bool lie)
+    {
+        var animation = lie ? Furniture.AnimationType.Lay : Furniture.AnimationType.Sit;
+        var marker = new FixtureRecordMarker(true, animation, side);
+        var check = AtBench(prefix, marker, lie ? "Sleep" : "Sit", side.ToString());
+        var earlier = AccessEarlierResult.Of(AccessJson.Write(check));
+        Assert.Null(earlier.Why);
+        var saved = Assert.IsType<AccessCheckResult>(earlier.Result);
+        Assert.Equal(2, saved.Uses.Count);
+        Assert.All(saved.Uses, use =>
+        {
+            Assert.Equal(lie ? AccessActions.Lay : AccessActions.Sit, use.Use.Action);
+            Assert.Equal(AccessOutcomeKind.NotAssessed, use.Outcome.Kind);
+            var reason = Assert.IsType<NotAssessedReason>(use.Outcome.Reason);
+            Assert.Equal(side == Furniture.Entry.Left ? NotAssessedCode.EntrySideSenseUnmeasured : NotAssessedCode.EntryBandUnmeasured, reason.Code);
+            Assert.Equal(check.Uses.Single(u => u.Use == use.Use).Outcome.Reason!.Sentence, reason.Sentence);
+            Assert.DoesNotContain("bed", reason.Sentence, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(lie, reason.Established.Contains("lying down", StringComparison.Ordinal));
+        });
+    }
+
     [Fact]
     public void A_saved_walk_keeps_the_marker_that_named_its_action_and_refuses_a_different_story_on_recheck()
     {

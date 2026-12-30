@@ -67,8 +67,9 @@ public static class AccessJoinFile
     /// 9: an interaction may turn on where a door that starts open stands, or on an invisible box; files of the numbers 5 to 8 were written by branches that each knew only one of these.
     /// 10: each start keeps its reason across door positions, with the number of doors when some combinations were not tried.
     /// Earlier results could lose a user's reason or count a route without checking the boxes in every position.
-    /// 11: furniture keeps the record and model for each entry. Earlier results could use the wrong action or lose an omitted entry field.</summary>
-    public const int SchemaVersion = 11;
+    /// 11: furniture keeps the record and model for each entry. Earlier results could use the wrong action or lose an omitted entry field.
+    /// 12: entry reasons keep the animation. Earlier results could identify a bed from a lying-down marker alone.</summary>
+    public const int SchemaVersion = 12;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
