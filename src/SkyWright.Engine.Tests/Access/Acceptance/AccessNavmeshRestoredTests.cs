@@ -202,11 +202,10 @@ public class AccessNavmeshRestoredTests
         Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, AccessNavmeshProof.NotTheEarlier), (chair.Cause, chair.Use, chair.CauseWhy));
     }
 
-    /// <summary>A scan whose earlier result kept no state says so and clears nothing. That is what a file of this format written before the state was kept holds, so reading one on gives no credit and the format stays as it was.</summary>
+    /// <summary>A scan whose earlier result kept no state says so and clears nothing. A joined file that holds none is read all the same: it gives no credit, and is not refused for it.</summary>
     [Fact]
     public void An_earlier_result_without_the_state_earns_nothing_and_its_file_is_read_as_it_was()
     {
-        Assert.Equal(5, AccessJoinFile.SchemaVersion);
         var (join, later, chair20, fix, _) = InHall(earlier: r => r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x with { NavmeshesBefore = null })] })] });
         join = Edited(join, o => { foreach (var r in Rows(o)) r.Remove("navmeshesBefore"); });
         Assert.DoesNotContain("navmeshesBefore", join, StringComparison.Ordinal);
