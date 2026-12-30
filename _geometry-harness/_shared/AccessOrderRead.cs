@@ -322,7 +322,7 @@ public sealed partial class AccessOrderRead
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> CanNamePlaced = new();
 
-    /// <summary>What a record names that may be a placed reference: every link whose field can hold one (a script property's can), and for a record that is neither an NPC nor a quest the packages it names.</summary>
+    /// <summary>What a record names that may be a placed reference: every link whose field can hold one (a script property's can) but a load door's other door and an enable parent, and for a record that is neither an NPC nor a quest the packages it names.</summary>
     static void ExtractNames(PluginExtract e, Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter rec)
     {
         if (rec is not Mutagen.Bethesda.Plugins.Records.IFormLinkContainerGetter c) return;
@@ -330,6 +330,8 @@ public sealed partial class AccessOrderRead
         var linked = rec switch { IPlacedNpcGetter n => n.LinkedReferences, IPlacedObjectGetter o => o.LinkedReferences, _ => null };
         // one occurrence for each of its links: another field that names the same reference is another record of it
         var links = new Dictionary<FormKey, int>(); foreach (var x in linked ?? []) links[x.Reference.FormKey] = links.GetValueOrDefault(x.Reference.FormKey) + 1;
+        // the door a load door leads to and the switch a reference hangs on are read as what they are, and send nobody to either
+        foreach (var x in new[] { (rec as IPlacedObjectGetter)?.TeleportDestination?.Door.FormKey, (rec as IPlacedGetter)?.EnableParent?.Reference.FormKey }) if (x is { } k) links[k] = links.GetValueOrDefault(k) + 1;
         List<FormKey>? names = null;
         if (!rec.IsDeleted) foreach (var l in c.EnumerateFormLinks())
         {

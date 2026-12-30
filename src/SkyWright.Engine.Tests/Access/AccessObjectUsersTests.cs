@@ -488,4 +488,15 @@ public class AccessObjectUsersTests
         Assert.Equal(AccessUsersKind.People, o.Users(null, adds).Kind);
         Assert.Equal(before, o.Users(null, adds, removes));
     }
+
+    // a load door is the other end of another door, and a switch has things hung on it: nobody is sent to either by that; a quest that names it as well leaves its users not read
+    [Theory] [InlineData("other door", false, AccessUsersKind.NotNamed)] [InlineData("other door", true, AccessUsersKind.NotRead)] [InlineData("hung on it", false, AccessUsersKind.NotNamed)] [InlineData("hung on it", true, AccessUsersKind.NotRead)]
+    public void TheOtherDoorAndWhatHangsOnAnObjectNameNoUserOfIt(string by, bool quest, AccessUsersKind kind)
+    {
+        using var o = new Order(); var room = o.F.Room("Other"); var other = o.M.Place(room, o.MarkerBase, new Vector3(90, 60, 0), persistent: true);
+        var it = o.M.Cell(room).Persistent.Concat(o.M.Cell(room).Temporary).OfType<PlacedObject>().Single(x => x.FormKey == other.Key);
+        if (by == "other door") { it.TeleportDestination = new TeleportDestination(); it.TeleportDestination.Door.SetTo(o.Target.Key); } else { it.EnableParent = new EnableParent(); it.EnableParent.Reference.SetTo(o.Target.Key); }
+        if (quest) { var q = new Quest(o.M.NewKey(), AccessFixture.Rel) { EditorID = "Quest" }; var alias = new QuestAlias { ID = 1, Name = "Door" }; alias.ForcedReference.SetTo(o.Target.Key); q.Aliases.Add(alias); o.M.Mod.Quests.Add(q); }
+        Assert.Equal(kind, o.Users().Kind);
+    }
 }
