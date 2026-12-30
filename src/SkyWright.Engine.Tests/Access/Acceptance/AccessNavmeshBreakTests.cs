@@ -37,13 +37,13 @@ public class AccessNavmeshBreakTests
         using var _s = s;
         var u = RoomsOwn(s, cal, mod).Use;
         Assert.Equal((AccessOutcomeKind.NotAssessed, "NpcNavmeshMissing"), (u.Outcome.Kind, u.Outcome.Reason?.Code.ToString()));
-        // the row's own sentence for a use whose NPCs' start is not stated: which rooms and starts the lab saw, and what is still being measured
+        // the row's own sentence for a use whose NPCs' start is not stated: which rooms and starts the lab saw, and what they do not show
         var said = Scene.Calibration(cal).AnswerFor(AccessBehaviours.NpcWalkingGroundFarGap, new HashSet<string>()).Open;
         Assert.Equal(said, u.Outcome.Reason!.StillOpen);
         Assert.EndsWith(said!, u.Outcome.Reason.Sentence, StringComparison.Ordinal);
         if (cal == Cal.Test) return;
         Assert.StartsWith("Not settled: in one lab room an NPC that had just been enabled walked across 400 units with no navmesh", said, StringComparison.Ordinal);
-        Assert.Contains("which of the two an NPC already in the room resembles is being measured", said, StringComparison.Ordinal);
+        Assert.EndsWith("; these tests do not show which of the two an NPC already in the room resembles.", said, StringComparison.Ordinal);
     }
 
     /// <summary>The room's own plugin made the two pieces that do not meet, so nothing ever joined them: a sentence that they no longer do would claim a change.</summary>
