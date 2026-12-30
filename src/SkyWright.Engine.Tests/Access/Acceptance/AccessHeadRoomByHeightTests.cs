@@ -114,17 +114,17 @@ public class AccessHeadRoomByHeightTests
     }
 
     /// <summary>A room no NPC is tied to, with a beam 137 u up, scanned, scanned again, and scanned with one race changed in the plugin it already came from, or won by another plugin already there: the same plugins and the
-    /// same selection throughout, so nothing but the race can have the room checked again. It is used again only where no default height, and no plugin one comes from, changed. The shipped file leaves the way into this chair
-    /// open, so a use whose walk passes under the beam ends there, and the answer says from what height it was judged.</summary>
+    /// same selection throughout, so nothing but the race can have the room checked again. It is used again only where no default height, and no plugin one comes from, changed. A walk under the beam to this
+    /// entry on the navmesh establishes clearance through the sweep. The saved use still says from what height it was judged.</summary>
     [Theory]
-    [InlineData("a race no adult NPC is judged by", 3f, 3f, false, true, "EntryBandUnmeasured 136")]
-    [InlineData("the plugin of the same heights", 1.08f, 0.95f, true, false, "EntryBandUnmeasured 136")]
+    [InlineData("a race no adult NPC is judged by", 3f, 3f, false, true, "SweepIntoSeat 136")]
+    [InlineData("the plugin of the same heights", 1.08f, 0.95f, true, false, "SweepIntoSeat 136")]
     [InlineData("the greatest", 1.5f, 0.95f, true, false, "NpcHeadRoomUnmeasured none")]
     [InlineData("the guest's own height", 1.08f, 0.95f, true, false, "NpcHeadRoomUnmeasured none")]
     [InlineData("the guest's height, a little too much", 1.08f, 0.95f, true, false, "NpcHeadRoomUnmeasured none")]
-    [InlineData("the least alone", 1.08f, 0.8f, true, false, "EntryBandUnmeasured 136")]
+    [InlineData("the least alone", 1.08f, 0.8f, true, false, "SweepIntoSeat 136")]
     [InlineData("a height that is none", 0f, 0.95f, true, false, "NpcDefaultHeightMissing none")]
-    [InlineData("the tallest no longer playable", 1.08f, 0.95f, false, false, "EntryBandUnmeasured 131")]
+    [InlineData("the tallest no longer playable", 1.08f, 0.95f, false, false, "SweepIntoSeat 131")]
     [InlineData("the only race no longer playable", 1.08f, 0.95f, false, false, "NpcDefaultHeightMissing none")]
     public void A_saved_room_is_used_again_only_where_no_default_height_changed(string what, float male, float female, bool playable, bool reused, string then)
     {
@@ -147,7 +147,16 @@ public class AccessHeadRoomByHeightTests
         (AccessRoomReuse Room, string Said) Scan()
         {
             var run = AccessSavedRunTests.Go(s, s.Input(Cal.Test, order) with { Calibration = Shipped }, order, store, i => AccessRunParts.Of(i, Contracts.AccessCalibrationTests.ShippedPath, "engine-1", "reader-1"), _ => null);
-            var u = Assert.Single(run.Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)); var r = u.Outcome.Reason!;
+            var u = Assert.Single(run.Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+            if (u.Outcome.Kind == AccessOutcomeKind.Accessible)
+            {
+                Assert.Equal(AccessStep.SweepIntoSeat, u.Outcome.Step);
+                Assert.Null(u.Outcome.Reason);
+                Assert.NotEmpty(u.ReachedFrom);
+                return (run.Of(hall.Cell.ToString()), $"{u.Outcome.Step} {u.HeadRoom?.WalksUnderFrom.ToString("0", System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
+            }
+            Assert.Equal(AccessOutcomeKind.NotAssessed, u.Outcome.Kind);
+            var r = Assert.IsType<NotAssessedReason>(u.Outcome.Reason);
             string why = male > 0 ? "the load order has no playable adult race" : $"the default height of the playable race Race{tall.ID} from {edit.FileName} could not be read";
             if (r.Code == NotAssessedCode.NpcDefaultHeightMissing) Assert.EndsWith($"How tall an adult NPC may be is not known, because {why}. Whether NPCs walk under {r.Parts["object"]} depends on that height.", r.Sentence, StringComparison.Ordinal);
             // whose height it is, that height and the tallest one measured are said, and stay said when the answer is saved
@@ -172,7 +181,7 @@ public class AccessHeadRoomByHeightTests
         if (guest) { s.F.Master.Mod.Npcs.Single(n => n.FormKey == npc).Height = little ? 1.3004f : 1.4f; s.Order.Rewrite(s.F.Master); }
         else { into.Mod.Races.Remove(key); into.Mod.Races.Add(Made(key, male, female, playable)); s.Order.Rewrite(into); }
         var after = Scan(); Assert.True(after.Room.Reused == reused, $"{what} changed: the saved room was {(after.Room.Reused ? "" : "not ")}used: {after.Room.Why}");
-        Assert.Equal(("EntryBandUnmeasured 136", then), (again.Said, after.Said));
+        Assert.Equal(("SweepIntoSeat 136", then), (again.Said, after.Said));
     }
 
     /// <summary>Head room is judged for a person: an interaction only creatures make carries no body it was judged by, in the result or in what is saved of it, and one of the same room that people make does.</summary>

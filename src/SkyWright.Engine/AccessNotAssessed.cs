@@ -227,6 +227,11 @@ public sealed record NotAssessedReason
         bool far = dict.Remove(ReachedPart, out var reached);
         // how a head-room reason's object was chosen is saved with it and printed nowhere
         string? chosen = null, owner = null;
+        // A seat can have two front entries. Preserve the record index of the one measured.
+        string? marker = null;
+        if (code == NotAssessedCode.EntryBandUnmeasured && dict.Remove("marker", out marker)
+            && !int.TryParse(marker, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            throw new ArgumentException("An entry marker must have a non-negative index.");
         var want = Placeholders(code);
         if (HeadRoomCodes.Contains(code))
         {
@@ -269,6 +274,12 @@ public sealed record NotAssessedReason
         {
             form = AccessUsePointWords.Words(code, form ?? Templates[code], dict, used);
             dict.Add(AtUsePart, used);
+        }
+        if (marker is not null)
+        {
+            var (fact, limit) = form ?? Templates[code];
+            form = (fact.Replace("{side} entry", "{side} entry at marker {marker}", StringComparison.Ordinal), limit);
+            dict.Add("marker", marker);
         }
         if (far) dict.Add(ReachedPart, reached!);
         if (chosen is not null) dict.Add(ChosenPart, chosen);

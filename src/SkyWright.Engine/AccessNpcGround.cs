@@ -1730,15 +1730,22 @@ public sealed partial class AccessNpcGround
     public bool MayMove(NavGraph.TriRef from, NavGraph.TriRef to, AccessPass pass) =>
         Joined(from, to, pass) || pass == AccessPass.Generous && Joined(to, from, pass);
 
-    /// <summary>The same for a step between two neighbouring samples. A sample on the line two triangles share belongs to one of
-    /// them, and a straight step can cross a corner of a third triangle, so a generous step may also go by one triangle joined to
-    /// both that the line between the samples touches: in an opening one sample wide there is no way round it. The strict body
-    /// does not take that step; it then only leaves more open.</summary>
+    /// <summary>A step may start or end on the diagonal of two linked triangles. The raster keeps
+    /// one owner of the sample, so follow the actual directed links through that endpoint as well.
+    /// The generous pass can additionally cross a corner on a triangle joined both ways in plan.</summary>
     bool MayStep(int from, int to, AccessPass pass)
     {
         var (a, b) = (_samples[from], _samples[to]);
         if (MayMove(a.Tri, b.Tri, pass)) return true;
-        if (pass != AccessPass.Generous || !Adjacent().TryGetValue(a.Tri, out var beside) || !_adj!.TryGetValue(b.Tri, out var far)) return false;
+        if ((AtEdge(a) || AtEdge(b)) && AlongGround(a.Tri, a.P, b.P, Body(pass), step: true).Contains(b.Tri)) return true;
+        if (pass == AccessPass.Strict) return false;
+
+        bool AtEdge(AccessGroundSample sample)
+        {
+            var n = _stored[sample.Tri];
+            return Side(n.A, n.B, sample.P) == 0 || Side(n.B, n.C, sample.P) == 0 || Side(n.C, n.A, sample.P) == 0;
+        }
+        if (!Adjacent().TryGetValue(a.Tri, out var beside) || !_adj!.TryGetValue(b.Tri, out var far)) return false;
         foreach (var m in beside)
             if (far.Contains(m))
                 for (int i = 0; i <= 4; i++) { var p = Vector3.Lerp(a.P, b.P, i / 4f); if (Inside(_stored[m], p.X, p.Y)) return true; }
@@ -2902,6 +2909,85 @@ public sealed partial class AccessNpcGround
         }
     }
 
+    /// <summary>Samples from which the walk can end on continuous ground at this particular entry. The
+    /// raster supplies possible starts of the last step. No sample has to coincide with the stand or edge.
+    /// Body room and the swept move into the furniture are checked separately for the same approach.</summary>
+    internal IReadOnlyList<int> GroundToEntry(Vector3 stand, Vector3 edge, AccessPass pass)
+    {
+        var key = (stand, edge, pass);
+        if (Tabled && _entryGround.TryGetValue(key, out var saved)) return saved;
+        var body = Body(pass);
+        var result = new List<int>();
+        // Include the samples round the stand's grid square, even when a small triangle holding it has
+        // no sample of its own. Distance alone can never admit a sample on a disconnected island.
+        foreach (int k in Near(stand, Step * MathF.Sqrt(2), body.StepUp))
+        {
+            var sample = _samples[k];
+            if (!body.StepsUp(MathF.Abs(sample.P.Z - stand.Z))) continue;
+            if (AlongGround(sample.Tri, sample.P, stand, body).Any(t => AlongGround(t, stand, edge, body).Any()))
+                result.Add(k);
+        }
+        return Tabled ? _entryGround[key] = result : result;
+    }
+
+    readonly Dictionary<(Vector3 Stand, Vector3 Edge, AccessPass Pass), IReadOnlyList<int>> _entryGround = new();
+
+    /// <summary>The triangles on which the line can finish, following each stored link in its own
+    /// direction at the edge it actually crosses. A hole, a different storey or a link elsewhere on
+    /// the same pair of triangles cannot fill a missing part of the line.</summary>
+    IEnumerable<NavGraph.TriRef> AlongGround(NavGraph.TriRef start, Vector3 from, Vector3 to, AccessNpcBody body, bool step = false)
+    {
+        var pending = new Queue<(NavGraph.TriRef Tri, double At)>();
+        var seen = new HashSet<NavGraph.TriRef>();
+        pending.Enqueue((start, 0));
+        while (pending.TryDequeue(out var next))
+        {
+            var (tri, at) = next;
+            if (seen.Contains(tri) || !_stored.TryGetValue(tri, out var n)) continue;
+            double turn = Side(n.A, n.B, n.C);
+            if (turn == 0) continue;
+            double lo = 0, hi = 1;
+            if (!Clip(n.A, n.B) || !Clip(n.B, n.C) || !Clip(n.C, n.A) || lo > at + 1e-8 || hi < at - 1e-8) continue;
+            seen.Add(tri);
+            if (hi >= 1)
+            {
+                if (MathF.Abs(HeightIn(tri, to.X, to.Y) - to.Z) >= SameHeight) continue;
+                yield return tri;
+                // The sample at the end may be stored on the triangle across the edge.
+            }
+            // A raster step can change triangles at either endpoint, but still crosses only
+            // one ordinary edge in between. A strip of unsampled ground has its own rules.
+            // A continuous final approach checks every link along both of its segments.
+            if (step && at > 0 && hi < 1) continue;
+            var p = Vector3.Lerp(from, to, (float)hi);
+            float here = HeightIn(tri, p.X, p.Y);
+            foreach (var (other, left, right) in n.Links)
+            {
+                if (seen.Contains(other) || !_stored.ContainsKey(other)) continue;
+                // At a vertex several links may touch the line. Keep each possibility, including a
+                // triangle the line only touches at that vertex. A walk never takes a link backwards.
+                double a = Side(left, right, from), b = Side(left, right, to);
+                if (a != b && Math.Abs(a / (a - b) - hi) > 1e-8 || a == b && a != 0) continue;
+                if (!body.StepsUp(MathF.Abs(HeightIn(other, p.X, p.Y) - here))) continue;
+                pending.Enqueue((other, hi));
+            }
+
+            // Intersect the line parameter with the inward half-plane of each edge. Subtract and
+            // multiply in double precision so the shared edge has the same parameter from either face.
+            bool Clip(Vector3 a, Vector3 b)
+            {
+                double f = Side(a, b, from) * Math.Sign(turn), t = Side(a, b, to) * Math.Sign(turn);
+                if (f < 0 && t < 0) return false;
+                if (f < 0) lo = Math.Max(lo, f / (f - t));
+                if (t < 0) hi = Math.Min(hi, f / (f - t));
+                return lo <= hi + 1e-8;
+            }
+        }
+    }
+
+    static double Side(Vector3 a, Vector3 b, Vector3 p) =>
+        ((double)b.X - a.X) * ((double)p.Y - a.Y) - ((double)b.Y - a.Y) * ((double)p.X - a.X);
+
     /// <summary>The raster samples of one stored triangle.</summary>
     public IEnumerable<int> SamplesOf(NavGraph.TriRef t)
     {
@@ -3074,6 +3160,13 @@ public sealed partial class AccessNpcGround
     /// within <paramref name="window"/> of its height. With no bound in plan the pieces answer it by their heights.</summary>
     public bool Reaches(IReadOnlySet<int> reach, Vector3 p, float band, float window) =>
         Tabled && float.IsPositiveInfinity(band) && reach is AccessNpcReach r ? r.AtHeight(p.Z, window, _samples) : Near(p, band, window).Any(reach.Contains);
+
+    /// <summary>The walking surface at the exact entry or stand. When surfaces overlap in plan,
+    /// stay on the marker's storey and prefer the height closest to the selected floor.</summary>
+    internal float? EntryHeight(Vector3 p, float marker, float window) =>
+        (Tabled ? TrianglesUnder(p) : _stored.Keys.Where(t => Inside(_stored[t], p.X, p.Y)))
+        .Select(t => HeightIn(t, p.X, p.Y)).Where(z => MathF.Abs(z - marker) <= window)
+        .OrderBy(z => MathF.Abs(z - p.Z)).ThenBy(z => z).Select(z => (float?)z).FirstOrDefault();
 
     /// <summary>The height of the walking ground nearest <paramref name="p"/> in plan of that within <paramref name="window"/> of the height <paramref name="at"/>
     /// and no farther than <paramref name="within"/> in plan (null: there is none).</summary>

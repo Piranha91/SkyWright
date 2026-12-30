@@ -68,8 +68,9 @@ public static class AccessJoinFile
     /// 10: each start keeps its reason across door positions, with the number of doors when some combinations were not tried.
     /// Earlier results could lose a user's reason or count a route without checking the boxes in every position.
     /// 11: furniture keeps the record and model for each entry. Earlier results could use the wrong action or lose an omitted entry field.
-    /// 12: entry reasons keep the animation. Earlier results could identify a bed from a lying-down marker alone.</summary>
-    public const int SchemaVersion = 12;
+    /// 12: entry reasons keep the animation. Earlier results could identify a bed from a lying-down marker alone.
+    /// 13: reaching a furniture entry can be proved on continuous walking ground between the sampled points.</summary>
+    public const int SchemaVersion = 13;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";

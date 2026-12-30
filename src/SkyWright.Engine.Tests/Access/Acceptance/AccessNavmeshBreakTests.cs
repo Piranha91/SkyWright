@@ -177,9 +177,18 @@ public class AccessNavmeshBreakTests
         mod.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 800 && y > navmeshEnds));
         var u = RoomsOwn(s, Cal.Shipped, mod).Use;
         var band = u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason).SingleOrDefault(r => r?.Code == NotAssessedCode.EntryBandUnmeasured);
+        if (away == 0)
+        {
+            Assert.Null(band);
+            Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind);
+            Assert.Equal(AccessStep.SweepIntoSeat, u.Outcome.Step);
+            Assert.NotEmpty(u.ReachedFrom);
+            return;
+        }
         Assert.True(band is not null, u.Outcome.Reason?.Sentence);
         // the furniture's own outline is looked for in steps of a unit
         Assert.InRange(float.Parse(band.Parts.GetValueOrDefault("distance", "0"), System.Globalization.CultureInfo.InvariantCulture), away > 1 ? away - 1 : away, away + 1e-3f);
-        Assert.StartsWith(away == 0 ? "The navmesh runs up to the front entry of " : "The nearest navmesh to the front entry of ", band.Sentence, StringComparison.Ordinal);
+        Assert.Equal("the record has no matching marker", band.Parts["entry"]);
+        Assert.Equal($"For {band.Parts["target"]}, the record has no matching marker and the model gives a front entry. The nearest navmesh is {band.Parts["distance"]} units from that entry.", band.Established);
     }
 }

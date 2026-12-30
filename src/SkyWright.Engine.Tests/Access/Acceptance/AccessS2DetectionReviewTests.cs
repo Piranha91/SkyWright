@@ -478,9 +478,8 @@ public class AccessS2DetectionReviewTests
     [Fact]
     public void Point15_an_entry_band_end_the_lab_has_not_settled_leaves_the_chair_open_not_reached()
     {
-        // The guest stands in the hall with nothing between it and the chair. With the entry band settled (the test file's 32 u)
-        // the chair is reached; with the band's ends measured (32 u walked, 48 u refused) but each resting on one game, no verdict
-        // may use them, and the chair is open with the entry band's reason, carrying the calibration's held-open sentences.
+        // No trial of leaving the navmesh is needed on continuous ground. Once it ends short,
+        // the single-game ends (32 u walked, 48 u refused) must stay open with the lab's reason.
         var s = new Scene("S2p15e");
         using var _s = s;
         var hall = s.BuildHall();
@@ -492,6 +491,10 @@ public class AccessS2DetectionReviewTests
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
                      Uses(s, AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, rug])), Part.Outcome | Part.Codes, Named));
         var cal = LabRule.Short(AccessBehaviours.SeatEntryOffWalkingGround, 32, 48);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Uses(s, AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, rug]) with { Calibration = cal }), Part.Outcome | Part.Codes, Named));
+        rug.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 800 && y > 384));
+        s.Order.Rewrite(rug);
         var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, rug]) with { Calibration = cal });
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: EntryBandUnmeasured")),
                      Uses(s, r, Part.Outcome | Part.Codes, Named));

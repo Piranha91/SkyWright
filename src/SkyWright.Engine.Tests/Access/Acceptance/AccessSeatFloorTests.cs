@@ -43,7 +43,7 @@ public class AccessSeatFloorTests
     {
         var animation = lie ? Furniture.AnimationType.Lay : Furniture.AnimationType.Sit;
         var marker = new FixtureRecordMarker(true, animation, side);
-        var check = AtBench(prefix, marker, lie ? "Sleep" : "Sit", side.ToString());
+        var check = AtBench(prefix, marker, lie ? "Sleep" : "Sit", side.ToString(), shortOfEntry: side == Furniture.Entry.Front);
         var earlier = AccessEarlierResult.Of(AccessJson.Write(check));
         Assert.Null(earlier.Why);
         var saved = Assert.IsType<AccessCheckResult>(earlier.Result);
@@ -125,13 +125,13 @@ public class AccessSeatFloorTests
         Assert.Null(AccessEarlierResult.Of(node.ToJsonString()).Result);
     }
 
-    static AccessCheckResult AtBench(string prefix, FixtureRecordMarker marker, string animation, string sides, bool extra = false, bool missing = false)
+    static AccessCheckResult AtBench(string prefix, FixtureRecordMarker marker, string animation, string sides, bool extra = false, bool missing = false, bool shortOfEntry = false)
     {
         using var s = new Scene(prefix);
         var m = s.F.Master;
         var room = s.L(s.F.Room("Hall"));
         m.Floor(room, 0, 0, 512, 384);
-        m.Navmesh(room, NavShape.Grid(0, 0, 512, 384, 0, 64));
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, shortOfEntry ? 128 : 384, 0, 64));
         var point = new FixtureEntry(new Vector3(0, 0, 34), 0, animation, sides);
         var model = extra ? new[] { point, point with { Offset = new Vector3(52, 0, 34), Heading = MathF.PI } } : [point];
         var key = s.F.ChairWithRecordMarkers("Bench", missing ? [] : model, [marker]);
@@ -160,6 +160,194 @@ public class AccessSeatFloorTests
             Assert.Equal(NotAssessedCode.EntrySideSenseUnmeasured, use.Outcome.Reason?.Code);
             Assert.Contains(first ? "leaves out the entry field" : "has no matching marker", use.Outcome.Reason!.Established);
         });
+    }
+
+    // In a floor made of 16-unit squares the samples fall exactly on each square's diagonal.
+    // The one triangle that stores a sample need not be the triangle on the walking side of it.
+    [Theory]
+    [InlineData("joined", true, true)]
+    [InlineData("apart", false, false)]
+    [InlineData("east", true, false)]
+    [InlineData("west", false, true)]
+    public void A_step_can_start_or_finish_on_a_shared_edge_only_in_the_recorded_direction(string links, bool east, bool west)
+    {
+        using var s = new Scene("Ed" + links);
+        var room = s.F.Room("Floor");
+        var nav = NavShape.Grid(0, 0, 32, 16, 0, 16);
+        // The left square's lower triangle 0 touches the right square's upper triangle 3.
+        if (links == "apart") nav.Unlinked.Add((0, 3));
+        if (links == "east") nav.OneWay.Add((0, 3));
+        if (links == "west") nav.OneWay.Add((3, 0));
+        s.F.Master.Navmesh(room, nav);
+        var g = RealShapes.Ground(s, room);
+        int At(float x) => Assert.Single(g.Near(new Vector3(x, 8, 0), 0, 0));
+        int a = At(8), b = At(24);
+        bool Walk(int from, int to) => g.Reach([from], AccessPass.Strict, strips: false, gaps: false).Contains(to);
+        Assert.Equal(east, Walk(a, b));
+        Assert.Equal(west, Walk(b, a));
+        Assert.Equal(east, g.GroundToEntry(new Vector3(21, 8, 0), new Vector3(27, 8, 0), AccessPass.Strict).Contains(a));
+        Assert.Equal(west, g.GroundToEntry(new Vector3(11, 8, 0), new Vector3(5, 8, 0), AccessPass.Strict).Contains(b));
+    }
+
+    // The last walk to the front of a chair should survive a change of grid phase or a turn of the room.
+    // A disconnected patch can move the sample grid without supplying a route. A missing front strip
+    // leaves a real distance to judge. The shipped centre trials do not supply an entry tolerance.
+    [Theory]
+    [InlineData("ApA", 0, 0, false)]
+    [InlineData("ApB", 0, 7, true)]
+    [InlineData("ApC", 0.63f, 0, true)]
+    [InlineData("ApD", 1.5707964f, 5, false)]
+    public void Connected_ground_reaches_the_front_between_samples(string name, float turn, int shift, bool table)
+    {
+        var check = ApproachRoom(name, turn, shift, table);
+        Assert.All(check, u =>
+        {
+            Assert.Equal(AccessActions.Sit, u.Use.Action);
+            Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind);
+            Assert.Equal(AccessStep.SweepIntoSeat, u.Outcome.Step);
+            Assert.NotEmpty(u.ReachedFrom);
+        });
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0.63f, true)]
+    public void A_ground_edge_short_of_the_approach_is_an_actual_gap(float turn, bool table)
+    {
+        var check = ApproachRoom("ApGap", turn, 7, table, cut: true);
+        Assert.All(check, u =>
+        {
+            Assert.Equal(AccessOutcomeKind.NotAssessed, u.Outcome.Kind);
+            var reason = Assert.IsType<NotAssessedReason>(u.Outcome.Reason);
+            Assert.Equal(NotAssessedCode.EntryBandUnmeasured, reason.Code);
+            Assert.True(float.Parse(reason.Parts["distance"], System.Globalization.CultureInfo.InvariantCulture) > 0);
+            Assert.DoesNotContain("100", reason.StillOpen);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Each_start_needs_a_way_to_the_allowed_front(bool table)
+    {
+        using var s = new Scene(table ? "ApTwo" : "ApRaw");
+        var m = s.F.Master;
+        var room = s.L(s.F.Room("Hall"));
+        m.Floor(room, 0, 0, 512, 384);
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 384, 0, 64));
+        var chair = s.L(m.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        var near = s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(72, 72, 0)), "guest");
+        var far = s.L(m.Actor(room, s.F.Npc("Other", chair).Npc, new Vector3(464, 72, 0)), "other");
+        var divider = s.F.Plugin("Divider");
+        s.L(divider.Solid(room, new Vector3(392, 192, 0), new Vector3(10, 384, 180)), "divider");
+        var uses = NpcAccessCheck.Run(s.Input(Cal.Shipped, [m, divider]), new NpcAccessOptions { Table = table })
+                                 .Uses.Where(u => s.InFocus(u.Use.Target)).ToArray();
+        Assert.Equal(3, uses.Length);
+        var any = Assert.Single(uses, u => u.Use.ActorOrClass == AccessActors.NpcsInRoom);
+        Assert.Equal(AccessStep.SweepIntoSeat, any.Outcome.Step);
+        Assert.Equal(AccessOutcomeKind.Accessible, any.Outcome.Kind);
+        Assert.Equal(near.Key.ToString(), Assert.Single(any.ReachedFrom).Subject);
+        Assert.Equal(far.Key.ToString(), Assert.Single(any.NotReachedFrom!).Subject);
+        var reached = Assert.Single(uses, u => u.Use.ActorOrClass == near.Key.ToString());
+        Assert.Equal(AccessOutcomeKind.Accessible, reached.Outcome.Kind);
+        Assert.Equal(near.Key.ToString(), Assert.Single(reached.ReachedFrom).Subject);
+        var cut = Assert.Single(uses, u => u.Use.ActorOrClass == far.Key.ToString());
+        Assert.Equal(AccessOutcomeKind.NotAssessed, cut.Outcome.Kind);
+        Assert.Empty(cut.ReachedFrom);
+        Assert.NotNull(cut.Outcome.Reason);
+        Assert.Contains("divider", cut.Outcome.Reason.Established, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0.63f, true)]
+    public void Closing_the_only_front_is_different_from_closing_the_back(float turn, bool table)
+    {
+        var front = ApproachRoom("ApFront", turn, 7, table, barrier: true);
+        var back = ApproachRoom("ApBack", turn, 7, table, barrier: true, reverse: true);
+        var open = ApproachRoom("ApOpen", turn, 7, table);
+        Assert.All(front, u => Assert.Equal(AccessOutcomeKind.NotAssessed, u.Outcome.Kind));
+        Assert.All(back.Concat(open), u =>
+        {
+            Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind);
+            Assert.Equal(AccessStep.SweepIntoSeat, u.Outcome.Step);
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void The_shortest_gap_names_the_same_physical_entry_in_either_marker_order(bool reverse, bool table)
+    {
+        using var s = new Scene(reverse ? "ApFar" : "ApNear");
+        var m = s.F.Master;
+        var room = s.L(s.F.Room("Hall"));
+        m.Floor(room, 0, 0, 512, 384);
+        // The floor ends at y=160 on the west, y=128 on the east. Both front edges are at y=175.
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 160, 0, 32, (x, y) => x > 256 && y > 128));
+        FixtureEntry Point(float x) => new(new Vector3(x, 0, 34), 0, "Sit", "Front");
+        var flag = new FixtureRecordMarker(true, Furniture.AnimationType.Sit, Furniture.Entry.Front);
+        var model = s.F.ChairWithRecordMarkers("Bench", reverse ? [Point(-20), Point(20)] : [Point(20), Point(-20)], [flag, flag]);
+        var bench = s.L(m.Place(room, model, new Vector3(256, 200, 0), MathF.PI), "bench");
+        s.Focus(bench);
+        s.L(m.Actor(room, s.F.Npc("Guest", bench).Npc, new Vector3(72, 72, 0)), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, new Vector3(440, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var uses = NpcAccessCheck.Run(s.Input(Cal.Shipped, [m, rug]), new NpcAccessOptions { Table = table })
+                                 .Uses.Where(u => s.InFocus(u.Use.Target)).ToArray();
+        Assert.Equal(2, uses.Length);
+        Assert.All(uses, u =>
+        {
+            Assert.Equal(AccessOutcomeKind.NotAssessed, u.Outcome.Kind);
+            var reason = Assert.IsType<NotAssessedReason>(u.Outcome.Reason);
+            Assert.Equal(NotAssessedCode.EntryBandUnmeasured, reason.Code);
+            Assert.Equal("15", reason.Parts["distance"]);
+            Assert.Equal(reverse ? "1" : "0", reason.Parts["marker"]);
+            Assert.Contains(reverse ? "marker 1" : "marker 0", reason.Established, StringComparison.Ordinal);
+        });
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(5, false)]
+    public void A_sloped_floor_meets_the_front_at_the_height_of_the_entry(int shift, bool table)
+    {
+        var uses = ApproachRoom("ApSlope", 0, shift, table, slope: true);
+        Assert.All(uses, u =>
+        {
+            Assert.True(u.Outcome.Kind == AccessOutcomeKind.Accessible, u.Outcome.Reason?.Sentence);
+            Assert.Equal(AccessStep.SweepIntoSeat, u.Outcome.Step);
+        });
+    }
+
+    static AccessUseResult[] ApproachRoom(string prefix, float turn, int shift, bool table, bool cut = false, bool barrier = false, bool reverse = false, bool slope = false)
+    {
+        using var s = new Scene(prefix);
+        var m = s.F.Master;
+        var room = s.L(s.F.Room("Hall"));
+        Vector3 World(Vector3 p) => Vector3.Transform(slope ? p with { Z = p.Z + p.Y / 8 } : p, Matrix4x4.CreateRotationZ(-turn)) + new Vector3(shift, -shift, 0);
+        RealShapes.Piece(s, room, "floor", [.. Flat(0).Select(t => t with { A = World(t.A), B = World(t.B), C = World(t.C) })]);
+        var nav = NavShape.Grid(0, 0, 512, cut ? 128 : 384, 0, 64);
+        for (int i = 0; i < nav.Triangles.Count; i++)
+        {
+            var (a, b, c, deleted) = nav.Triangles[i];
+            nav.Triangles[i] = (World(a), World(b), World(c), deleted);
+        }
+        if (shift != 0) nav.AddGrid(-800, -800, -736, -736, 0);
+        m.Navmesh(room, nav);
+        var chair = s.L(m.Place(room, s.F.Chair(), World(new Vector3(296, 200, 0)), turn + (reverse ? 0 : MathF.PI)), "chair01");
+        s.Focus(chair);
+        s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, World(new Vector3(72, 72, 0))), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, World(new Vector3(440, 40, 0)), new Vector3(16, 16, 16), turn), "crate");
+        if (barrier) s.L(rug.Solid(room, World(new Vector3(296, 148, 0)), new Vector3(8, 8, 100), turn), "barrier");
+        var check = NpcAccessCheck.Run(s.Input(Cal.Shipped, [m, rug]), new NpcAccessOptions { Table = table });
+        var uses = check.Uses.Where(u => s.InFocus(u.Use.Target)).ToArray();
+        Assert.Equal(2, uses.Length);
+        Assert.Single(uses, u => u.Use.OriginOrPackage is not null);
+        Assert.Single(uses, u => u.Use.ActorOrClass == AccessActors.NpcsInRoom);
+        return uses;
     }
 
     /// <summary>The chair and the guest that goes to it. <paramref name="cut"/>: the chair's own floor has no navmesh in the 64 u squares round it, so the other floor's is nearer in plan.</summary>
@@ -206,7 +394,8 @@ public class AccessSeatFloorTests
     public void The_edge_of_a_seat_is_measured_at_its_own_floor(bool otherFirst, bool cut)
     {
         string id = $"e{(otherFirst ? "o" : "s")}{(cut ? "c" : "w")}", alone = Use(id + "1", 0, 0, false, false, cut, true, Cal.Shipped, true);
-        Assert.Contains("NpcWallUnmeasured", alone, StringComparison.Ordinal);
+        // Without walking ground here the wall at a substitute point cannot explain a failed approach.
+        Assert.Contains(cut ? "EntryBandUnmeasured" : "NpcWallUnmeasured", alone, StringComparison.Ordinal);
         Assert.Equal(alone, Use(id + "2", 0, 0, true, otherFirst, cut, true, Cal.Shipped, true));
     }
 

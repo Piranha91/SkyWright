@@ -169,8 +169,8 @@ public class AccessCase4BarrierTests
                      .Npc(1, (1, Ok(Step.Completion)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 1, 0, 1), run);
-        else if (half == Half.Npc) // NPCs come round the screen, so it is not named; how far off its navmesh an NPC sits down is not measured in this file
-            s.CheckNoNpcLoss(run, notAssessed: ["NPC-ACCESS|sit|chair01|npcs-in-room|-: NotAssessed at WalkingGroundAtUsePoint: EntryBandUnmeasured"]);
+        else if (half == Half.Npc) // The walk goes round the screen. The calibration leaves completion open.
+            s.CheckNoNpcLoss(run, judged: ["NPC-ACCESS|sit|chair01|npcs-in-room|-: Accessible at SweepIntoSeat"]);
         else
             s.Check(half, new Expect().Warnings(0)
                      .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(screen)), ("mod", plugin.FileName), ("target", s.Name(chair))))),
