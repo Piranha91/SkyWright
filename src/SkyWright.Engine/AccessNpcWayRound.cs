@@ -436,7 +436,7 @@ sealed partial class NpcAccessRun
     static NotAssessedReason NotSettledThen(NotAssessedReason why, string then) => why.Code != NotAssessedCode.NpcWayRoundUnmeasured ? why
         : NotAssessedReason.Of(why.Code, ("then", char.ToUpperInvariant(then[0]) + then[1..]), ("object", why.Parts["object"]), ("target", why.Parts["target"]));
 
-    /// <summary>One leg of a walk that something stands across: where its NPC started, the door it came into the leg's room by (null: it started there), its room, the way, what stands there and the reference it leads to (whose own shape is left out).</summary>
+    /// <summary>One leg of a walk that something stands across: where its NPC started, the door it came into the leg's room by (null: it started there), its room, the way, what stands there and the reference it leads to.</summary>
     sealed record CutLeg(AccessStart Start, (string Cell, Vector3 At) From, (string Cell, FormKey Door, Vector3 Landing)? Through, string Cell, AccessNpcGround Ground, IReadOnlyList<Vector3> Way, IReadOnlyList<(int Object, float From, float To)> By, FormKey To);
 
     /// <summary>One leg of a walk with every short way found on it, whatever stands there: where its NPC started, the door it came by, the reference it leads to and, where that is a door, the passage through it.</summary>
@@ -470,10 +470,19 @@ sealed partial class NpcAccessRun
             }
             // what stood on a leg's very way before: null where it did not lie on the linked navmesh of then
             IReadOnlyList<(int Object, float From, float To)>? Then(string cell, FormKey to, IReadOnlyList<Vector3> way) =>
-                Ground(from.Key, cell, w.Walker) is { } g ? g.Across(way, g.Scene.Refs.FirstOrDefault(r => r.Key == to)?.Index ?? -1, plannedHere: false) : null;
+                Ground(from.Key, cell, w.Walker) is { } g ? g.Across(way, ApproachException(c, g, to), plannedHere: false) : null;
+            // Judge the same end on the final leg, including after a change to an earlier room.
+            // The same placement can keep its stand while the target marker moves.
+            bool SameEnd(AccessStart start, FormKey to, Vector3 at)
+            {
+                if (to != goal || c.TargetKind != AccessTargetKind.Furniture) return true;
+                if (m.Strict is not { } before || before.Failed is not null && before.Failed != strict.Failed) return false;
+                return strict.UsedAt.Any(now => now.At == at && now.From.Contains(start)
+                    && before.UsedAt.Any(old => old.At == at && old.Marker == now.Marker && old.Side == now.Side && old.From.Contains(start)));
+            }
             var clearThen = new Dictionary<WalkedLeg, bool>(ReferenceEqualityComparer.Instance);
             bool ClearThen(WalkedLeg x) => clearThen.TryGetValue(x, out bool known) ? known : clearThen[x] =
-                (x.Leads is not { } d || LedThere(from.Key, arm, d, w.Walker)) && x.Ways.Any(way => Then(x.Cell, x.To, way) is { Count: 0 });
+                (x.Leads is not { } d || LedThere(from.Key, arm, d, w.Walker)) && x.Ways.Any(way => SameEnd(x.Start, x.To, way[^1]) && Then(x.Cell, x.To, way) is { Count: 0 });
             // whether before, by the same start, the same doors and the same target, one connected route by such ways goes through this leg, with nothing on any leg of it
             bool OpenAllAlong(CutLeg leg)
             {
@@ -501,7 +510,7 @@ sealed partial class NpcAccessRun
                 try
                 {
                     stood = Then(leg.Cell, leg.To, leg.Way);
-                    openBefore = stood is { Count: 0 } && OpenAllAlong(leg);
+                    openBefore = stood is { Count: 0 } && SameEnd(leg.Start, leg.To, leg.Way[^1]) && OpenAllAlong(leg);
                     sameGround = then?.Along(leg.Way) is { } was && leg.Ground.Along(leg.Way) is { } now && was.Count == now.Count && was.Zip(now).All(x => MathF.Abs(x.First.Z - x.Second.Z) <= 0.5f);
                 }
                 catch (Exception ex) when (Fault(ex)) { return Unread(ex); }
@@ -576,6 +585,11 @@ sealed partial class NpcAccessRun
         return view.CellOf(key) is { } home && Ground(arm, home, walker)?.Scene.Refs.FirstOrDefault(r => r.Key == key) is { } here ? [(home, V(here.Position))] : [];
     }
 
+    // The approach must clear the seat itself. Only the later sweep into the seat leaves it out.
+    static int? ApproachException(AccessCandidateUse use, AccessNpcGround g, FormKey to) =>
+        use.TargetKind == AccessTargetKind.Furniture && to == FormKey.Factory(use.Use.Target)
+            ? null : g.Scene.Refs.FirstOrDefault(r => r.Key == to)?.Index;
+
     /// <summary>Whether an NPC of one start gets to the use along short ways nothing stands across, room after room; each leg it is credited with that something stands across is added to <paramref name="cut"/>.
     /// The look goes on through every room of the journey, past a leg that something stands across: the rooms are those of the doors the strict walk went through, each looked at once.
     /// Where a leg's short way was not found, it is neither open nor cut, and every leg with a way found is added to <paramref name="walked"/>.</summary>
@@ -591,7 +605,17 @@ sealed partial class NpcAccessRun
             var got = Reach(cell, at); var there = samples.Where(got.Contains).ToList();
             return there.Count == 0 ? [] : [G(cell).GroundUnder(place) ? place : there.Select(k => G(cell).Samples[k].P).OrderBy(p => Vector3.DistanceSquared(p, place)).First()];
         }
-        List<Vector3> AtUse(string cell, Vector3 at) => cell != w.Cell ? [] : [.. strict.UsedAt.SelectMany(u => Ends(cell, at, u.At, u.Samples))];
+        List<Vector3> AtUse(string cell, Vector3 at)
+        {
+            if (cell != w.Cell) return [];
+            if (c.TargetKind != AccessTargetKind.Furniture)
+                return [.. strict.UsedAt.SelectMany(u => Ends(cell, at, u.At, u.Samples))];
+            // The walk ends at the stand. A nearby sample is not that stand, and a
+            // sample reached by a different start cannot complete this walk.
+            var reached = Reach(cell, at);
+            return [.. strict.UsedAt.Where(u => u.From.Contains(start) && u.Samples.Any(reached.Contains) && G(cell).GroundUnder(u.At))
+                                   .Select(u => u.At).Distinct()];
+        }
         List<Vector3> AtDoor(string cell, Vector3 at, FormKey door, Vector3 here) => Ends(cell, at, here, G(cell).BeforeDoor(door, here, AccessPass.Strict));
         // the doors that lead on to the use, from the last one back
         var on = new HashSet<FormKey>();
@@ -605,7 +629,8 @@ sealed partial class NpcAccessRun
         Vector3 Begin(string cell, Vector3 at) => G(cell).GroundUnder(at) ? at : G(cell).StartAt(at, AccessPass.Strict).Select(k => G(cell).Samples[k].P).OrderBy(p => Vector3.DistanceSquared(p, at)).Append(at).First();
         bool Leg((string Cell, Vector3 At) from, (string, FormKey, Vector3)? through_, string cell, Vector3 at, Vector3 end, FormKey to, (string, FormKey, Vector3)? leads = null)
         {
-            var g = G(cell); int except = g.Scene.Refs.FirstOrDefault(r => r.Key == to)?.Index ?? -1;
+            var g = G(cell);
+            int? except = ApproachException(c, g, to);
             // every short way that something stands across is kept: what stands on the first says nothing of what stands on another
             var ways = g.ShortWays(Begin(cell, at), end, except); bool open = ways.Count > 0;
             if (open) walked.Add(new(start, from, through_, cell, to, leads, ways));

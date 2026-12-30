@@ -70,8 +70,9 @@ public static class AccessJoinFile
     /// 11: furniture keeps the record and model for each entry. Earlier results could use the wrong action or lose an omitted entry field.
     /// 12: entry reasons keep the animation. Earlier results could identify a bed from a lying-down marker alone.
     /// 13: reaching a furniture entry can be proved on continuous walking ground between the sampled points.
-    /// 14: an NPC's movement takes account of the winning collision layers of individual mesh bodies.</summary>
-    public const int SchemaVersion = 14;
+    /// 14: an NPC's movement takes account of the winning collision layers of individual mesh bodies.
+    /// 15: the short way to a seat ends at the same stand as the measured approach.</summary>
+    public const int SchemaVersion = 15;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";

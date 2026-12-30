@@ -12,6 +12,46 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 public class AccessWayRoundTests
 {
     const string Code = "NpcWayRoundUnmeasured";
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public void A_short_walk_ends_where_the_NPC_stands_before_entering_the_seat(int obstacle, bool reverse)
+    {
+        using var s = new Scene((reverse ? "West" : "East") + obstacle);
+        var hall = s.BuildHall(outsideDoor: false);
+        var m = s.F.Master;
+        var centre = reverse ? new Vector3(323, 247, 0) : new Vector3(672, 256, 0);
+        Vector3 Here(int x, int y) => centre + (reverse ? -1 : 1) * new Vector3(x, y, 0);
+        var model = s.F.Chair();
+        var seat = s.L(m.Place(hall, model, centre, reverse ? 0 : MathF.PI), "chair");
+        s.Focus(seat);
+        s.L(m.Actor(hall, s.F.Npc("Visitor").Npc, Here(-384, -159)), "visitor");
+        // In this calibration the front edge is at -25 and the stand at -47. Halfway
+        // from the actor the two straight lines miss one another by 11 units.
+        var mod = s.F.Plugin("Post");
+        // Same stand, different sweep. Earlier access to another marker cannot establish
+        // that the way to this particular entry was open before.
+        if (obstacle == 3)
+            s.F.OverrideChair(mod, model, "Deeper", [new FixtureEntry(new Vector3(0, -20, 34), 0, "Sit", "Front")]);
+        var box = s.L(mod.Solid(hall, Here(-192, obstacle switch { 0 => 64, 1 => -92, _ => -103 }), new Vector3(8, 8, 180)), "post");
+        var run = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]));
+        var found = Assert.Single(run.Uses, u => s.InFocus(u.Use.Target));
+        if (obstacle >= 2)
+        {
+            Assert.Equal("NotAssessed at OnTheWay: " + Code, Said(found.Outcome));
+            Assert.Equal(s.Name(box), found.Outcome.Reason!.Parts["object"]);
+            Assert.Equal(obstacle == 2, found.Outcome.Reason.Parts.ContainsKey("mod"));
+            Assert.Equal(obstacle == 3, found.Outcome.Reason.Parts.ContainsKey("change"));
+        }
+        else Assert.Equal("Accessible at Completion", Said(found.Outcome));
+    }
     /// <summary>Where the middle of a lane lies in the room.</summary>
     static readonly Vector2 Mid = new(800, 900);
     static readonly float[] Along = [-768, -512, -256, -77, 0, 77, 256, 512, 768], AlongWays = [-768, -512, -256, -160, 0, 160, 256, 512, 768];

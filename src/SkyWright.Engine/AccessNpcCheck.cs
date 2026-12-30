@@ -98,8 +98,11 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
     public NotAssessedReason? Beside { get; init; }
     /// <summary>That the target stands off the navmesh, whatever this walk stops at: said beside any other reason the use is not settled for.</summary>
     public NotAssessedReason? OffNavmesh { get; init; }
-    /// <summary>For a use the strict body gets to: each place it is credited at, with the samples it is walked to there.</summary>
-    public IReadOnlyList<(Vector3 At, IReadOnlyList<int> Samples)> UsedAt { get; init; } = [];
+    /// <summary>The ends this body reached. Keep each entry paired with the starts proved for
+    /// that entry. A change of marker can leave the stand in exactly the same place.</summary>
+    internal sealed record WalkEnd(Vector3 At, IReadOnlyList<int> Samples, IReadOnlyList<AccessStart> From,
+                                   Vector3? Marker = null, string? Side = null);
+    public IReadOnlyList<WalkEnd> UsedAt { get; init; } = [];
     /// <summary>The starts at which no body has a place to stand (a solid stands there, or no navmesh lies under them): where the game
     /// puts an NPC there is not known, so nothing it can or cannot reach is.</summary>
     public IReadOnlySet<AccessStart> NoPlace { get; init; } = new HashSet<AccessStart>();
@@ -1331,7 +1334,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 // no place at any walk's height: whatever a walk met on the way to a spot far over or under the marker says nothing of the way to the marker
                 : offLevel ? pass == AccessPass.Generous ? new(null, AccessStep.Start, null, []) : new(AccessStep.WalkingGroundAtUsePoint, AccessStep.WalkingGroundAtUsePoint, otherLevel, [])
                 : SeatSteps();
-            NpcStepResult SeatSteps() { var at = new List<(Vector3, IReadOnlyList<int>)>(); return Steps(ground, view, target, seat!, stands, senseOpen, reach, pass, ReachWith, actorWord, at) with { UsedAt = at }; }
+            NpcStepResult SeatSteps() { var at = new List<NpcStepResult.WalkEnd>(); return Steps(ground, view, target, seat!, stands, senseOpen, reach, pass, ReachWith, actorWord, at) with { UsedAt = at }; }
             // one place at the walk's height among others: a walk that gets to it counts, one that does not is no loss
             if (otherLevel is not null) r = pass == AccessPass.Generous ? r with { Failed = null } : r.Failed is null ? r : r with { Why = r.Why ?? otherLevel };
             // plan 13.21 (1): a walk the depth budget stopped leaves a failed use open in both passes, whatever arrivals the
@@ -1973,7 +1976,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
         var up = point.Of(pass);
         var by = reach[pass].Where(r => up.Any(r.Reach.Contains)).Select(r => r.Start).Distinct().OrderBy(s => s.Kind).ThenBy(s => s.Subject, StringComparer.Ordinal).ToList();
-        if (by.Count > 0) return new(null, point.Last, null, by) { UsedAt = [(point.To ?? point.At, up)] };
+        if (by.Count > 0) return new(null, point.Last, null, by) { UsedAt = [new(point.To ?? point.At, up, by)] };
         // at a marker whose own walking ground is reached and on which the body finds no room, the body room is what fails
         bool atGround = reach[pass].Any(r => point.Near.Any(r.Reach.Contains));
         var failed = point.Kind == AccessTargetKind.IdleMarker && point.OnNavmesh && up.Count == 0 && atGround ? AccessStep.BodyRoomAtEntry
@@ -1990,7 +1993,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                                           point.To is null ? null : point.Near, use: failed == AccessStep.BodyRoomAtEntry ? AccessUsePointWords.Reached : NotAssessedReason.AtUse));
         // the marker's ground is walked to and it is the room there that fails: from where, and to what
         List<int> near = [.. point.Near.Where(k => reach[pass].Any(r => r.Reach.Contains(k)))];
-        return new(failed, failed, why, []) { WalkedFrom = [.. reach[pass].Where(r => near.Any(r.Reach.Contains)).Select(r => r.Start).Distinct()], UsedAt = [(point.To ?? point.At, near)] };
+        var from = reach[pass].Where(r => near.Any(r.Reach.Contains)).Select(r => r.Start).Distinct().ToList();
+        return new(failed, failed, why, []) { WalkedFrom = from, UsedAt = [new(point.To ?? point.At, near, from)] };
     }
 
     /// <summary>One way into a seat from one side: the side's word, whether a marker allows it, the point at the seat's own
@@ -2140,7 +2144,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// failure; a side open or narrowed earns nothing and leaves the use open. <paramref name="usedAt"/> is given the entries the body gets furthest at, with the ground it is walked to there.</summary>
     NpcStepResult Steps(AccessNpcGround g, IAccessArmView view, FormKey target, AccessSeatFacts seat, List<SeatApproach> stands, bool senseOpen,
                         Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach, AccessPass pass,
-                        Func<AccessPass, AccessPass?, bool?, bool, IReadOnlySet<int>> reachWith, string actor, List<(Vector3, IReadOnlyList<int>)> usedAt)
+                        Func<AccessPass, AccessPass?, bool?, bool, IReadOnlySet<int>> reachWith, string actor, List<NpcStepResult.WalkEnd> usedAt)
     {
         bool strict = pass == AccessPass.Strict;
         int seatRef = seat.Ref;
@@ -2206,7 +2210,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             }
             if (got < 3) blocked.Add((a, stop, got)); else works ??= a;
             if (got > best) { best = got; from.Clear(); usedAt.Clear(); }
-            if (got == best) { from.AddRange(by); usedAt.Add((a.Edge, near)); }
+            if (got == best) { from.AddRange(by); usedAt.Add(new(a.Stand, near, by, a.Marker, a.Side)); }
         }
         var reachedFrom = from.Distinct().OrderBy(s => s.Kind).ThenBy(s => s.Subject, StringComparer.Ordinal).ToList();
         if (best == 3)
