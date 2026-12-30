@@ -153,6 +153,22 @@ public class AccessUnsettledBoxTests(ITestOutputHelper output)
         var x = Run([over, low], cal: HeadRoom.Given()); if (clear) Assert.Equal("Accessible", x.Short); else Withheld(x, bothUnsettled ? 1 : 0);
     }
 
+    /// <summary>A wall 100 high that ends at 500, with a way round it, and against it something of one height that ends there too: nothing, a solid, or a box nobody measured. What each gives, and by whom the wall was put there, is told apart.
+    /// With a mod's wall the way round it is not measured, whatever stands before it. With the master's own wall a solid 50 high takes nothing from the walk and an unsettled box of that height does: a way is credited only where no such box
+    /// is met, one low enough to step over as well. That is a limit of this check, and no finding about the way round. A mod's solid 100 high before the master's wall is itself what the way round is not measured for.</summary>
+    [Theory, MemberData(nameof(Ways))]
+    public void What_stands_before_a_wall_with_a_way_round_is_told_apart_by_kind_height_and_owner(float turn, float x, float y, float ix, float iy)
+    {
+        var w = (turn, x, y, ix, iy);
+        foreach (bool own in new[] { true, false })
+        {
+            string At(string what, params Thing[] more) { var u = Run([Wall(end: 500) with { Own = own }, .. more], w); output.WriteLine($"Y500 turn {turn} {(own ? "master" : "mod")} wall, {what}: {u.Short}, rows {u.Rows}, warnings {u.Warnings}"); return u.Short; }
+            string without = own ? "Accessible" : "NotAssessed NpcWayRoundUnmeasured";
+            Assert.Equal((without, without, own ? "NotAssessed NpcBoxUnsettled" : without), (At("nothing"), At("solid 50", Step(50, 500) with { Solid = true }), At("unsettled 50", Step(50, 500))));
+            Assert.Equal(("NotAssessed NpcWayRoundUnmeasured", own ? "NotAssessed NpcBoxUnsettled" : without), (At("solid 100", Step(100, 500) with { Solid = true }), At("unsettled 100", Step(100, 500))));
+        }
+    }
+
     /// <summary>The room with boxes standing is laid over the room without them. Beside a box and far from one it says what the same room built from nothing says: what stops either body at a place and on a line, what stands
     /// across a way, and what is reached.</summary>
     [Theory, InlineData(false), InlineData(true)]
