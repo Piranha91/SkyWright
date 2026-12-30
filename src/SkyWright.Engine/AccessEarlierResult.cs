@@ -43,6 +43,8 @@ public static class AccessEarlierResult
         if (r.Kind != AccessCheckKind.NpcAccess) return (null, Lead + "its result file is not one of the NPC check.");
         if (r.ComparisonContradicted) return (null, Lead + "its result file contradicts itself: it says that nothing was compared and holds answers all the same.");
         if (!r.Implemented) return (null, Lead + "that scan did not carry out the NPC check.");
+        if (r.NeedsNewNpcScan()) return (null, AccessJoinFile.EarlierNpcVersion(r.Configuration?.ModelVersion));
+        if (r.Configuration?.Setup is null) return (null, Lead + "its result file is missing the movement setup.");
         // what the comparison reads of it is read here once, so a part that is missing shows before anything is answered from it
         try
         {

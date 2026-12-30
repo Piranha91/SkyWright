@@ -321,6 +321,71 @@ public class AccessJoinFileTests
         Assert.Null(AccessJoinFile.TotalsDisagreement(playerOut));
     }
 
+    [Theory]
+    [InlineData("access-model-32")]
+    [InlineData("another-model")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Packaging_a_scan_again_cannot_turn_an_old_or_unidentified_NPC_result_into_a_current_one(string? version)
+    {
+        var player = PlayerFile(PlayerResult());
+        var current = NpcFile(NpcResult(wallGone: true));
+        var fresh = AccessJoinStep.Make(current, player, []);
+        Assert.True(fresh.Join.Verified);
+        Assert.NotNull(AccessEarlierResult.Of(current.ResultText!).Result);
+        var before = Both();
+        var earlier = AccessJoinFile.Write(before);
+        var measured = AccessJoinStep.Recheck(earlier, current, player).Saved!.Recheck;
+        var npc = before.Join.Rows.Where(r => r.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+        Assert.Contains(npc, r => measured.Rows[r.Identity].Use == UseStatus.WorksAgain);
+
+        // The identical result, with just the version changed or removed. The wall is gone in these bytes too.
+        var json = JsonNode.Parse(current.ResultText!)!;
+        var config = json["configuration"]!.AsObject();
+        if (version is null) Assert.True(config.Remove("modelVersion"));
+        else config["modelVersion"] = version;
+        var file = current with { ResultText = json.ToJsonString() };
+        var saved = AccessJoinStep.Make(file, player, []);
+        var held = saved.Receipts[0];
+        bool missing = string.IsNullOrEmpty(version);
+        Assert.Equal(missing ? "This scan did not record which version of the NPC check it used, so scan the same mods again."
+                             : "This scan used a different version of the NPC check, so scan the same mods again.", held.Why);
+        Assert.NotEqual(AccessProgramState.Ran, held.State);
+        Assert.Equal((version ?? "", current.ResultPath, current.ResultSha256), (held.EvidenceVersion, held.ResultPath, held.ResultSha256));
+        Assert.Equal((null, 1), (saved.Join.Totals.NpcImpacts, saved.Join.Totals.PlayerImpacts));
+        Assert.Null(saved.CombinedWarnings);
+        Assert.Null(saved.Join.NpcConfiguration);
+        Assert.Empty(saved.Join.NpcCoverage);
+        Assert.Equal(AccessCheckKind.PlayerAccess, Assert.Single(saved.Join.Checks));
+        Assert.Equal(AccessCheckKind.PlayerAccess, Assert.Single(saved.Join.Rows).Use.Kind);
+        Assert.Null(AccessJoinFile.TotalsDisagreement(saved));
+        Assert.Equal(held, AccessJoinFile.Read(AccessJoinFile.Write(saved)).Saved!.Receipts[0]);
+
+        var later = AccessJoinStep.Recheck(earlier, file, player).Saved!;
+        Assert.Equal(held, later.Receipts[0]);
+        Assert.NotNull(later.Recheck.Refusal);
+        Assert.All(npc, r => Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured),
+            (later.Recheck.Rows[r.Identity].Cause, later.Recheck.Rows[r.Identity].Use)));
+        Assert.DoesNotContain(later.Recheck.Warnings, w => w.Cleared);
+        var other = Assert.Single(before.Join.Rows, r => r.Use.Kind == AccessCheckKind.PlayerAccess);
+        Assert.Equal(CauseStatus.StillBlocks, later.Recheck.Rows[other.Identity].Cause);
+
+        // Nor is this a scan with zero warnings that can be the basis of a later comparison.
+        string why = missing ? "The earlier scan did not record which version of the NPC check it used, so scan that load order again before comparing its warnings."
+                             : "The earlier scan used a different version of the NPC check, so scan that load order again before comparing its warnings.";
+        var raw = AccessEarlierResult.Of(file.ResultText!);
+        Assert.Null(raw.Result);
+        Assert.Equal(why, raw.Why);
+        var off = PlayerFile(null, AccessProgramState.Skipped);
+        var alone = AccessJoinStep.Make(file, off, []);
+        Assert.Null(alone.Join.Totals.NpcImpacts);
+        Assert.Empty(alone.Join.Checks);
+        Assert.Empty(alone.Join.KeepsAccess);
+        Assert.Empty(alone.Join.ClearInRoom ?? []);
+        Assert.Empty(alone.Join.Warnings);
+        Assert.Equal(why, AccessJoinStep.Recheck(AccessJoinFile.Write(alone), current, off).Refusal);
+    }
+
     [Fact]
     public void A_result_that_ran_but_left_no_file_or_an_unreadable_one_is_stated_and_never_read_as_no_loss()
     {
@@ -339,6 +404,30 @@ public class AccessJoinFileTests
         Assert.Empty(neither.Join.Warnings);
         Assert.Null(neither.CombinedWarnings);
         Assert.StartsWith("Neither access check is in this view", neither.Join.View);
+    }
+
+    [Theory]
+    [InlineData("setup")]
+    [InlineData("calibrationSha256")]
+    [InlineData("markerTableSha256")]
+    [InlineData("shapes")]
+    [InlineData("notAssessed")]
+    public void A_current_version_does_not_make_a_damaged_NPC_result_usable(string missing)
+    {
+        var file = NpcFile(NpcResult(wallGone: true));
+        var json = JsonNode.Parse(file.ResultText!)!;
+        Assert.True((missing == "notAssessed" ? json["coverage"]![0]! : json["configuration"]!).AsObject().Remove(missing));
+        var broken = file with { ResultText = json.ToJsonString() };
+        var player = PlayerFile(PlayerResult());
+        var saved = AccessJoinStep.Make(broken, player, []);
+        Assert.Equal(AccessProgramState.Failed, saved.Receipts[0].State);
+        Assert.Contains("could not be read as an access result", saved.Receipts[0].Why);
+        Assert.Equal((null, 1), (saved.Join.Totals.NpcImpacts, saved.Join.Totals.PlayerImpacts));
+        Assert.Equal(saved.Receipts[0], AccessJoinFile.Read(AccessJoinFile.Write(saved)).Saved!.Receipts[0]);
+        Assert.Null(AccessEarlierResult.Of(broken.ResultText!).Result);
+        var later = AccessJoinStep.Recheck(Earlier(), broken, player).Saved!.Recheck;
+        Assert.DoesNotContain(later.Warnings, w => w.Cleared);
+        Assert.DoesNotContain(later.Rows.Values, row => row.Use == UseStatus.WorksAgain);
     }
 
     [Fact]

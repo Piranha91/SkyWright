@@ -89,6 +89,13 @@ public static class AccessJoinFile
         + @"|The (?:NPC|player) check's counts of interactions not settled are missing from the saved access findings file, so nothing in the file is read; make the bundle again to write it\."
         + @"|The joined access file counts -?\d+ interactions not settled for the reason \w+ and lists at least \d+, so its counts are wrong; run the scan again\.)\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Singleline);
 
+    internal static string NpcVersionProblem(string? version) => string.IsNullOrWhiteSpace(version)
+        ? "did not record which version of the NPC check it used" : "used a different version of the NPC check";
+
+    /// <summary>Why the NPC result of a scan packaged by this version cannot be the basis for a comparison.</summary>
+    public static string EarlierNpcVersion(string? version) =>
+        $"The earlier scan {NpcVersionProblem(version)}, so scan that load order again before comparing its warnings.";
+
     internal const string NoneCompared = "No NPC warnings were compared or marked fixed.";
     /// <summary>What is said when the earlier scan's folder holds other results than the ones that were opened and chosen.</summary>
     public static string EarlierChanged(string folder) => $"The earlier scan in {folder} changed after you opened it. {NoneCompared} Open those results again, then start a new scan.";
@@ -344,10 +351,13 @@ public static class AccessJoinStep
     static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
 
     /// <summary>The receipt the join reads and the summary the file keeps. A program that ran but left no file is absent; a
-    /// file that is not an access result is failed; neither is ever read as a result without losses.</summary>
-    static (AccessReceipt Receipt, AccessJoinReceipt Summary) Receipt(AccessCheckFile f)
+    /// file that is not an access result is failed. An incompatible NPC result keeps its origin and any version it
+    /// named, never its rows or counts. A recheck also needs to tell why its earlier warnings have no answer.</summary>
+    static (AccessReceipt Receipt, AccessJoinReceipt Summary, AccessSentence? Refusal) Receipt(AccessCheckFile f)
     {
         var state = f.State;
+        AccessSentence? refusal = null;
+        string? incompatible = null;
         string? why = f.Why;
         AccessCheckResult? result = null;
         if (state == AccessProgramState.Ran)
@@ -359,33 +369,55 @@ public static class AccessJoinStep
             }
             else
             {
-                try { result = AccessJson.Read<AccessCheckResult>(f.ResultText); }
-                catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException) { }
+                try
+                {
+                    var read = AccessJson.Read<AccessCheckResult>(f.ResultText);
+                    // A current scan must have everything needed to identify its measurements, even when it
+                    // found no repair. The join writes this identity and the recheck reads it to check repairs.
+                    if (read is { Kind: AccessCheckKind.NpcAccess, Configuration: { } cfgRead } && !read.NeedsNewNpcScan())
+                        _ = cfgRead.Canonical();
+                    result = read;
+                }
+                catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { }
                 if (result is not { Implemented: true, Uses: not null, Coverage: not null, BaseAnswers: not null })
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} could not be read as an access result, so its uses are not in this view.";
                 else if (result.Kind != f.Kind)
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} holds the {Name(result.Kind)}'s result, so the {Name(f.Kind)}'s uses are not in this view.";
+                else if (result.NeedsNewNpcScan())
+                {
+                    incompatible = result.Configuration?.ModelVersion;
+                    string problem = AccessJoinFile.NpcVersionProblem(incompatible);
+                    why = $"This scan {problem}, so scan the same mods again.";
+                    refusal = result.Configuration is null
+                        ? new("The later NPC result does not name the configuration it ran on.", AccessConfigurationIdentity.SideBySideOpen)
+                        : new($"The later scan {problem}.", "A change in the check could explain a difference in the warnings.");
+                    state = AccessProgramState.Incompatible;
+                }
                 else if (AccessStanding.Contradiction(result) is { } wrong)
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} {wrong}. It was changed or is damaged, so its uses are not in this view; scan the same mods again.";
-                if (why is not null) (state, result) = (AccessProgramState.Failed, null);
+                if (why is not null)
+                {
+                    if (state == AccessProgramState.Ran) state = AccessProgramState.Failed;
+                    result = null;
+                }
             }
         }
         var cfg = result?.Configuration;
         string baseline = cfg?.Arms is { } arms ? AccessPreviousState.OfArm(arms.PreviousArm).Key : "";
         string setup = cfg is null ? "" : cfg.Setup.Setup?.Name ?? "a setup that was not identified";
-        string version = cfg?.ModelVersion ?? "";
+        string version = cfg?.ModelVersion ?? incompatible ?? "";
         var receipt = new AccessReceipt(f.Kind, state, result, f.Arm, f.InputDigest, baseline, setup, version) { Arms = cfg?.Arms, NotInThisVersion = f.NotInThisVersion };
         var summary = new AccessJoinReceipt(f.Kind, state, f.Arm, f.InputDigest, baseline, setup, version, f.ReceiptId, f.Program, f.ProgramSha256,
                                             f.ResultPath, f.ResultSha256, state == AccessProgramState.Ran ? null : why);
-        return (receipt, summary);
+        return (receipt, summary, refusal);
     }
 
     /// <summary>The saved join of the two results and the other checks' rows. <paramref name="noOtherRows"/>: one sentence saying why
     /// there are none, when there are none.</summary>
     public static AccessJoinSaved Make(AccessCheckFile npc, AccessCheckFile player, IReadOnlyList<OtherCheckRow> otherRows, AccessNames? names = null, string? noOtherRows = null)
     {
-        var (n, ns) = Receipt(npc);
-        var (p, ps) = Receipt(player);
+        var (n, ns, _) = Receipt(npc);
+        var (p, ps, _) = Receipt(player);
         var join = AccessJoin.Join(n, p, otherRows, names);
         return new AccessJoinSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.JoinKind, join, [ns, ps],
                                    join.Verified ? join.Totals.Warnings - join.Totals.HostedElsewhere : null, join.Verified ? AccessJoinFile.Verified : join.CheckViews.Count > 0 ? AccessJoinFile.RefusedLabel
@@ -403,9 +435,11 @@ public static class AccessJoinStep
     {
         var earlier = AccessJoinFile.Read(earlierText);
         if (earlier.Saved is null) return new(null, earlier.Refusal);
-        var (n, ns) = Receipt(npc);
-        var (p, ps) = Receipt(player);
         var before = earlier.Saved.Join;
+        if (before.Checks.Count == 0 && earlier.Saved.Receipts.FirstOrDefault(r => r is { Kind: AccessCheckKind.NpcAccess }) is { State: AccessProgramState.Incompatible } old)
+            return new(null, AccessJoinFile.EarlierNpcVersion(old.EvidenceVersion));
+        var (n, ns, versionRefusal) = Receipt(npc);
+        var (p, ps, _) = Receipt(player);
         if (before.CheckViews.Count > 0) return new(null, AccessJoinFile.EarlierNotJoined);
         // an answer rests on the rows of its warning, so a row that is gone or stands under none would be a repair nobody measured
         if (AccessJoinFile.TotalsDisagreement(earlier.Saved) is not null) return new(null, AccessJoinFile.EarlierContradicts);
@@ -416,7 +450,7 @@ public static class AccessJoinStep
             if (now?.NothingCompared is { } nothing) return new(null, nothing);
         }
         // a result that names no configuration identity is not compared as if it were the same one (AccessRecheck.Refusal)
-        AccessSentence? unnamed = null;
+        AccessSentence? unnamed = versionRefusal;
         AccessCheckResult? Named(AccessReceipt now, AccessConfigurationIdentity? then)
         {
             if (now.State != AccessProgramState.Ran || now.Result is not { } result) return null;

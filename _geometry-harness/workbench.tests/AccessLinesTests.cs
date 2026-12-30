@@ -280,6 +280,53 @@ public class AccessLinesTests
 
     static AccessCheckFile Npc(AccessProgramState state, string why) => AccessSaved.NotRun(AccessCheckKind.NpcAccess, state, why);
 
+    [Fact]
+    public void A_reopened_comparison_never_marks_a_chair_clear_from_a_different_version_of_the_NPC_check()
+    {
+        var one = ResultBuilder.Npc("000A01"); var two = ResultBuilder.Npc("000A02");
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null),
+            [one.Target] = new("Noble Chair", null), [two.Target] = new("Noble Chair", null) });
+        var off = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        var before = new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config())
+            .Lost(one, new Rep([AccessSaved.Wall])).Lost(two, new Rep([AccessSaved.Wall])).Build();
+        var earlier = AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, before), off, [], names);
+        string warning = Assert.Single(earlier.Join.Warnings).FindingId;
+        IReadOnlyList<AccessLine> Read(AccessCheckResult result)
+        {
+            var file = AccessSaved.File(AccessCheckKind.NpcAccess, result);
+            var saved = AccessJoinStep.Make(file, off, [], names);
+            var checkedAgain = AccessJoinStep.Recheck(AccessJoinFile.Write(earlier), file, off, names: names).Saved!;
+            using var f = AccessSaved.Bundle(AccessJoinFile.Write(saved), playerRan: false);
+            System.IO.File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), AccessJoinFile.WriteRecheck(checkedAgain));
+            var view = AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!;
+            Assert.False(Assert.Single(view.Recheck!.Warnings).Cleared);
+            return AccessLines.Of(view, Nothing);
+        }
+
+        // Only the first chair was measured again. The missing row for the second chair proves no repair.
+        var later = new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Accessible(one).Build();
+        var said = Read(later).Where(l => l.Finding == warning).Select(l => l.Text).ToList();
+        Assert.Contains(said, s => s.Contains("clear again") && s.Contains("1 is not settled"));
+        Assert.Contains(said, s => s.Contains("walk to Noble Chair in Great Hall again") && s.Contains("00000A01"));
+        Assert.Contains(said, s => s.Contains("no result for Noble Chair") && s.Contains("00000A02"));
+
+        var old = Read(later with { Configuration = later.Configuration! with { ModelVersion = "access-model-32" } });
+        Assert.DoesNotContain(old, l => l.Finding == warning || l.Text.Contains("clear again"));
+        Assert.Single(old, l => l.Text == "This scan used a different version of the NPC check, so scan the same mods again.");
+        Assert.Contains(old, l => l.Text.Contains("No NPC warnings were compared or marked fixed."));
+    }
+
+    [Theory]
+    [InlineData(true, "This scan used a different version of the NPC check, so scan the same mods again.")]
+    [InlineData(false, "This scan did not record which version of the NPC check it used, so scan the same mods again.")]
+    public void Reopening_a_scan_keeps_the_reason_for_a_fresh_NPC_check_in_place_of_a_clear_count(bool identified, string why)
+    {
+        var clear = AccessSaved.NpcResultClear();
+        var unusable = clear with { Configuration = identified ? clear.Configuration! with { ModelVersion = "access-model-32" } : null };
+        Assert.Equal([AccessLines.Heading, why, AccessSaved.PlayerSkipped],
+            Reopened(AccessSaved.File(AccessCheckKind.NpcAccess, unusable), "completed", null, "2026-12-24T17:42:24Z"));
+    }
+
     /// <summary>The five states an NPC check can end in, each with the whole text a reopened scan shows for it. What decides is the
     /// receipt's status with its reason: a check that was off and one the scan never got to both have no start time.</summary>
     [Fact]

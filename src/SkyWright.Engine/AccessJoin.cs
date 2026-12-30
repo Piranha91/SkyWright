@@ -81,6 +81,7 @@ public static class AccessJoin
         AccessProgramState.Stopped => "was stopped before it finished",
         AccessProgramState.NotStarted => "had not started when the scan ended",
         AccessProgramState.Stale => "holds a result saved for other inputs",
+        AccessProgramState.Incompatible => "left a result this version of SkyWright cannot use",
         AccessProgramState.Absent => "left no result",
         AccessProgramState.Failed => "failed",
         _ => "ran",

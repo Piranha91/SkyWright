@@ -5,11 +5,11 @@ namespace RunControl;
 
 /// <summary>The access join step of `bundle` (plan 2.9 "The join", 2.10) on bundle folders built by hand: every state of each
 /// check, the saved file and its manifest rows, the verifier's rule, the recheck against an earlier saved file, and one case on
-/// the NPC probe's own output (plumbing only: that output's verdicts are still mostly "not assessed").</summary>
+/// a real result from before the NPC probe recorded its version.</summary>
 internal static partial class SelfTestAccessJoin
 {
     const string Arm = "combined";
-    /// <summary>npcaccessprobe --check's npc-access.json on Dengeir's Hall, made by this tree's probe (known-answers/access-join).</summary>
+    /// <summary>npcaccessprobe --check's npc-access.json on Dengeir's Hall, saved without a configuration (known-answers/access-join).</summary>
     const string ProbeOutput = "access-join-npc-dengeir.json";
     static readonly AccessArmSelection Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], []));
 
@@ -653,7 +653,7 @@ internal static partial class SelfTestAccessJoin
                 ?? Require(!both.Contains("--access-fix", StringComparison.Ordinal), "with the earlier file it says: " + both);
         });
 
-        test("access join P1: the NPC probe's own output joins (plumbing only: its verdicts are still mostly not assessed)", () =>
+        test("access join P1: re-packaging the old Dengeir's Hall result cannot supply the missing version of the NPC check", () =>
         {
             using var stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(ProbeOutput);
             if (stream == null) return $"the probe's output {ProbeOutput} is not in the self-test";
@@ -661,9 +661,28 @@ internal static partial class SelfTestAccessJoin
             using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", reader.ReadToEnd());
             AccessJoinBundle.Step(b.D, null);
             var s = AccessJoinFile.Read(b.Joined).Saved;
+            const string why = "This scan did not record which version of the NPC check it used, so scan the same mods again.";
+            return Expect(b, "refused", true)
+                ?? Require(s!.Receipts[0] is { State: AccessProgramState.Incompatible, Why: why, ResultSha256: not null }
+                           && Ev.Eq(b.Status!.Get("sentence"), why), "the result lost its source or the reason to scan again")
+                ?? Require(s.Join.Checks.Count == 0 && s.Join.NotSettled.Count == 0 && s.Join.Totals.NpcImpacts is null, "the old probe supplied uses or counts");
+        });
+
+        test("access join P2: a current check lists the chair it could not judge and counts its reason once", () =>
+        {
+            var use = Chair(AccessCheckKind.NpcAccess, "000A02");
+            var why = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", use.Target), ("width", "64"), ("place", "the doorway"));
+            var open = Accessible(use) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, why) };
+            var result = Result(AccessCheckKind.NpcAccess);
+            var text = AccessJson.Write(result with { Uses = [result.Uses[0], open, result.Uses[2]] });
+            using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", text);
+            AccessJoinBundle.Step(b.D, null);
+            var s = AccessJoinFile.Read(b.Joined).Saved;
             return Expect(b, "one-check", true)
-                ?? Require(s!.Receipts[0].State == AccessProgramState.Ran, $"the probe's result reads {s.Receipts[0].State}: {s.Receipts[0].Why}")
-                ?? Require(s.Join.NotSettled.Count > 0 && s.Join.NotSettled.Count == s.Join.Totals.NotAssessed.Values.Sum(), "the probe's not-assessed uses are not listed in the joined file");
+                ?? Require(s!.Receipts[0].State == AccessProgramState.Ran, $"the current result reads {s.Receipts[0].State}: {s.Receipts[0].Why}")
+                ?? Require(s.Join.NotSettled.Count == 1 && s.Join.NotSettled[0].Use == use
+                           && s.Join.Totals.NotAssessed.Count == 1 && s.Join.Totals.NotAssessed.GetValueOrDefault(NotAssessedCode.NpcGapUnmeasured) == 1,
+                           "the chair or the count of unmeasured gaps changed");
         });
     }
 }

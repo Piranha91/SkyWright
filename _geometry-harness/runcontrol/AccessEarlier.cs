@@ -56,7 +56,9 @@ public sealed class AccessEarlier
             if (Ev.OrEmpty(Ev.OrEmpty(said.Get("accessChecks")).Get("files")).Get("join") is not PyDict file) return Refused(AccessJoinFile.EarlierUnread);
             if (Bytes(file.Get("path") as string) is not { } join) return Refused(AccessJoinFile.EarlierContradicts);
             // which file is the check's own result is said by the joined file just held, and its digest too
-            if (AccessJoinFile.Read(System.Text.Encoding.UTF8.GetString(join)).Saved?.Receipts.FirstOrDefault(r => r is { Kind: AccessCheckKind.NpcAccess, State: AccessProgramState.Ran, ResultPath: not null }) is not { } own) return Refused(AccessJoinFile.EarlierNoNpcCheck);
+            var own = AccessJoinFile.Read(System.Text.Encoding.UTF8.GetString(join)).Saved?.Receipts.FirstOrDefault(r => r is { Kind: AccessCheckKind.NpcAccess });
+            if (own is { State: AccessProgramState.Incompatible }) return Refused(AccessJoinFile.EarlierNpcVersion(own.EvidenceVersion));
+            if (own is not { State: AccessProgramState.Ran, ResultPath: not null }) return Refused(AccessJoinFile.EarlierNoNpcCheck);
             if (Bytes(own.ResultPath) is not { } npc || Hashing.Sha256Bytes(npc) != own.ResultSha256 || Bytes("plan.json") is not { } earlierPlan) return Refused(AccessJoinFile.EarlierContradicts);
             // the check's own reader says whether that result can be compared with at all, before any byte of it is taken
             if (AccessEarlierResult.Of(System.Text.Encoding.UTF8.GetString(npc)).Why is { } unusable) return Refused(unusable);

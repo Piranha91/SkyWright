@@ -282,11 +282,13 @@ public static class AccessJoinBundle
 
         var j = saved.Join;
         object? OrNone(int n) => j.Checks.Count > 0 || j.CheckViews.Count > 0 ? (long)n : null;
-        string status = j.Verified ? "joined" : j.Refusals.Count > 0 ? "refused" : "one-check";
         var notIn = saved.Receipts.FirstOrDefault(r => r.State != AccessProgramState.Ran && r.Why != null);
+        bool incompatible = j.Checks.Count == 0 && notIn?.State == AccessProgramState.Incompatible;
+        string status = j.Verified ? "joined" : j.Refusals.Count > 0 || incompatible ? "refused" : "one-check";
         string sentence = status switch
         {
             "joined" => $"The NPC and player checks were joined into one file: {Counted(j)}.",
+            "refused" when incompatible => notIn!.Why!,
             "refused" => "The NPC and player checks' results were not joined because they did not measure the same thing, and the joined file says what differs.",
             _ when saved.Receipts.All(r => r.State != AccessProgramState.Ran) =>
                 "Neither access check left a result to join, so the joined access file lists no use." + (notIn?.Why is { } first ? " " + first : ""),

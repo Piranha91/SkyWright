@@ -447,6 +447,10 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
                                        IReadOnlyList<AccessUseResult> Uses, IReadOnlyList<AccessCoverage> Coverage,
                                        IReadOnlyList<AccessRow> BaseAnswers)
 {
+    /// <summary>Only the current NPC check can supply measurements to a new bundle or an earlier scan to compare with.
+    /// The version of the program packaging a scan says nothing about which check measured its rooms.</summary>
+    internal bool NeedsNewNpcScan() => Kind == AccessCheckKind.NpcAccess && Configuration?.ModelVersion != AccessConfigurationIdentity.CurrentModelVersion;
+
     /// <summary>This result with its counts of reasons taken from its uses as they are read now. An older reason can be read under another code, and which one depends on the values saved with it, so the saved count alone cannot tell.
     /// Where the line does not account for every use here (a part of a result, or several checks joined), its counts stay as saved. Counts too large to add up, which no scan wrote, are refused as damage.</summary>
     internal AccessCheckResult Counted()
@@ -702,8 +706,9 @@ public sealed record AccessFindings(IReadOnlyList<AccessFinding> Findings, IRead
 }
 
 /// <summary>How a program's receipt stood when the bundle was made. Skipped: the scan was not to run it; NotStarted: the scan was to
-/// run it and ended first, so it judged nothing; Stopped: it started and was cut short.</summary>
-public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed, NotStarted }
+/// run it and ended first, so it judged nothing; Stopped: it started and was cut short. Incompatible: the result was read
+/// but does not name the current version of the check.</summary>
+public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed, NotStarted, Incompatible }
 
 /// <summary>One access program's receipt as the join reads it: state, result, and what both results must agree on before
 /// they are joined (plan 2.9 "The join").</summary>

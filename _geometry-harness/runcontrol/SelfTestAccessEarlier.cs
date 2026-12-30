@@ -172,16 +172,21 @@ public static partial class SelfTestFinalize
             return AskedFor(first, opened, $"The earlier scan in {first} changed after you opened it. No NPC warnings were compared or marked fixed. Open those results again, then start a new scan.");
         }));
 
-        // the earlier result is this version's with another model's name on it
-        Case("access earlier: an earlier scan whose access was measured in another way is not answered, and the results say why", () =>
+        // The earlier result is this version's with only its model changed. The new scan still reports its own lost chair.
+        Case("access earlier: packaging an old NPC result again gives no current count or answers", () =>
         {
             const string Model = AccessConfigurationIdentity.CurrentModelVersion;
-            return AccessBundle(ka, first => AccessBundle(ka, dir =>
+            return AccessBundle(ka, first =>
             {
-                var said = Ev.OrEmpty(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("recheck"));
-                return Same("what was not compared", Not(dir), "No NPC warnings were compared or marked fixed. The two scans used different versions of SkyWright's access checks. A change in the checks could explain a difference in the warnings. To compare the scans, scan the earlier load order again with this version of SkyWright.")
-                    ?? Same("the answers", Ev.Items(said.Get("lines")).Count().ToString(), "0");
-            }, first), npc: made => made.Contains(Model, StringComparison.Ordinal) ? made.Replace(Model, "another-model") : throw new InvalidOperationException("the result names no model"));
+                var saved = AccessJoinFile.ReadFile(Path.Combine(first, Join)).Saved!;
+                var own = saved.Receipts.Single(r => r.Kind == AccessCheckKind.NpcAccess);
+                const string Why = "The earlier scan used a different version of the NPC check, so scan that load order again before comparing its warnings.";
+                return Same("why a new scan is needed", own.Why ?? "", "This scan used a different version of the NPC check, so scan the same mods again.")
+                    ?? Same("the version the file named", own.EvidenceVersion, "another-model")
+                    ?? Same("whether the earlier result supplied a count", (saved.Join.Totals.NpcImpacts is not null || saved.Join.Checks.Count > 0 || saved.Join.KeepsAccess.Count > 0).ToString(), "False")
+                    ?? AccessBundle(ka, dir => Same("the comparison at bundle time", Not(dir), Why), first)
+                    ?? AskedFor(first, Hashing.Sha256File(Path.Combine(first, "manifest.json")), Why);
+            }, npc: made => made.Contains(Model, StringComparison.Ordinal) ? made.Replace(Model, "another-model") : throw new InvalidOperationException("the result names no model"));
         });
 
         Case("access earlier: an earlier folder that does not verify is settled as refused, and the check is handed nothing", () => AccessBundle(ka, first =>
