@@ -171,11 +171,6 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     public FormKey? Race { get; init; }
     public string? RaceName { get; init; }
     public AccessNpcSex? Sex { get; init; }
-
-    /// <summary>Its body at a walk under a flat underside, every part apart, as the calibration's rows are asked about it; null where
-    /// its heights were not read.</summary>
-    public AccessActorScope? Walking => RaceHeight is { } race && OwnHeight is { } own
-        ? new AccessActorScope(Body, race, own, PlacedScale, AccessUnderside.Flat, AccessGait.Walk) { Race = Race, RaceName = RaceName, Sex = Sex } : null;
 }
 
 /// <summary>The player's own record and reference, told by their exact keys and nothing else. The player owns things by record; no NPC check gives the player a body, a walk or a gap: the tallest playable adult stands for the room the player's races need.</summary>
@@ -233,12 +228,15 @@ public sealed record AccessPossibleNpcs(string List, int Npcs, IReadOnlyList<Acc
         return res;
     }
 
+    /// <summary>What is said of a list that holds no NPC.</summary>
+    public static string HoldsNoNpc(string list, string target) => $"The records name {list} for {target}; the list holds no NPC, so there is no body to judge there.";
+
     internal static string And(IReadOnlyList<string> s) => s.Count < 2 ? string.Concat(s) : $"{string.Join(", ", s.Take(s.Count - 1))} and {s[^1]}";
 
     /// <summary>What a use says of them: whom the records list and which bodies were compared, and that neither a certain one's being there nor its walk is established.</summary>
     public string Said(string target)
     {
-        if (Npcs == 0) return AccessSentences.ListHoldsNoNpc(List, target);
+        if (Npcs == 0) return HoldsNoNpc(List, target);
         bool one = Npcs == 1; string can = one ? "it can have" : "they can have";
         string bodies = LeftOut.Count > 0 ? (Bodies.Count == 1 ? $"the one person's body {can} was" : $"each of the {Bodies.Count:N0} different people's bodies {can} was")
             : Bodies.Count == 1 ? (one ? "its body was" : "the one body they share was") : one ? $"each of the {Bodies.Count:N0} different bodies it can have was" : $"each of their {Bodies.Count:N0} different bodies was";

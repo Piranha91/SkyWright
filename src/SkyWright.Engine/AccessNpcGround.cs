@@ -17,7 +17,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
 {
     /// <summary>An NPC's standing height is this many units times its race's height, its own height setting and its placed
     /// scale (plan 13.38 (2)).</summary>
-    public const float StandingUnit = 128;
+    public const float StandingUnit = AccessActorUnits.Standing;
 
     /// <summary>The rows <see cref="StepUp"/> and <see cref="FloatWall"/> come from, with which of their ends are themselves inside.</summary>
     public AccessBand StepRow { get; init; } = new(null, false, null, false);

@@ -1636,7 +1636,7 @@ public static class AccessSentences
         $"Which changes would open the way depends on {door} from {mod}{(others == 0 ? "" : others == 1 ? " and 1 other door" : $" and {others} other doors")}: a change found to open it with {(others == 0 ? "the door" : "them")} in one position was not found to open it in every position.",
         $"Where {(others == 0 ? "the door stands" : "these doors stand")} after a load is not settled, so that change is not listed as a repair.");
 
-    public static string ListHoldsNoNpc(string list, string target) => $"The records name {list} for {target}; the list holds no NPC, so there is no body to judge there.";
+    public static string ListHoldsNoNpc(string list, string target) => AccessPossibleNpcs.HoldsNoNpc(list, target);
 
     /// <summary>What a result for the NPCs in a room leaves out: an NPC a record ties to the target who starts elsewhere. Where the same action on the target has a row for that NPC, the row is named, with why it is
     /// not assessed where it is not; else whose walk was not followed, or that no placement of the NPC was read. <paramref name="room"/>: for the one NPC that owns the target, whether the head room asked for takes that NPC's height into

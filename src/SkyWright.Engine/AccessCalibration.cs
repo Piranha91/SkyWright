@@ -237,17 +237,22 @@ public enum AccessPace { Walk, Run, Sprint, Standing }
 /// verdicts, and <paramref name="HeldOpen"/> then says why.</summary>
 public sealed record AccessScopedEnd(float? Value, bool Inclusive, AccessTrialScope? Scope, string? HeldOpen);
 
-/// <summary>An NPC's body kind, as an actor scope states it.</summary>
-public enum AccessNpcBodyKind { Adult, Child, Creature }
-
 /// <summary>The shape of the underside an NPC walked under, as an actor scope states it.</summary>
 public enum AccessUnderside { Flat, Round }
 
-/// <summary>An NPC's sex, as its record gives it. Men and women of one race load different skeleton files.</summary>
-public enum AccessNpcSex { Male, Female }
-
 /// <summary>How an NPC moved, as an actor scope states it: its default walk, a run, or fighting.</summary>
 public enum AccessGait { Walk, Run, Fight }
+
+/// <summary>An actor as the calibration's rows are asked about it. Kept beside the rows so that the actor's own record needs none of them.</summary>
+public static class AccessActorScopes
+{
+    extension(AccessUseActor actor)
+    {
+        /// <summary>Its body at a walk under a flat underside, every part apart; null where its heights were not read.</summary>
+        public AccessActorScope? Walking => actor.RaceHeight is { } race && actor.OwnHeight is { } own
+            ? new AccessActorScope(actor.Body, race, own, actor.PlacedScale, AccessUnderside.Flat, AccessGait.Walk) { Race = actor.Race, RaceName = actor.RaceName, Sex = actor.Sex } : null;
+    }
+}
 
 /// <summary>An NPC body (plan 13.48 (2), 13.49): its kind; its race's height, its own height setting and its placed reference's
 /// scale, all applied when the NPC loads; the underside it is under; how it moves. A row's actor scope is the body its trials

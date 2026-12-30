@@ -505,7 +505,7 @@ public static class AccessSceneBuilder
                 }
             }
             else if (role == AccessRefRole.Actor)
-                actors.Add(new AccessActorFacts(idx, r.Base) { StandingHeight = input.ActorHeightFactor is { } f ? AccessNpcBody.StandingUnit * f * r.Scale : null, Height = input.ActorHeight });
+                actors.Add(new AccessActorFacts(idx, r.Base) { StandingHeight = input.ActorHeightFactor is { } f ? AccessActorUnits.Standing * f * r.Scale : null, Height = input.ActorHeight });
             else if (b is not null && Bodied.Contains(b.RecordType))
             {
                 if (b.Model is null) state = AccessShapeState.NoModel;
