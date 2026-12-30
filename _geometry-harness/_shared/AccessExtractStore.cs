@@ -248,7 +248,7 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 5;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for; 5: whether a base record is deleted
+    const int Format = 6;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for; 5: whether a base record is deleted; 6: acoustic spaces as base records
 
     public string Folder { get; } = Path.GetFullPath(folder);
     public AccessPluginCells Cells => cells;

@@ -538,7 +538,7 @@ public sealed partial class AccessOrderRead
             IMiscItemGetter => "MiscItem", IBookGetter => "Book", IIngestibleGetter => "Ingestible", IIngredientGetter => "Ingredient",
             IWeaponGetter => "Weapon", IArmorGetter => "Armor", IAmmunitionGetter => "Ammunition", ISoulGemGetter => "SoulGem",
             IKeyGetter => "Key", IScrollGetter => "Scroll", ILightGetter => "Light", IIdleMarkerGetter => "IdleMarker",
-            ITalkingActivatorGetter => "TalkingActivator", _ => null,
+            ITalkingActivatorGetter => "TalkingActivator", IAcousticSpaceGetter => "AcousticSpace", _ => null,
         };
         if (type is null) return null;
         string? model = rec is IModeledGetter m ? m.Model?.File.ToString() : null;

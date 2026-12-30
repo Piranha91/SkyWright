@@ -225,7 +225,7 @@ public static class AccessSceneBuilder
             // A deleted base may only have lost its model, so it is not decided by that
             if (b is { Deleted: false } && MeshReach.OfPrimitiveRule(b.RecordType, b.Model is not null, r.CollisionLayerIndex, o.MarkerRefusal) is { Status: "no_geometry" } none) return none;
             var p = r.Primitive!.Value;
-            return PrimitiveSolidity.ForPlacement(new PrimitiveFacts(r.Base?.ToString(), b?.RecordType, null, p.Type, new Vector3(p.Bounds.X, p.Bounds.Y, p.Bounds.Z) / 2, r.Position, r.Rotation),
+            return PrimitiveSolidity.ForPlacement(new PrimitiveFacts(r.Base?.ToString(), b?.RecordType, null, p.Type, new Vector3(p.Bounds.X, p.Bounds.Y, p.Bounds.Z) / 2, r.Position, r.Rotation) { BaseDeleted = b?.Deleted == true },
                                                   r.Scale, r.CollisionLayerIndex, o.Layers, o.MarkerTable, out _);
         }
         // an object that may or may not be there matters unless it is known to have nothing an NPC walks on, runs into, starts from or uses; in doubt it matters

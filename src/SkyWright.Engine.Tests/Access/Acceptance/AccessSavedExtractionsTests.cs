@@ -110,6 +110,7 @@ public class AccessSavedExtractionsTests
             m.Mod.Races.Add(new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1ChildRace", Flags = Race.Flag.Child });
             // a deleted base: the field that keeps its missing model from being read as none
             m.Mod.Activators.Add(new SkActivator(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1GoneBase", IsDeleted = true });
+            m.Mod.AcousticSpaces.Add(new AcousticSpace(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1Acoustics" });
         });
         using var _s = s;
         var scope = ScopeOf(reading, hall, side);
@@ -130,6 +131,7 @@ public class AccessSavedExtractionsTests
             Assert.True(loaded is not null, $"{p.FileName}: {why}");
             if (p == order[0]) Assert.True(fresh.Cells.Count > 0 && fresh.Bases.Count > 0, "the master's extraction is empty");
             if (p == order[0]) Assert.Contains(fresh.Bases, x => x is { Deleted: true, RecordType: "Activator" });
+            if (p == order[0]) Assert.Contains(fresh.Bases, x => x is { Deleted: false, RecordType: "AcousticSpace", Model: null });
             Assert.Null(Diff(fresh, loaded, p.FileName));
         }
         // a later scan loads every plugin, parses none, and walks to what each plugin read for itself gives

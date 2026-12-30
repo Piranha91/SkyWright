@@ -241,6 +241,13 @@ static class StrandSelfTest
         BesideChest(42, Rm, 2, null, StrandedState.NotJudged, "scale");
         BesideChest(43, Rm, 1, 217, StrandedState.NotJudged, "layer 217");
         BesideChest(44, Unk, 1, null, StrandedState.NotJudged, "no measurement");
+        // a record type measured with no layer decides for any base of it, but not for a deleted one
+        var acoustic = K(M, 0x80D); var goneAcoustic = K(M, 0x80E);
+        m.Mod.AcousticSpaces.Add(new AcousticSpace(acoustic, Rel) { EditorID = "SfAcoustic" });
+        m.Mod.AcousticSpaces.Add(new AcousticSpace(goneAcoustic, Rel) { EditorID = "SfGoneAcoustic", IsDeleted = true });
+        BesideChest(45, acoustic, 1, null, StrandedState.Reported, null);
+        BesideChest(46, goneAcoustic, 1, null, StrandedState.NotJudged, "is deleted");
+        BesideChest(47, acoustic, 1, 217, StrandedState.NotJudged, "layer 217");
 
         // write the order
         var written = new Dictionary<ModKey, string>();
@@ -259,6 +266,7 @@ static class StrandSelfTest
         {
             new("base", Cm.ToString(), "none", "solid", new[] { "player", "items" }, "self-test fixture"),
             new("base", Rm.ToString(), "none", "not_solid", Array.Empty<string>(), "self-test fixture"),
+            new("baseType", "AcousticSpace", "none", "not_solid", Array.Empty<string>(), "self-test fixture"),
         };
         ScanResult Scan(IReadOnlyList<string> paths) =>
             StrandScan.Run(new ScanInput(paths, StrandFamily.ByName, _ => null, table, Mirror: true, Cells: null, KeepAll: true,
