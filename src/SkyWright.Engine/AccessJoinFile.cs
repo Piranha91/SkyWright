@@ -63,8 +63,9 @@ public static class AccessJoinFile
     /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for). 4: a recheck holds the record of each change that was proved only together with others; one without
     /// them could call such a warning cleared while one of the changes still stood. 5: the pace the results speak for and what an answer about a faction's object rests on are kept with the counts; a file without them
     /// would be called damaged though no count in it is wrong. 6: the interactions of objects only animals or monsters are sent to are kept apart; a file without them counts them among those not settled or clear.
-    /// 8: a clear interaction names the users who start in its room and did not get there; a file without them counts it as clear for everyone it speaks for.</summary>
-    public const int SchemaVersion = 8;
+    /// 8: a clear interaction names the users who start in its room and did not get there; a file without them counts it as clear for everyone it speaks for.
+    /// 9: an interaction may turn on where a door that starts open stands, or on an invisible box; files of the numbers 5 to 8 were written by branches that each knew only one of these.</summary>
+    public const int SchemaVersion = 9;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
