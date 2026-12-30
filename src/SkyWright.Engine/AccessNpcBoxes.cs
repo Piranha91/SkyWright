@@ -15,14 +15,14 @@ namespace SkyWright.Engine;
 //     that rests on such a walk is withheld where it came beside a box low enough to step on to (AccessNpcGround.BoxesToStepOn).
 // What this gives up: a use whose only way crosses a box low enough to step over is not assessed, although it may work either way.
 
-/// <summary>A setup's scenes with every unsettled box standing but those in <paramref name="without"/>; all else is the setup's own.</summary>
-sealed class BoxesStandingView(IAccessArmView of, IReadOnlySet<FormKey> without) : IAccessArmView
+/// <summary>A setup's scenes with every unsettled box standing but those in <paramref name="without"/>; all else is the setup's own. The doors are put in their position first (<paramref name="posed"/>), and the boxes stand in that room.</summary>
+sealed class BoxesStandingView(IAccessArmView of, Func<string, AccessScene, AccessScene> posed, IReadOnlySet<FormKey> without) : IAccessArmView
 {
     readonly Dictionary<string, (AccessScene? Of, AccessScene? Standing)> _scenes = new(StringComparer.Ordinal);
     public AccessScene? Scene(string cell)
     {
         var its = of.Scene(cell);
-        return _scenes.TryGetValue(cell, out var had) && ReferenceEquals(had.Of, its) ? had.Standing : (_scenes[cell] = (its, its?.WithBoxesStanding(without))).Standing;
+        return _scenes.TryGetValue(cell, out var had) && ReferenceEquals(had.Of, its) ? had.Standing : (_scenes[cell] = (its, its is null ? null : posed(cell, its).WithBoxesStanding(without))).Standing;
     }
     public void LetGo() => _scenes.Clear();
     public IReadOnlyList<string> Cells => of.Cells;
@@ -42,11 +42,12 @@ sealed class BoxesStandingView(IAccessArmView of, IReadOnlySet<FormKey> without)
     public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) => of.ActorsOf(use);
 }
 
-sealed class BoxesStandingSource(IAccessSceneSource of, Func<string, AccessArmBuild> built, IReadOnlySet<FormKey> without) : IAccessSceneSource
+/// <summary><paramref name="posed"/> gives a room as the doors stand in it, by the setup it is of (null: one with changes put back, which has the name of the setup they were put back in and is not that setup).</summary>
+sealed class BoxesStandingSource(IAccessSceneSource of, Func<string, AccessArmBuild> built, Func<string?, string, AccessScene, AccessScene> posed, IReadOnlySet<FormKey> without) : IAccessSceneSource
 {
-    AccessArmBuild Standing(AccessArmBuild b) => b.View is { } v ? b with { View = new BoxesStandingView(v, without) } : b;
-    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Standing(undo.Count == 0 ? built(arm) : of.Build(arm, undo));
-    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Standing(undo.Count == 0 ? built(arm) : of.Build(arm, undo, baseline));
+    AccessArmBuild Standing(AccessArmBuild b, string? arm) => b.View is { } v ? b with { View = new BoxesStandingView(v, (cell, s) => posed(arm, cell, s), without) } : b;
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => undo.Count == 0 ? Standing(built(arm), arm) : Standing(of.Build(arm, undo), null);
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => undo.Count == 0 ? Standing(built(arm), arm) : Standing(of.Build(arm, undo, baseline), null);
 }
 
 sealed partial class NpcAccessRun
@@ -70,13 +71,13 @@ sealed partial class NpcAccessRun
     /// <summary>How many boxes a walk is stopped by are tried one by one, how often a walk is let on past those it was stopped by, and how many runs are kept.</summary>
     const int BoxesTriedAlone = 4, TimesLetOn = 4, BoxRunsKept = 6;
 
-    /// <summary>The run that judges a use with every unsettled box standing but <paramref name="without"/>, made ready for <paramref name="c"/>. It shares this run's setups and nothing it has worked out.</summary>
+    /// <summary>The run that judges a use with every unsettled box standing but <paramref name="without"/>, made ready for <paramref name="c"/>. It shares this run's setups, with the doors as this run has them, and nothing it has worked out.</summary>
     NpcAccessRun BoxRun(AccessCandidateUse c, params FormKey[] without)
     {
         string key = string.Join(" ", without.Select(k => k.ToString()).Order(StringComparer.Ordinal));
         if (_boxRuns.Count > BoxRunsKept) foreach (string k in _boxRuns.Keys.Where(k => k != "" && k != key).ToList()) _boxRuns.Remove(k);
         if (!_boxRuns.TryGetValue(key, out var run))
-            run = _boxRuns[key] = new(input with { Scenes = new BoxesStandingSource(input.Scenes!, Arm, without.ToHashSet()), Base = null })
+            run = _boxRuns[key] = new(input with { Scenes = new BoxesStandingSource(input.Scenes!, Arm, AsItStands, without.ToHashSet()), Base = null })
             {
                 _boxesStand = true, _bareRun = this, SavedMoves = SavedMoves, Table = Table,
                 Options = Options with { Progress = null, Heartbeat = null, Point = null, Narrowed = null, GroundBuilt = null, RestsOn = null, Naming = null, Budget = null, Stop = Over },

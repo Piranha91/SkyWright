@@ -123,12 +123,13 @@ public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, doubl
     public double SecondWalkWholeSeconds { get; init; }
     /// <summary>How many uses were walked once more with the head room set aside (AccessCheckInput.PastHeadRoom).</summary>
     public int SecondWalks { get; init; }
-    /// <summary>Judging uses again with a door that starts open in another of its positions, everything done during it included.</summary>
+    /// <summary>Judging uses again with a door that starts open in another of its positions, everything done during it included, the invisible boxes judged in those positions too.</summary>
     public double DoorPositionSeconds { get; init; }
     /// <summary>How many such judgings were made, and how many uses were asked for more than one other position or combination.</summary>
     public int DoorPositionJudgings { get; init; }
     public int UsesWithDoorCombinations { get; init; }
-    /// <summary>Uses of the room judged once more with the invisible boxes standing that no measured rule settles, and what that took. No part of <see cref="PhaseSeconds"/>.</summary>
+    /// <summary>Uses of the room judged once more with the invisible boxes standing that no measured rule settles, and what that took, with the doors as first taken alone. No part of <see cref="PhaseSeconds"/>. The boxes judged in another
+    /// position of a door are counted in neither: their time is in <see cref="DoorPositionSeconds"/>, so the two times do not overlap and this one is not all the time boxes took.</summary>
     public int UsesJudgedWithBoxes { get; init; }
     public double BoxSeconds { get; init; }
 

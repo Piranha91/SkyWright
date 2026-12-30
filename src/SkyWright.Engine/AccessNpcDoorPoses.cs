@@ -28,6 +28,8 @@ namespace SkyWright.Engine;
 //  - a solid that covers a start, or the ground nearest to it, so that the start is left out or moved: only the starts proved in that judging too are kept, and a walk from ground taken for the nearest proves nothing clear
 //    (AccessNpcGround.AssumedLanding);
 //  - the heights read over a break in the navmesh (AccessNpcGround.UnderBreak, from the floors): they word a crossing that is not proved, and prove none.
+//
+// AN INVISIBLE BOX NOBODY MEASURED is judged in every position by itself (AccessNpcBoxes): each position keeps a verdict only where the boxes, standing in the room as the doors then stand, take nothing from it.
 sealed partial class NpcAccessRun
 {
     internal const int MostCombinations = 8;
@@ -37,6 +39,13 @@ sealed partial class NpcAccessRun
     /// <summary>The rooms as this run's doors stand in them: one scene for every NPC judged there.</summary>
     readonly Dictionary<(string Arm, string Cell), AccessScene> _stood = new();
     double _posing; int _judgings, _combined;
+
+    /// <summary>A room of a setup with the doors as this run has them, made once for each setup and room. Without a setup's name (<paramref name="arm"/> null) it is made each time.</summary>
+    AccessScene AsItStands(string? arm, string cell, AccessScene s)
+    {
+        if (_world is not { } w || !s.DoorsInQuestion.Any(w.Changes)) return s;
+        return arm is null ? s.Standing!(w) : _stood.TryGetValue((arm, cell), out var there) ? there : _stood[(arm, cell)] = s.Standing!(w);
+    }
 
     /// <summary>This run with doors standing otherwise. Its setups, and every room without such a door, are this run's own.</summary>
     /// The setups with changes put back are shared too, both ways: a repair tried in another position alone is known here by the name it rests on.
@@ -180,7 +189,8 @@ sealed partial class NpcAccessRun
                 if (seen.TryGetValue(w.Name, out var r)) return r;
                 if (seen.Count > 0 && !counted) { counted = true; _combined++; }
                 var run = In(w); run._serving = _serving; run._walkOnly = _walkOnly; run._restsOn.Clear(); _judgings++;
-                r = seen[w.Name] = run.AsRead(c);
+                // what a position gives is what it gives with the unsettled boxes standing there too, as with the doors as first taken
+                r = seen[w.Name] = run.WithBoxes(c, run.AsRead(c));
                 foreach (var x in run._restsOn) _restsOn.Add(x);
                 run._reachOf.Clear(); run._useAt.Clear(); run._legs.Clear(); run._walks.Clear(); run._rounds.Clear();
                 return r;

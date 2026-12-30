@@ -294,7 +294,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (_closed.Any(x => x.Arm == arm && x.Cell == cell)) _readAgain++;
         // where the doors stand otherwise: a room without one of those that were moved is the other run's
         if (_world is { } w && !_undo.ContainsKey(arm) && !(view?.Scene(cell)?.DoorsInQuestion.Any(w.Changes) ?? false)) { Step(was._step, was._stepArm, was._stepCell); return _from!.Ground(arm, cell, who); }
-        try { scene = Phase(ref _reading, () => view?.Scene(cell) is { } s ? _world is { } stands && s.DoorsInQuestion.Any(stands.Changes) ? _stood.TryGetValue((arm, cell), out var there) ? there : _stood[(arm, cell)] = s.Standing!(stands) : s : null); } finally { Step(was._step, was._stepArm, was._stepCell); }
+        try { scene = Phase(ref _reading, () => view?.Scene(cell) is { } s ? AsItStands(arm, cell, s) : null); } finally { Step(was._step, was._stepArm, was._stepCell); }
         if (input.Cells is { } asked && !asked.Contains(cell)) _readBeyond.Add(new AccessRoomRead(arm, cell));
         // the grounds of one room share its saved moves, each under its own actor's body
         // and, from the table, the samples and the navmesh too
