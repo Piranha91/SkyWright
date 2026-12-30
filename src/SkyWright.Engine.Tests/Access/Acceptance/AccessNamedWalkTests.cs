@@ -45,7 +45,7 @@ public class AccessNamedWalkTests
         Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind); Assert.Single(r.Uses, x => h.S.InFocus(x.Use.Target));
         var one = Assert.Single(u.NamedElsewhere);
         Assert.Equal((owner.Key.ToString(), u.Use.Action, u.Use.Target, place, true), (one.Actor, one.Action, one.Target, one.StartsIn, one.Owner)); Assert.Equal(NotAssessedCode.NpcRouteNotFound, one.Why?.Code);
-        string head = guard ? "Accessible for the NPC in this room." : "Accessible from the door of this room; no NPC starts in it.";
+        string head = guard ? "The approach is clear for 1 NPC who starts in this room, and from a door of this room." : "The approach is clear from a door of this room. No NPC starts in it.";
         Assert.Equal($"{head} {name} owns {h.S.Name(h.Chair)}. The walk of {name} from {place} is not assessed: {one.Why!.Sentence}", u.Headline);
         Assert.Contains(OpenCount + " 1,", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u]))); Assert.StartsWith("NPC uses tried 1, settled 0, ", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u])));
         Assert.Contains(u.Headline!, AccessStanding.Page(r.Uses)); Assert.Equal(r.Uses.Count(x => AccessStanding.Settled(x)), r.Coverage.Single().Judged); Assert.False(AccessStanding.Settled(u));
@@ -189,7 +189,7 @@ public class AccessNamedWalkTests
         Assert.Equal(row ? 1 : 0, r.Uses.Count(x => h.S.InFocus(x.Use.Target) && x.Outcome.Kind == one.Outcome));
         // the counts: settled, and in no group of its neighbours
         Assert.Equal($"NPC uses tried 1, settled 1 ({BlockedCount} 1), not settled 0", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u]))); Assert.Equal(BlockedCount, Assert.Single(AccessStanding.Outcomes([u])).Key);
-        Assert.Equal($"Accessible for the NPC in this room. {name} owns {h.S.Name(h.Chair)}. The walk of {name} from {place} was measured and is blocked"
+        Assert.Equal($"The approach is clear for 1 NPC who starts in this room. {name} owns {h.S.Name(h.Chair)}. The walk of {name} from {place} was measured and is blocked"
             + (row ? "; the result of its own says where." : first ? ", and was already blocked before these mods." : " with these mods; it was open in the load order it was compared with. SkyWright did not look for what blocks it."), u.Headline);
         // the report: a part of its own, never under the open walks, and none where the owner's own row reports it
         string page = AccessStanding.Page(r.Uses); Assert.DoesNotContain("not assessed", page, StringComparison.Ordinal);
@@ -327,6 +327,6 @@ public class AccessNamedWalkTests
         using var h = new Hall("Nwf", float.NaN, "NordRace a"); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
         var u = RoomsOwn(h, Twice(h)); var one = Assert.Single(u.NamedElsewhere);
         Assert.Equal((npc.ToString(), true), (one.Actor, one.Owner)); Assert.Null(one.StartsIn); Assert.Null(one.Outcome); Assert.False(AccessStanding.Settled(u)); Assert.Equal((int?)1, u.SpeaksFor);
-        Assert.Equal($"Accessible for the NPC in this room. {h.Name(npc)} owns {h.S.Name(h.Chair)}. The walk of {h.Name(npc)} was not checked, because no plugin of this load order places {h.Name(npc)}, so there is no start to walk from.", u.Headline);
+        Assert.Equal($"The approach is clear for 1 NPC who starts in this room, and from a door of this room. {h.Name(npc)} owns {h.S.Name(h.Chair)}. The walk of {h.Name(npc)} was not checked, because no plugin of this load order places {h.Name(npc)}, so there is no start to walk from.", u.Headline);
     }
 }

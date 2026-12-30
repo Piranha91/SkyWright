@@ -32,10 +32,23 @@ public static class AccessNamedWalkCase
     public static AccessNamedElsewhere ThePlayer(string target) => new("000007:Skyrim.esm", "Player (000007:Skyrim.esm)", "idle", target, null, true, null, null, null);
 
     static AccessUseResult Result(AccessUse use, AccessOutcome outcome, params AccessNamedElsewhere[] named) =>
-        new(use, Inn, outcome, [], [], [], null, "test", []) { NamedElsewhere = named, TargetName = "SweepIdleMarker", PlaceName = "DragonBridgeFourShieldsTavern", SpeaksFor = 1, SpeaksForNotRead = 0 };
+        new(use, Inn, outcome, [], [], [], null, "test", []) { NamedElsewhere = named, TargetName = "SweepIdleMarker", PlaceName = "DragonBridgeFourShieldsTavern", SpeaksFor = 1, SpeaksForNotRead = 0, ReachedFrom = outcome.Kind == AccessOutcomeKind.Accessible ? [new(AccessStartKind.PlacedActor, "013DD9:Skyrim.esm")] : [] };
 
     /// <summary>A marker the room's NPCs reach, beside what is known of <paramref name="named"/>.</summary>
     public static AccessUseResult InRoom(string target, params AccessNamedElsewhere[] named) => Result(Use(target), new(AccessOutcomeKind.Accessible, AccessStep.BodyRoomAtEntry), named);
+
+    /// <summary>A marker that is clear for so many NPCs from their own starts, from so many starting points a levelled list fills and from so many doors, and not shown to be for others: the shapes of real interactions, by the marker each is of.</summary>
+    public static AccessUseResult From(string target, int npcs, int filled, int doors, int npcsNot, int filledNot)
+    {
+        static IEnumerable<string> Some(string of, int n) => Enumerable.Range(1, n).Select(i => $"00{of}{i:X3}:Skyrim.esm");
+        List<AccessStartNotReaching> not = [.. Some("B", npcsNot).Concat(Some("F", filledNot)).Select(s => new AccessStartNotReaching(AccessStartKind.PlacedActor, s, AccessStartGap.NoWayFound))];
+        List<AccessStartNotOneNpc> lists = [.. Some("E", filled).Concat(Some("F", filledNot)).Select(s => new AccessStartNotOneNpc(s, AccessStartFill.LevelledList))];
+        return InRoom(target, Julienne(target)) with
+        {
+            SpeaksFor = npcs + npcsNot, SpeaksForPossible = lists.Count > 0 ? lists.Count : null, NotReachedFrom = not.Count > 0 ? not : null, StartsNotOneNpc = lists.Count > 0 ? lists : null,
+            ReachedFrom = [.. Some("D", doors).Select(s => new AccessStart(AccessStartKind.DoorArrival, s)), .. Some("A", npcs).Concat(Some("E", filled)).Select(s => new AccessStart(AccessStartKind.PlacedActor, s))],
+        };
+    }
 
     /// <summary>Six markers clear for the room's NPCs, and Julienne's own interaction with one of them, which is not assessed.</summary>
     public static AccessCheckResult Npcs() => Of(InRoom(Clear), InRoom(Own, Julienne(Own, ownRow: true)), Result(HerOwn, new(AccessOutcomeKind.NotAssessed, AccessStep.Start, Outdoors(Own))), InRoom(Alone, Julienne(Alone)),
@@ -47,7 +60,7 @@ public static class AccessNamedWalkCase
     public static readonly AccessCheckFile NoPlayer = new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "The player check was not planned in this run." };
     public static AccessJoinSaved Saved(AccessCheckResult? r = null) => AccessJoinStep.Make(File(r ?? Npcs()), NoPlayer, [], Names);
 
-    public const string InThisRoom = "Accessible for the NPC in this room. ";
+    public const string InThisRoom = "The approach is clear for 1 NPC who starts in this room. ";
     public const string JulienneOpen = InThisRoom + "Julienne Lylvieve owns SweepIdleMarker. The walk of Julienne Lylvieve from DragonBridgeFarm is not assessed: "
         + "The way from DragonBridgeFarm to SweepIdleMarker continues outdoors through Wooden Door. Whether SweepIdleMarker can be reached that way depends on the walk outdoors to another door.";
     const string FaidaWalk = "Faida is named for SweepIdleMarker. The walk of Faida from DragonBridgeFarm was measured and is blocked", OnlyWithThese = " with these mods; it was open in the load order it was compared with. SkyWright did not look for what blocks it.";

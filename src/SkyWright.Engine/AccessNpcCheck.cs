@@ -106,6 +106,8 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
     public IReadOnlySet<AccessStart> Covered { get; init; } = new HashSet<AccessStart>();
     /// <summary>What stands at the first of those, where the generous pass does not reach the use.</summary>
     public NotAssessedReason? CoveredWhy { get; init; }
+    /// <summary>For a walk that gets there from some start: the starts it does not, each with what the two passes found of it.</summary>
+    public IReadOnlyList<AccessStartNotReaching> NotReaching { get; init; } = [];
     /// <summary>A named NPC who starts in another room and never came into the target's room on any way followed: why nothing is
     /// measured of its walk there. Null for any other use.</summary>
     public NotAssessedReason? NeverCameIn { get; init; }
@@ -643,6 +645,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return new AccessNamedElsewhere(a.Actor.ToString(), a.Name, c.Use.Action, c.Use.Target, a.StartsIn, a.Owner, a.NamedBy, outcome, why) { Rooms = own.Count > 0 ? [] : walk.Rooms ?? [], OwnRow = own.Count > 0 };
         })];
 
+    /// <summary>The placed starts of a use by the room's NPCs that are not one known NPC's own, whether the use was got to from them or not.</summary>
+    IReadOnlyList<AccessStartNotOneNpc>? NotOneNpc(AccessCandidateUse c, NpcStepResult? strict)
+    {
+        if (strict is null || !AccessActors.IsToken(c.Use.ActorOrClass)) return null;
+        var placed = strict.ReachedFrom.Where(s => s.Kind == AccessStartKind.PlacedActor).Select(s => s.Subject).Concat(strict.NotReaching.Where(s => s.Kind == AccessStartKind.PlacedActor).Select(s => s.Subject)).ToHashSet(StringComparer.Ordinal);
+        var them = (Judged(c) ?? []).Where(a => placed.Contains(a.Actor.ToString()) && (a.NotAPerson is not null || a.StartsDead || a.Possible is not null || !a.KnownNpc)).DistinctBy(a => a.Actor)
+            .Select(a => new AccessStartNotOneNpc(a.Actor.ToString(), a.NotAPerson is not null || a.StartsDead ? AccessStartFill.Nobody : a.Possible is not null ? AccessStartFill.LevelledList : AccessStartFill.NotRead)).ToList();
+        return them.Count > 0 ? them : null;
+    }
+
     /// <summary>A use by the room's NPCs with the persons the records send to its object whose way there was not judged, whoever else it is judged for. Judged are the NPCs the use starts from, those named for it who start in
     /// another room, and those with a row of their own for it. Where NPCs were judged, only a person who is there at load is said: that others may be sent, or that the users were not all read, takes nothing from what the result says of the
     /// NPCs it speaks for. Where the check starts from nobody, every person is.</summary>
@@ -832,6 +844,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         AccessUseResult Told(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
             Outcome = whose is not { } said ? AtTarget(o, comb.Strict) : c.Users is { Kind: AccessUsersKind.NotNamed } ? AtTarget(o, comb.Strict) with { TiedToNobody = said } : AtTarget(o, comb.Strict) with { UsersNotJudged = said }, PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
+            NotReachedFrom = o.Kind == AccessOutcomeKind.Accessible && comb.Strict?.NotReaching is { Count: > 0 } others ? others : null, StartsNotOneNpc = o.Kind == AccessOutcomeKind.Accessible ? NotOneNpc(c, comb.Strict) : null,
             Covers = CoverOf(c, comb.Strict?.ReachedFrom ?? []), HeadRoom = judgedFor,
             Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : o.Kind == AccessOutcomeKind.Lost ? owners is null ? BlockedLandings(c) : [.. BlockedLandings(c), owners] : [],
             Assessment = o.Kind switch
@@ -1327,9 +1340,19 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return missingNavmesh = NotAssessedReason.Of(NotAssessedCode.NpcNavmeshMissing, [("target", view.Name(target)), ("place", view.Place(cell!)),
                 .. row.Open is { } said ? [(NotAssessedReason.HeldPart, said)] : Array.Empty<(string, string)>()]);   // a yes/no row has no held end: its open answer is the sentence
         }
-        var wide = One(AccessPass.Generous);
-        return new(null, ClearOfUnsized(One(AccessPass.Strict)) with
+        var wide = One(AccessPass.Generous); var strict = ClearOfUnsized(One(AccessPass.Strict));
+        // read off the reaches both passes have already: nothing is walked for it
+        IReadOnlyList<AccessStartNotReaching> Others()
         {
+            if (strict.Failed is not null || strict.ReachedFrom.Count == 0 || !AccessActors.IsToken(use.ActorOrClass)) return [];
+            bool Gets(AccessPass pass, AccessStart s) => UseAt(pass) is { } at && reach[pass].Any(x => x.Start == s && x.Reach.Overlaps(at));
+            return [.. starts.Select(s => s.Start).Distinct().Except(strict.ReachedFrom).Select(s => new AccessStartNotReaching(s.Kind, s.Subject,
+                noPlace.Contains(s) ? AccessStartGap.NoPlace : covered.Contains(s) ? AccessStartGap.NoPlaceForSure : Gets(AccessPass.Strict, s) ? AccessStartGap.NotAtTheObject
+                : Gets(AccessPass.Generous, s) ? AccessStartGap.OnlyWithAllowance : AccessStartGap.NoWayFound))];
+        }
+        return new(null, strict with
+        {
+            NotReaching = Others(),
             OffNavmesh = point is { OnNavmesh: false } ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", view.Name(target)), ("place", view.Place(ground.Scene.Cell.ToString()))) : otherLevel,
             NeverCameIn = neverCameIn, NoPlace = noPlace, NoPlaceWhy = wide.Failed is not null && noPlace.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), noPlace, LinkFrom)) : null,
             Covered = covered, CoveredWhy = wide.Failed is not null && covered.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), covered, LinkFrom)) : null,

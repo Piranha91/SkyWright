@@ -39,7 +39,7 @@ public class AccessNamedWalkJoinTests
     {
         var maro = new AccessNamedElsewhere("044051:Skyrim.esm", "GaiusMaro (044050:Skyrim.esm)", "idle", target, null, true, null, null, null);
         var j = AccessJoinFile.Read(AccessJoinFile.Write(Saved(Of(InRoom(target, maro) with { TargetName = saved })))).Saved!.Join; string line = AccessObjects.InRoomOnly(Assert.Single(j.ClearInRoom!), Names);
-        Assert.StartsWith(said + "Accessible for the NPC in this room. GaiusMaro owns ", line, StringComparison.Ordinal);
+        Assert.StartsWith(said + "The approach is clear for 1 NPC who starts in this room. GaiusMaro owns ", line, StringComparison.Ordinal);
     }
 
     /// <summary>With none clear for everybody there is no "clear for 0" before them, and the check that is not in the view is still named, also once its receipt says how it ended.</summary>
@@ -138,6 +138,28 @@ public class AccessNamedWalkJoinTests
         Assert.Equal([$"{Alone} 1/0/0: {JulienneOpen}", $"{Blocked} 0/1/1: {FaidaBlocked}"], Listed(Saved(now)));
     }
 
+    /// <summary>It is clear for the NPCs whose own start got there, and from the doors, apart: never for as many as the room holds. In the list, in the file opened again, and in the answer to an earlier warning.</summary>
+    [Theory]
+    [InlineData("10E3BD", 0, 0, 1, 7, 8, "from a door of this room. It was not shown to be clear for any of the 7 NPCs who start in it or from any of the 8 starting points in it that a levelled list may fill")]
+    [InlineData("000BC2", 0, 0, 1, 1, 0, "from a door of this room. It was not shown to be clear for the NPC who starts in it")] [InlineData("002F38", 0, 0, 3, 0, 0, "from 3 doors of this room. No NPC starts in it")]
+    [InlineData("0CC86E", 1, 0, 4, 10, 2, "for 1 NPC who starts in this room, and from 4 doors of this room. It was not shown to be clear for any of the 10 other NPCs who start in it or from any of the 2 starting points in it that a levelled list may fill")]
+    [InlineData("0CC86F", 1, 0, 4, 10, 2, "for 1 NPC who starts in this room, and from 4 doors of this room. It was not shown to be clear for any of the 10 other NPCs who start in it or from any of the 2 starting points in it that a levelled list may fill")]
+    [InlineData("0CC862", 8, 0, 4, 0, 0, "for 8 NPCs who start in this room, and from 4 doors of this room")] [InlineData("02E93D", 3, 0, 0, 0, 0, "for 3 NPCs who start in this room")]
+    [InlineData("0C6CF4", 0, 4, 0, 0, 0, "from 4 starting points in this room that a levelled list may fill")] [InlineData("0AAAAA", 2, 1, 1, 1, 0, "for 2 NPCs who start in this room, from 1 starting point in this room that a levelled list may fill, and from a door of this room. It was not shown to be clear for the other NPC who starts in it")]
+    public void It_is_clear_for_the_starts_that_got_there_and_not_for_the_rooms_NPCs(string marker, int npcs, int filled, int doors, int npcsNot, int filledNot, string from)
+    {
+        string key = marker + ":Skyrim.esm", said = $"The approach is clear {from}. {JulienneOpen[InThisRoom.Length..]}"; var use = From(key, npcs, filled, doors, npcsNot, filledNot); var saved = Saved(Of(use));
+        string Line(AccessJoinSaved s) => Assert.Single(s.Join.ClearInRoom!).Words; Assert.Equal(said, Line(saved)); Assert.Equal(said, Line(AccessJoinFile.Read(AccessJoinFile.Write(saved)).Saved!));
+        var wall = Ref("000B01", "Wall.esp"); var before = Saved(There(ResultBuilder.Npcs().Lost(Use(key), new Rep([wall], Restores: [Blocks(wall)]))));
+        Assert.EndsWith($" in Four Shields Tavern again. {said}", Assert.Single(AccessJoinStep.Recheck(AccessJoinFile.Write(before), File(Of(use)), NoPlayer, names: Names).Saved!.Recheck.Members).Words, StringComparison.Ordinal);
+    }
+
+    // the dead, and the animals and monsters, are no starts, but the room does hold them; and an NPC the check speaks for whose start is on neither list is no empty room
+    [Theory]
+    [InlineData(0, 1, 0, " No living NPC other than animals or monsters starts in it.")] [InlineData(0, 0, 2, " No living NPC other than animals or monsters starts in it.")] [InlineData(0, 0, 0, " No NPC starts in it.")] [InlineData(1, 0, 0, "")]
+    public void That_nobody_starts_in_the_room_is_said_only_where_nobody_does(int known, int dead, int creatures, string then) =>
+        Assert.Equal($"The approach is clear from a door of this room.{then}", AccessStanding.Said(From("0AAAAB", 0, 0, 1, 0, 0) with { SpeaksFor = known, DeadNotJudged = dead, CreaturesNotJudged = creatures })[0].Text);
+
     static AccessUseResult ForUsersNotJudged(string target, AccessUsersKind kind = AccessUsersKind.People)
     {
         var users = new AccessObjectUsers(kind, []) { People = kind == AccessUsersKind.People ? [new("0558FA:Skyrim.esm", "Guard (0558F9:Skyrim.esm)", AccessUserTie.Package, AccessUserWay.Link)] : [] }; var its = InRoom(target);
@@ -152,7 +174,7 @@ public class AccessNamedWalkJoinTests
         var wall = Ref("000B01", "Wall.esp"); ResultBuilder.Rep By() => new([wall], Restores: [Blocks(wall)]);
         AccessRecheckResult Answer(ResultBuilder was, params AccessUseResult[] now) => AccessJoinStep.Recheck(AccessJoinFile.Write(Saved(There(was))), File(Of(now)), NoPlayer, names: Names).Saved!.Recheck;
         var one = Answer(ResultBuilder.Npcs().Lost(Use(Alone), By()), ForUsersNotJudged(Alone));
-        Assert.Equal("NPCs can walk to SweepIdleMarker in Four Shields Tavern again. Accessible from the door of this room; no NPC starts in it. The records identify a person as a user of SweepIdleMarker, and no way to it was checked for that person.", Assert.Single(one.Members).Words);
+        Assert.Equal("NPCs can walk to SweepIdleMarker in Four Shields Tavern again. The approach is clear from a door of this room. No NPC starts in it. The records identify a person as a user of SweepIdleMarker, and no way to it was checked for that person.", Assert.Single(one.Members).Words);
         Assert.EndsWith($" It is clear inside its room only: {Limit} the interaction.", Assert.Single(one.Warnings).Words, StringComparison.Ordinal);
         var both = Answer(ResultBuilder.Npcs().Lost(Use(Alone), By()).Lost(Use(Clear), By()), ForUsersNotJudged(Alone), InRoom(Clear, Julienne(Clear)));
         Assert.EndsWith($" 2 of them are clear inside their room only: {Walk}, or {Limit} each.", Assert.Single(both.Warnings).Words, StringComparison.Ordinal);

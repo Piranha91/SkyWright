@@ -125,6 +125,12 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>The starts the verdict came from (plan 13.3): every start that reached the use.</summary>
     public IReadOnlyList<AccessStart> ReachedFrom { get; init; } = [];
 
+    /// <summary>For a clear use by the room's NPCs: the starts that were judged and are not among <see cref="ReachedFrom"/>, each with what is known of it. Null: none, or not such a use.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessStartNotReaching>? NotReachedFrom { get; init; }
+
+    /// <summary>The placed starts among <see cref="ReachedFrom"/> and <see cref="NotReachedFrom"/> of a clear use that are not one known NPC's own: a place is no certain person. Null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessStartNotOneNpc>? StartsNotOneNpc { get; init; }
+
     /// <summary>A named use's walk dependencies, per setup (plan 13.4).</summary>
     public IReadOnlyList<AccessWalkDependency> DependsOn { get; init; } = [];
 
@@ -281,13 +287,29 @@ public static class AccessStanding
         return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n)), .. u.Outcome.UsersNotJudged is { } whose ? [(whose, null)] : Array.Empty<(string, AccessNamedElsewhere?)>()];
     }
 
+    /// <summary>From where the approach was measured clear, and from where it was not shown to be: the NPCs who start in the room, the starting points a levelled list fills or whose actor was not read, and the doors, each apart.
+    /// How many the room holds says nothing of how many get there, and a starting point is no certain NPC.</summary>
     static string For(AccessUseResult u)
     {
-        if (u.SpeaksFor is not { } known) return "Accessible in this room.";
-        if (u.SpeaksForNotRead is not 0 || u.SpeaksForPossible is not null) return $"Accessible in this room for {u.SpeaksForText}.";
-        int doors = u.ReachedFrom.All(s => s.Kind == AccessStartKind.DoorArrival) ? u.ReachedFrom.Select(s => s.Subject).Distinct(StringComparer.Ordinal).Count() : 0;
-        return known == 1 ? "Accessible for the NPC in this room." : known > 1 ? $"Accessible for the {known:N0} NPCs in this room."
-            : doors == 0 ? "Accessible in this room; no NPC starts in it." : $"Accessible from the door{(doors == 1 ? "" : "s")} of this room; no NPC starts in it.";
+        var fills = (u.StartsNotOneNpc ?? []).ToDictionary(s => s.Subject, s => s.Fill, StringComparer.Ordinal);
+        int doors = u.ReachedFrom.Where(s => s.Kind == AccessStartKind.DoorArrival).Select(s => s.Subject).Distinct(StringComparer.Ordinal).Count();
+        ILookup<AccessStartFill?, string> By(IEnumerable<string> placed) => placed.Distinct(StringComparer.Ordinal).ToLookup(s => fills.TryGetValue(s, out var f) ? f : (AccessStartFill?)null);
+        var got = By(u.ReachedFrom.Where(s => s.Kind == AccessStartKind.PlacedActor).Select(s => s.Subject)); var not = By((u.NotReachedFrom ?? []).Where(s => s.Kind == AccessStartKind.PlacedActor).Select(s => s.Subject));
+        (AccessStartFill? Fill, string One, string Many, string With)[] kinds = [(null, "NPC who starts", "NPCs who start", "for"), (AccessStartFill.LevelledList, "starting point", "starting points", "from"), (AccessStartFill.NotRead, "starting point", "starting points", "from")];
+        static string Of(AccessStartFill? f, int n) => f switch { AccessStartFill.LevelledList => " that a levelled list may fill", AccessStartFill.NotRead => n == 1 ? " of an actor whose kind could not be read" : " of actors whose kind could not be read", _ => "" };
+        // that nobody starts there is said only where the check started from nobody; the dead, the animals and the monsters it leaves out are in the room
+        string nobody = got.Count + not.Count > 0 || u.SpeaksFor is > 0 || u.SpeaksForPossible is > 0 || u.SpeaksForNotRead is > 0 ? ""
+            : u.DeadNotJudged is > 0 || u.CreaturesNotJudged is > 0 || u.MannequinsNotJudged is > 0 ? " No living NPC other than animals or monsters starts in it." : " No NPC starts in it.";
+        var clear = kinds.Where(k => got[k.Fill].Any()).Select(k => got[k.Fill].Count() is var n && n == 1 ? $"{k.With} 1 {k.One} in this room{Of(k.Fill, 1)}" : $"{k.With} {n:N0} {k.Many} in this room{Of(k.Fill, n)}").ToList();
+        if (doors > 0) clear.Add(doors == 1 ? "from a door of this room" : $"from {doors:N0} doors of this room");
+        if (clear.Count == 0) return "Accessible in this room.";
+        var open = kinds.Where(k => not[k.Fill].Any()).Select(k =>
+        {
+            int n = not[k.Fill].Count(); string other = got[k.Fill].Any() ? "other " : "";
+            return n == 1 ? $"{k.With} the {other}{k.One} in it{Of(k.Fill, 1)}" : $"{k.With} any of the {n:N0} {other}{k.Many} in it{Of(k.Fill, n)}";
+        }).ToList();
+        return $"The approach is clear {(clear.Count == 1 ? clear[0] : $"{string.Join(", ", clear.SkipLast(1))}, and {clear[^1]}")}."
+            + (open.Count > 0 ? $" It was not shown to be clear {string.Join(" or ", open)}." : nobody);
     }
 
     /// <summary>Why there was no walk to measure where these mods change the target's state.</summary>
