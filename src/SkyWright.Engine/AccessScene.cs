@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using Mutagen.Bethesda.Plugins;
+using NiflySharp.Enums;
 
 namespace SkyWright.Engine;
 
@@ -303,6 +304,15 @@ public sealed class AccessScene
     public required IReadOnlyList<AccessSceneRef> Refs { get; init; }
     public required AccessCollisionIndex Collision { get; init; }
     public required FloorField Floors { get; init; }
+    // Only mesh bodies use the NIF layer index. A placed box has its own rules and evidence.
+    internal IReadOnlySet<string>? ExcludedForNpcs { get; init; }
+    internal bool ExcludesNpc(AccessWorldTriangle t) => ExcludedForNpcs is { } excluded
+        && excluded.Contains(t.Layer) && Refs[t.Owner].Shape == AccessShapeState.Read;
+    internal IReadOnlySet<string>? OpenNpcLayers { get; init; }
+    internal bool ContactOpen(int owner, string layer) => OpenNpcLayers is { } missing
+        && missing.Contains(layer) && Refs[owner].Shape == AccessShapeState.Read;
+    internal FloorField? NpcFloorOverride { get; init; }
+    internal FloorField NpcFloors => NpcFloorOverride ?? Floors;
     public required IReadOnlyList<AccessViewNavmesh> Navmeshes { get; init; }
     /// <summary>Why the view's navmesh links could not be matched across records (empty when they were).</summary>
     public required IReadOnlyList<string> NavmeshBorderMismatch { get; init; }
@@ -333,6 +343,7 @@ public sealed class AccessScene
     AccessScene With(IReadOnlyList<AccessUnsettledBox> standing) => new()
     {
         Cell = Cell, View = View, Refs = Refs, Collision = new AccessCollisionIndex(Collision, [.. standing.SelectMany(b => b.Faces)]), Floors = Floors, Navmeshes = Navmeshes,
+        ExcludedForNpcs = ExcludedForNpcs, OpenNpcLayers = OpenNpcLayers, NpcFloorOverride = NpcFloorOverride,
         NavmeshBorderMismatch = NavmeshBorderMismatch, Navcuts = Navcuts, Markers = Markers, LoadDoors = LoadDoors, Doors = Doors, Seats = Seats, Idles = Idles, Actors = Actors, Unread = Unread,
         Undecided = Undecided, DoorsInQuestion = DoorsInQuestion, InEveryPosition = InEveryPosition, UnsettledBoxes = standing, BoxesStanding = standing.Select(b => b.Ref).ToHashSet(),
     };
@@ -353,7 +364,36 @@ public static class AccessSceneBuilder
     };
 
     public sealed record Options(Func<string, bool> ActorSolidLayer, CollisionLayerTable Layers, IReadOnlyList<PrimitiveMeasurement>? MarkerTable,
-                                 string MarkerRefusal = "no measurement");
+                                 string MarkerRefusal = "no measurement")
+    {
+        // A mesh layer is a SkyrimLayer index. Its winning COLL record names other records by
+        // form key. Only a mutual exclusion rules contact out. A missing record or a one-sided
+        // link supplies no such answer. A possible contact does not prove an in-game stop.
+        internal sealed class Contacts
+        {
+            public HashSet<string> Excluded { get; } = new(StringComparer.Ordinal);
+            public HashSet<string> Admitted { get; } = new(StringComparer.Ordinal);
+            public string Key { get; }
+
+            public Contacts(CollisionLayerTable layers)
+            {
+                if (layers.TryGet((uint)SkyrimLayer.SKYL_CHARCONTROLLER, out var actor))
+                    foreach (var (index, layer) in layers.Layers)
+                    {
+                        bool to = actor.CollidesWith.Contains(layer.FormKey);
+                        bool back = layer.CollidesWith.Contains(actor.FormKey);
+                        if (to == back) (to ? Admitted : Excluded).Add(((SkyrimLayer)index).ToString());
+                    }
+                Key = "included " + string.Join(",", Admitted.Order(StringComparer.Ordinal))
+                    + " excluded " + string.Join(",", Excluded.Order(StringComparer.Ordinal));
+            }
+        }
+
+        internal Contacts Npc { get; } = new(Layers);
+
+        /// <summary>Part of the room identity even before its models are opened for a saved run.</summary>
+        public string NpcLayerKey => Npc.Key;
+    }
 
     public static AccessScene Build(FormKey cell, string view, IReadOnlyList<AccessSceneInputRef> refs, IReadOnlyList<AccessViewNavmesh> navmeshes,
                                     IReadOnlyList<string> borderMismatch, AccessShapeSource shapes, Options o) => Build(cell, view, refs, navmeshes, borderMismatch, shapes, o, null);
@@ -364,7 +404,6 @@ public static class AccessSceneBuilder
         var questions = new List<AccessDoorQuestion>();
         var outRefs = new List<AccessSceneRef>();
         var tris = new List<AccessWorldTriangle>();
-        var floors = new FloorField();
         var navcuts = new List<AccessNavcut>(); var markers = new List<AccessBoxMarker>();
         var loadDoors = new List<AccessLoadDoorFacts>(); var doors = new List<AccessDoorFacts>();
         var seats = new List<AccessSeatFacts>(); var idles = new List<AccessIdleFacts>(); var actors = new List<AccessActorFacts>();
@@ -499,17 +538,32 @@ public static class AccessSceneBuilder
         // floors: each reference's actor-solid triangles, as one column index per reference (FloorField's own form)
         // a door that stands in all its positions at once is no floor in any of them: what holds a body up must be there however the door stands
         var afloat = world is { Every: true } ? questions.Where(q => q.Bounded).Select(q => q.Ref).ToHashSet() : [];
-        foreach (var g in tris.Select((t, i) => (t, i)).Where(x => o.ActorSolidLayer(x.t.Layer) && !afloat.Contains(x.t.Owner)).GroupBy(x => x.t.Owner))
+        var meshLayers = outRefs.Where(r => r.Shape == AccessShapeState.Read).SelectMany(r => r.Layers).ToHashSet(StringComparer.Ordinal);
+        var excluded = meshLayers.Overlaps(o.Npc.Excluded) ? o.Npc.Excluded : null;
+        // A layer neither confirmed nor excluded is a possible obstacle but cannot establish a stop or support.
+        meshLayers.ExceptWith(o.Npc.Admitted);
+        bool changesFloor = meshLayers.Any(o.ActorSolidLayer);
+        meshLayers.ExceptWith(o.Npc.Excluded);
+        FloorField Floors(bool npc)
         {
-            var v = new List<Vector3>(); var ix = new List<int>(); var box = Aabb.Empty;
-            foreach (var (t, _) in g) { foreach (var p in new[] { t.A, t.B, t.C }) { ix.Add(v.Count); v.Add(p); box = box.Add(p); } }
-            var verts = v.ToArray(); var idx = ix.ToArray();
-            floors.Add(outRefs[g.Key].Key, box, () => MeshColumnIndex.Build(verts, idx));
+            var floors = new FloorField();
+            bool Supports(AccessWorldTriangle t) => o.ActorSolidLayer(t.Layer) && !afloat.Contains(t.Owner)
+                && !(npc && outRefs[t.Owner].Shape == AccessShapeState.Read && !o.Npc.Admitted.Contains(t.Layer));
+            foreach (var g in tris.Where(Supports).GroupBy(t => t.Owner))
+            {
+                var v = new List<Vector3>(); var ix = new List<int>(); var box = Aabb.Empty;
+                foreach (var t in g) { foreach (var p in new[] { t.A, t.B, t.C }) { ix.Add(v.Count); v.Add(p); box = box.Add(p); } }
+                var verts = v.ToArray(); var idx = ix.ToArray();
+                floors.Add(outRefs[g.Key].Key, box, () => MeshColumnIndex.Build(verts, idx));
+            }
+            return floors;
         }
 
         return new AccessScene
         {
-            Cell = cell, View = view, Refs = outRefs, Collision = new AccessCollisionIndex(tris), Floors = floors, Navmeshes = navmeshes,
+            Cell = cell, View = view, Refs = outRefs, Collision = new AccessCollisionIndex(tris), Floors = Floors(false), Navmeshes = navmeshes,
+            ExcludedForNpcs = excluded, OpenNpcLayers = meshLayers.Count > 0 ? meshLayers : null,
+            NpcFloorOverride = changesFloor ? Floors(true) : null,
             NavmeshBorderMismatch = borderMismatch, Navcuts = navcuts, Markers = markers, LoadDoors = loadDoors, Doors = doors, Seats = seats,
             Idles = idles, Actors = actors, Unread = unread, Undecided = undecided, DoorsInQuestion = questions, InEveryPosition = afloat,
             Standing = questions.Any(q => q.Bounded) ? w => Build(cell, view, refs, navmeshes, borderMismatch, m => cache.TryGetValue(m, out var known) ? known : shapes(m), o, w) : null,

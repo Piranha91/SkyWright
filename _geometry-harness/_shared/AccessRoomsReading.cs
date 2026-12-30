@@ -23,6 +23,7 @@ public static class AccessRoomsReading
         var key = FormKey.Factory(cell);
         var v = read.ViewOf(key, read.Combined);
         var lines = new List<string> { $"room {cell} {read.CellEditorId(key)}" };
+        lines.Add("NPC mesh contacts " + view.NpcLayerKey);
         foreach (var r in v.Refs)
             lines.Add($"ref {r.Ref.FormKey} {read.Names[r.P]} {J(r.Ref)} base {(r.Base is null ? "-" : J(r.Base))} "
                       + $"presence {r.Presence.Enabled}/{r.Presence.Resolved} lock {(r.Lock is null ? "-" : J(r.Lock))}");

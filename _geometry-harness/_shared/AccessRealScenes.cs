@@ -298,6 +298,7 @@ public sealed class AccessReadArmView : IAccessArmView
     readonly AccessOrderRead.PluginSet _set;
     readonly AccessShapeSource _shape;
     readonly AccessSceneBuilder.Options _opts;
+    public string NpcLayerKey => _opts.NpcLayerKey;
     readonly IReadOnlySet<string>? _judge;
     readonly Dictionary<FormKey, AccessOrderRead.View> _views = new(), _refViews = new();
     readonly Dictionary<string, AccessScene?> _scenes = new(StringComparer.Ordinal);

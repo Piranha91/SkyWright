@@ -470,7 +470,7 @@ public sealed partial class AccessNpcGround
 
     void ReadOwners()
     {
-        foreach (var t in Scene.Collision.Triangles)
+        foreach (var t in ContactFaces)
         {
             var lo = Vector3.Min(t.A, Vector3.Min(t.B, t.C)); var hi = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
             _owners[t.Owner] = _owners.TryGetValue(t.Owner, out var o)
@@ -490,8 +490,11 @@ public sealed partial class AccessNpcGround
     /// <summary>Where the solids stand that are not triangle for triangle the same in both grounds: as they are here and as they are there.</summary>
     List<(Vector2 Min, Vector2 Max)> SolidsMoved()
     {
-        var here = Scene.Collision.Triangles.ToLookup(t => t.Owner); var there = _asStored!.Scene.Collision.Triangles.ToLookup(t => t.Owner);
-        return Around(_owners.Keys.Union(_asStored._owners.Keys).Where(o => !here[o].SequenceEqual(there[o])));
+        var here = ContactFaces.ToLookup(t => t.Owner); var there = _asStored!.ContactFaces.ToLookup(t => t.Owner);
+        bool Changed(int o) => !here[o].SequenceEqual(there[o])
+            || (Scene.OpenNpcLayers is not null || _asStored.Scene.OpenNpcLayers is not null)
+            && here[o].Any(t => Scene.ContactOpen(o, t.Layer) != _asStored.Scene.ContactOpen(o, t.Layer));
+        return Around(_owners.Keys.Union(_asStored._owners.Keys).Where(Changed));
     }
 
     List<(Vector2 Min, Vector2 Max)> Around(IEnumerable<int> owners)
@@ -647,6 +650,8 @@ public sealed partial class AccessNpcGround
     public AccessWalkAnswer WallFor(int owner)
     {
         const string row = AccessBehaviours.NpcWallOnWalkingGround;
+        if (Scene.OpenNpcLayers is not null && _owners.TryGetValue(owner, out var parts)
+            && parts.Layers.All(l => Scene.ContactOpen(owner, l))) return AccessWalkAnswer.Open;
         if (AnyWall) return AccessWalkAnswer.Blocked;
         if (_wallFor.TryGetValue(owner, out var known)) return known;
         if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o) || o.Layers.Length != 1 || Walker.Bodies is not { } bodies
@@ -740,7 +745,7 @@ public sealed partial class AccessNpcGround
         var (a, b) = (_samples[from].P, _samples[to].P);
         float feet = MathF.Max(a.Z, b.Z);
         StepsRead++;
-        return [.. Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, feet + 1, feet + AccessNpcBody.StandingUnit).Select(h => Scene.Collision.Triangles[h.Triangle].Owner).Distinct()];
+        return [.. Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, feet + 1, feet + AccessNpcBody.StandingUnit).Where(h => !Scene.ExcludesNpc(Scene.Collision.Triangles[h.Triangle])).Select(h => h.Owner).Distinct()];
     }
 
     /// <summary>The steps out of a sample the links and the step allow, each with every solid that crosses it: read from the collision once,
@@ -773,7 +778,7 @@ public sealed partial class AccessNpcGround
         foreach (var h in Scene.Collision.Sheet(a, b, wide, feet + 1, feet + AccessNpcBody.StandingUnit))
         {
             var t = Scene.Collision.Triangles[h.Triangle];
-            if (t.Owner == owner && ClipToPlan([t.A, t.B, t.C], [a - off, b - off, b + off, a + off]) is { Length: > 0 } part
+            if (t.Owner == owner && !Scene.ExcludesNpc(t) && ClipToPlan([t.A, t.B, t.C], [a - off, b - off, b + off, a + off]) is { Length: > 0 } part
                 && !Body(AccessPass.Strict).StepsUp(part.Max(v => v.Z) - feet) && part.Min(v => v.Z) - feet is var over && !(low <= over)) low = over;
         }
         return low;
@@ -988,6 +993,8 @@ public sealed partial class AccessNpcGround
 
     /// <summary>What the calibration answers for a collision layer and this walk: a row whose answer holds only under the
     /// conditions of its trials is open for a walk that does not state them.</summary>
+    internal LayerAnswer LayerFor(AccessWorldTriangle t) => Scene.ContactOpen(t.Owner, t.Layer) ? LayerAnswer.Open : LayerFor(t.Layer);
+
     LayerAnswer LayerFor(string layer)
     {
         if (_layerFor.TryGetValue(layer, out var a)) return a;
@@ -999,15 +1006,12 @@ public sealed partial class AccessNpcGround
     /// <summary>The yes/no answers the moves of this walk rest on, and both passes' bodies (an object's joined shape is read over the
     /// wider of the two): part of what saved moves are kept under.</summary>
     // boxes standing are no answer of the calibration: a room laid over another asks under the same key
-    string Solids => _solids ??= _bare is not null ? _bare.Solids : Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + (AnyWall ? "every" : string.Join("+", _owners.Keys.Where(o => WallFor(o) == AccessWalkAnswer.Blocked).Order())) + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
+    string Solids => _solids ??= _bare is not null ? _bare.Solids : (Scene.OpenNpcLayers is null ? "" : "open=" + string.Join(",", Scene.OpenNpcLayers.Order(StringComparer.Ordinal)) + "|") + Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + (AnyWall ? "every" : string.Join("+", _owners.Keys.Where(o => WallFor(o) == AccessWalkAnswer.Blocked).Order())) + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
     string? _solids;
 
     /// <summary>Whether no solid stops this pass, whatever its layer: the body's space is then not searched at all.</summary>
     bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !WallsStop;
 
-    /// <summary>What the calibration says of a reference's layers, as one word for a comparison between setups.</summary>
-    internal string LayerAnswers(int owner) =>
-        _owners.TryGetValue(owner, out var o) ? string.Join(",", o.Layers.Select(l => LayerFor(l).ToString()).Distinct().Order(StringComparer.Ordinal)) : "";
     internal bool IsLoadDoor(int owner) => _portals.Contains(owner);
     internal Vector2 RasterOrigin => new(_minX, _minY);
 
@@ -1057,30 +1061,28 @@ public sealed partial class AccessNpcGround
 
     public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, Walker);
 
-    /// <summary>Whether a reference's collision stops an NPC in this pass by its layers: a layer the calibration says blocks
-    /// the body does in both passes; an open one only in the strict pass.</summary>
-    public bool LayerStops(int owner, AccessPass pass)
+    /// <summary>Whether any collision body of a reference stops this pass. A hit must be asked
+    /// about its own triangle below so that another body cannot supply the answer.</summary>
+    public bool LayerStops(int owner, AccessPass pass) => _owners.TryGetValue(owner, out var o)
+        && o.Layers.Any(layer => LayerStops(owner, layer, pass));
+
+    bool LayerStops(AccessWorldTriangle t, AccessPass pass) => !Scene.ExcludesNpc(t) && LayerStops(t.Owner, t.Layer, pass);
+
+    bool LayerStops(int owner, string layer, AccessPass pass)
     {
-        if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o)) return false;
-        // whatever the calibration says of walls: a box nothing was measured of never shuts anybody out
-        if (Scene.BoxesStanding.Contains(owner)) return pass == AccessPass.Strict;
-        if (pass == AccessPass.Generous && WallFor(owner) != AccessWalkAnswer.Blocked) return false;
-        // an answer for this very solid was asked with its layer
-        if (pass == AccessPass.Generous && !AnyWall) return true;
-        foreach (var layer in o.Layers)
+        if (_portals.Contains(owner)) return false;
+        if (Scene.BoxesStanding.Contains(owner) || Scene.ContactOpen(owner, layer)) return pass == AccessPass.Strict;
+        if (pass == AccessPass.Generous)
         {
-            var a = LayerFor(layer);
-            if (a == LayerAnswer.Yes || a == LayerAnswer.Open && pass == AccessPass.Strict) return true;
+            if (WallFor(owner) != AccessWalkAnswer.Blocked) return false;
+            // A scoped wall trial was asked for this solid and its single eligible layer.
+            if (!AnyWall) return true;
         }
-        return false;
+        var a = LayerFor(layer);
+        return a == LayerAnswer.Yes || a == LayerAnswer.Open && pass == AccessPass.Strict;
     }
 
-    /// <summary>Whether the generous body meets a solid; where it meets none in the room, whether the solid's layer is settled.</summary>
-    bool Met(int owner) => AnyWall || !WallsStop ? LayerSettled(owner) : LayerStops(owner, AccessPass.Generous);
-
-    /// <summary>Whether the calibration settles that a reference's collision stops an NPC by its layers.</summary>
-    bool LayerSettled(int owner) => _owners.TryGetValue(owner, out var o) && !_portals.Contains(owner)
-        && o.Layers.Any(l => LayerFor(l) == LayerAnswer.Yes);
+    bool Met(AccessWorldTriangle t) => AnyWall || !WallsStop ? LayerFor(t) == LayerAnswer.Yes : LayerStops(t, AccessPass.Generous);
 
     /// <summary>The underside and top of a reference's collision, and the middle of its plan (what a reason may state of the
     /// object; whether it stops a body is decided by the runs in the body's space, never by these bounds).</summary>
@@ -1252,14 +1254,14 @@ public sealed partial class AccessNpcGround
         {
             var t = Scene.Collision.Triangles[h.Triangle];
             // a target is left out of what stops a body on its way to it, but not where the target is itself an unsettled box: solid, it would shut out whoever goes to its middle
-            if (t.Owner == except && !Scene.BoxesStanding.Contains(t.Owner) || !LayerStops(t.Owner, pass)) continue;
+            if (t.Owner == except && !Scene.BoxesStanding.Contains(t.Owner) || !LayerStops(t, pass)) continue;
             var poly = ClipToPlan([t.A, t.B, t.C], round);
             if (poly.Length == 0) continue;
             var lo = new Vector2(poly.Min(v => v.X), poly.Min(v => v.Y)); var hi = new Vector2(poly.Max(v => v.X), poly.Max(v => v.Y));
             var part = new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi);
             if (Scene.BoxesStanding.Contains(t.Owner)) { ((boxes ??= []).TryGetValue(t.Owner, out var its) ? its : boxes[t.Owner] = []).Add(part); continue; }
             parts.Add(part);
-            open |= pass == AccessPass.Strict && !Met(t.Owner);
+            open |= pass == AccessPass.Strict && !Met(t);
         }
         // only what the boxes add is asked for: what the solids do without them is known
         var runs = added ? [] : Joined(parts, own, feet, pass, stands, pieces);
@@ -1270,7 +1272,7 @@ public sealed partial class AccessNpcGround
             foreach (var r in Joined([.. parts, .. low], own, feet, pass, stands, pieces))
                 if (r.Stops && r.Parts.Any(q => boxes.ContainsKey(q.Owner))) runs.Add(r with { Named = [.. r.Named.Union(r.Parts.Select(q => q.Owner).Where(boxes.ContainsKey)).Order()] });
         if (!open || added) return runs;
-        foreach (var r in Joined(parts.Where(p => Met(p.Owner)).ToList(), own, feet, pass, stands, pieces))
+        foreach (var r in Joined(parts.Where(p => Met(Scene.Collision.Triangles[p.Tri])).ToList(), own, feet, pass, stands, pieces))
             if (r.Stops && !runs.Any(x => x.Stops && r.Parts.All(q => x.Parts.Any(y => y.Owner == q.Owner)))) runs.Add(r);
         return runs;
     }
@@ -1509,7 +1511,7 @@ public sealed partial class AccessNpcGround
     {
         var over = RunsAt(p, AccessPass.Strict, except).Where(r => r.Stops).SelectMany(r => r.Named).ToHashSet();
         bool Open(Vector3 a, Vector3 b) => !Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, MathF.Max(a.Z, b.Z) + 1, MathF.Max(a.Z, b.Z) + AccessNpcBody.StandingUnit)
-                                                 .Any(h => over.Contains(Scene.Collision.Triangles[h.Triangle].Owner) && Low(h.Triangle, MathF.Max(a.Z, b.Z)))
+                                                 .Any(h => over.Contains(h.Owner) && !Scene.ExcludesNpc(Scene.Collision.Triangles[h.Triangle]) && Low(h.Triangle, MathF.Max(a.Z, b.Z)))
                                            && !StrictRunsOn(a, b, except).Any(x => x.Item1.Stops && !HeadRoomOnly(x.Item1, x.Item2));
         // a side of it, not its lid: a face that comes down to within a step of the feet
         bool Low(int t, float feet) { var x = Scene.Collision.Triangles[t]; return MathF.Min(x.A.Z, MathF.Min(x.B.Z, x.C.Z)) <= feet + Step; }
@@ -1595,6 +1597,15 @@ public sealed partial class AccessNpcGround
     /// can end on one place, and only the one that is taken makes a route of it.</summary>
     internal static (int Owner, float Height)? OnRoute(IEnumerable<(int From, int To, (int Owner, float Height) At)> stops, Func<int, int, bool> taken, IReadOnlySet<int> on) =>
         stops.Where(s => on.Contains(s.To) && taken(s.From, s.To)).Select(s => ((int, float)?)s.At).FirstOrDefault();
+
+    /// <summary>The final sweep from a stand already reached. A height explains it only where the
+    /// entire sweep was read and every stop on that sweep is overhead.</summary>
+    internal (int Owner, float Height)? HeadRoomIntoSeat(Vector3 stand, Vector3 end, int seat)
+    {
+        float radius = Body(AccessPass.Strict).Radius;
+        if (UnreadAt(stand, radius).Any() || UnreadAlong(stand, end, radius).Any() || UnreadAt(end, radius).Any()) return null;
+        return HeadRoom(StrictRunsOn(stand, end, seat));
+    }
 
     /// <summary>The solids that stop the strict body from <paramref name="a"/> to <paramref name="b"/> only for want of head room, each with its height above the feet there.</summary>
     public IEnumerable<(int Owner, float Height)> HeadRoomOn(Vector3 a, Vector3 b, int? except) =>
@@ -2221,10 +2232,10 @@ public sealed partial class AccessNpcGround
     /// highest top the body steps up to (<see cref="AccessNpcBody.StepsUp"/> alone says how high; the floor field's own reach only says what is a floor). Null where there is neither.</summary>
     (float Z, bool Raised)? Standing(float x, float y, float z, AccessNpcBody body)
     {
-        if (Scene.Floors.Read(x, y, z) is { Found: true } r && body.StepsUp(MathF.Abs(r.FloorZ - z))) return (r.FloorZ, false);
+        if (Scene.NpcFloors.Read(x, y, z) is { Found: true } r && body.StepsUp(MathF.Abs(r.FloorZ - z))) return (r.FloorZ, false);
         if (float.IsInfinity(body.StepUp)) return null;   // a step of no measured end is no reason to take a roof for a floor
-        var tops = Scene.Floors.SurfacesAt(x, y).Where(s => s.Up && body.StepsUp(MathF.Abs(s.Z - z))).ToList();
-        return tops.Count == 0 ? null : (tops[^1].Z, tops[^1].Z - z > Scene.Floors.UpReach);
+        var tops = Scene.NpcFloors.SurfacesAt(x, y).Where(s => s.Up && body.StepsUp(MathF.Abs(s.Z - z))).ToList();
+        return tops.Count == 0 ? null : (tops[^1].Z, tops[^1].Z - z > Scene.NpcFloors.UpReach);
     }
 
     /// <summary>The joined shapes that stand in the straight line between two places and are no step for a body of the pass. They are read from the strict body's runs,
@@ -2266,7 +2277,7 @@ public sealed partial class AccessNpcGround
     List<(float Bottom, float Top, List<(Mutagen.Bethesda.Plugins.FormKey? Of, float Z)> Tops)> SolidsAt(float x, float y)
     {
         var each = new List<(float Bottom, float Top, Mutagen.Bethesda.Plugins.FormKey? Of)>();
-        foreach (var of in Scene.Floors.SurfacesAt(x, y).GroupBy(s => s.Reference))
+        foreach (var of in Scene.NpcFloors.SurfacesAt(x, y).GroupBy(s => s.Reference))
         {
             float? under = null;
             foreach (var s in of.OrderBy(s => s.Z).ThenBy(s => s.Up))
@@ -2311,7 +2322,7 @@ public sealed partial class AccessNpcGround
             }
             missing++;
             unread ??= UnreadBounds.Where(x => p.X >= x.Min.X && p.X <= x.Max.X && p.Y >= x.Min.Y && p.Y <= x.Max.Y && x.Min.Z <= p.Z + up).Select(x => (int?)x.Ref).FirstOrDefault();
-            var under = Scene.Floors.SurfacesAt(p.X, p.Y).Where(s => s.Up && s.Z < p.Z).Select(s => p.Z - s.Z).DefaultIfEmpty(float.PositiveInfinity).Min();
+            var under = Scene.NpcFloors.SurfacesAt(p.X, p.Y).Where(s => s.Up && s.Z < p.Z).Select(s => p.Z - s.Z).DefaultIfEmpty(float.PositiveInfinity).Min();
             if (float.IsInfinity(under)) none++; else { near = MathF.Min(near ?? under, under); far = MathF.Max(far ?? under, under); }
             breaks[^1] = breaks[^1] with { Missing = missing, Nearest = near, Furthest = far, NoneAtAll = none, Unread = unread };
         }
@@ -3237,9 +3248,12 @@ public sealed partial class AccessNpcGround
     }
 
     ILookup<int, AccessWorldTriangle>? _byOwner;
-    /// <summary>A reference's collision triangles, in the scene's order.</summary>
+    internal IEnumerable<AccessWorldTriangle> ContactFaces => Scene.ExcludedForNpcs is null
+        ? Scene.Collision.Triangles : Scene.Collision.Triangles.Where(t => !Scene.ExcludesNpc(t));
+
+    /// <summary>A reference's collision triangles available to an NPC, in the scene's order.</summary>
     public IReadOnlyList<AccessWorldTriangle> TrianglesOf(int owner) =>
-        Tabled ? [.. (_byOwner ??= Scene.Collision.Triangles.ToLookup(t => t.Owner))[owner]] : Scene.Collision.Triangles.Where(t => t.Owner == owner).ToList();
+        Tabled ? [.. (_byOwner ??= ContactFaces.ToLookup(t => t.Owner))[owner]] : ContactFaces.Where(t => t.Owner == owner).ToList();
 
     /// <summary>The samples in the triangles the navmesh's door table puts before <paramref name="door"/> that have a clear line
     /// to <paramref name="at"/>, the place an actor comes through the door on this side (plan 13.17 (2)).</summary>

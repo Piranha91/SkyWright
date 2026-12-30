@@ -552,6 +552,7 @@ public sealed partial class AccessFixture
         _prefix = prefix;
         Master = new FixturePlugin(this, new ModKey(masterName ?? prefix + "Master", ModType.Master), []);
         _plugins.Add(Master);
+        MeshContacts();
         WorldKey = BaseKey(); ExteriorCellKey = BaseKey();
         DoorBase = AddBase(new Door(BaseKey(), Rel) { EditorID = prefix + "LoadDoor", Model = new Model { File = Mesh("door", new FixtureMesh([new FixtureBox(new(-64, -8, 0), new(64, 8, 192), Static)], [])) } });
         InteriorDoorBase = AddBase(new Door(BaseKey(), Rel) { EditorID = prefix + "Door", Model = new Model { File = Mesh("innerdoor", new FixtureMesh([new FixtureBox(new(-48, -4, 0), new(48, 4, 160), Static)], [])) } });
@@ -559,6 +560,27 @@ public sealed partial class AccessFixture
         CollisionMarker = AddBase(new Static(Master.Key.Name == "Skyrim" ? new FormKey(Master.Key, 0x21) : BaseKey(), Rel) { EditorID = prefix + "CollisionMarker" });
         ChestBase = AddBase(new Mutagen.Bethesda.Skyrim.Container(BaseKey(), Rel) { EditorID = prefix + "Chest", Model = new Model { File = Mesh("chest", new FixtureMesh([new FixtureBox(new(-40, -24, 0), new(40, 24, 48), Static)], [])) } });
         ItemBase = AddBase(new MiscItem(BaseKey(), Rel) { EditorID = prefix + "Bowl", Model = new Model { File = Mesh("bowl", new FixtureMesh([new FixtureBox(new(-8, -8, 0), new(8, 8, 6), Clutter)], [])) } });
+    }
+
+    // The ordinary fixture gives its mesh layers reciprocal contact with the NPC controller.
+    // Cases testing missing or conflicting records replace these. Keep the fixture's other keys stable.
+    void MeshContacts()
+    {
+        CollisionLayer Add(uint index)
+        {
+            string name = _prefix + "Layer" + index;
+            var record = new CollisionLayer(new FormKey(Master.Key, 0xF20 + index), Rel)
+                { Index = index, EditorID = name, Name = name, CollidesWith = new() };
+            Master.Mod.CollisionLayers.Add(record);
+            return record;
+        }
+        var walker = Add(30);
+        foreach (uint index in new uint[] { 1, 2, 4, 5 })
+        {
+            var layer = Add(index);
+            layer.CollidesWith!.Add(new FormLink<ICollisionLayerGetter>(walker.FormKey));
+            walker.CollidesWith!.Add(new FormLink<ICollisionLayerGetter>(layer.FormKey));
+        }
     }
 
     FormKey BaseKey() => new(Master.Key, _base++);

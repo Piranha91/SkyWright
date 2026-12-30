@@ -384,7 +384,7 @@ public sealed partial class AccessNpcGround
         float Far(Vector3 v) => Vector2.Dot(new Vector2(v.X - a.X, v.Y - a.Y), u);
         foreach (var h in Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1.1f, lowest, High(highest, body)))
         {
-            if (h.Owner == except || !LayerStops(h.Owner, AccessPass.Strict)) continue;
+            if (h.Owner == except || !LayerStops(Scene.Collision.Triangles[h.Triangle], AccessPass.Strict)) continue;
             var t = Scene.Collision.Triangles[h.Triangle]; float high = MathF.Max(t.A.Z, MathF.Max(t.B.Z, t.C.Z)), over = high - lowest;
             if (over > 0 && !(body.StepsUp(over) && !body.Floats(over))) 
                 faces.Add(new([t.A, t.B, t.C], MathF.Min(t.A.Z, MathF.Min(t.B.Z, t.C.Z)), high, MathF.Min(Far(t.A), MathF.Min(Far(t.B), Far(t.C))) - 0.01f, MathF.Max(Far(t.A), MathF.Max(Far(t.B), Far(t.C))) + 0.01f));

@@ -20,17 +20,13 @@ public sealed record AccessInputShare(string Setup, string Against, string Cell,
     {
         // the body's column round a sample and round each sample beside it, and the lines between them
         float wide = a.Body(AccessPass.Strict).Radius + AccessNpcGround.Step, below = AccessNpcGround.Step * 4;
-        string LayerOf(AccessNpcGround g, int owner) => $"{g.LayerAnswers(owner)}";
-        List<AccessTriangle> Surface(AccessNpcGround g, Func<int, string> kind)
-        {
-            var kinds = new Dictionary<int, string>();
-            return g.Scene.Collision.Triangles.Select(t => new AccessTriangle(t.A, t.B, t.C, kinds.TryGetValue(t.Owner, out var k) ? k : kinds[t.Owner] = kind(t.Owner))).ToList();
-        }
-        PlanBoxes Pieces(Func<AccessNpcGround, int, string> kind) =>
-            new(Unshared(Surface(a, o => kind(a, o)), Surface(b, o => kind(b, o))).Select(t => (Vector3.Min(t.A, Vector3.Min(t.B, t.C)), Vector3.Max(t.A, Vector3.Max(t.B, t.C)), (AccessTriangle?)t)));
+        static List<AccessTriangle> Surface(AccessNpcGround g, Func<AccessNpcGround, AccessWorldTriangle, string> kind) =>
+            g.ContactFaces.Select(t => new AccessTriangle(t.A, t.B, t.C, kind(g, t))).ToList();
+        PlanBoxes Pieces(Func<AccessNpcGround, AccessWorldTriangle, string> kind) =>
+            new(Unshared(Surface(a, kind), Surface(b, kind)).Select(t => (Vector3.Min(t.A, Vector3.Min(t.B, t.C)), Vector3.Max(t.A, Vector3.Max(t.B, t.C)), (AccessTriangle?)t)));
         var surface = Pieces((_, _) => "");
-        var layer = Pieces(LayerOf);
-        var door = Pieces((g, o) => g.IsLoadDoor(o) ? "door" : "");
+        var layer = Pieces((g, t) => g.LayerFor(t).ToString());
+        var door = Pieces((g, t) => g.IsLoadDoor(t.Owner) ? "door" : "");
         static string Box(AccessUnreadShape u) => u.KnownBounds is { } x ? FormattableString.Invariant($"{x.Min.X:F1},{x.Min.Y:F1},{x.Min.Z:F1},{x.Max.X:F1},{x.Max.Y:F1},{x.Max.Z:F1}") : "unbounded";
         var ua = a.Scene.Unread.Select(Box).ToHashSet(); var ub = b.Scene.Unread.Select(Box).ToHashSet();
         var other = a.Scene.Unread.Where(u => !ub.Contains(Box(u))).Concat(b.Scene.Unread.Where(u => !ua.Contains(Box(u)))).ToList();

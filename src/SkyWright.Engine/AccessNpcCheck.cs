@@ -1996,7 +1996,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <summary>One way into a seat from one side: the side's word, whether a marker allows it, the point at the seat's own
     /// edge, where a strict body stands clear of the seat, and the marker it sweeps to; and whether the navmesh those two were
     /// put on is at the marker's height (<see cref="Approach"/>).</summary>
-    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker, bool Level = true, AccessSeatMarker? Entry = null);
+    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker, bool Level = true, AccessSeatMarker? Entry = null)
+    {
+        internal Vector3 End => Marker with { Z = Stand.Z };
+    }
 
     /// <summary>From <paramref name="from"/> out along <paramref name="dir"/>: the first point clear of the seat's own collision
     /// (its edge), and the first where the strict body is clear of it (plan 2.5 step 4).</summary>
@@ -2198,7 +2201,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (stop < 0)
             {
                 got = 2;
-                stop = strict ? g.StoppersOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), pass, seatRef).FirstOrDefault(-1) : -1;
+                stop = strict ? g.StoppersOn(a.Stand, a.End, pass, seatRef).FirstOrDefault(-1) : -1;
                 if (stop < 0) got = 3;
             }
             if (got < 3) blocked.Add((a, stop, got)); else works ??= a;
@@ -2250,6 +2253,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (strict && first is { } at0 && BoundsAlone(g, at0.Item1, at0.Item2, seatRef) is { } shape)
             return new(failed, failed, NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(g.Scene.Refs[shape.Ref].Key)), ("mod", g.Scene.Refs[shape.Ref].Plugin), ("file", shape.What), ("why", shape.Why),
                        ("side", at0.Item1.Side), ("target", targetName)), reachedFrom);
+        // The walk already reached this exact stand. The seat's other physical sides can affect
+        // whether a loss is established. They do not explain this failed sweep to a known marker.
+        if (strict && !senseOpen && best == 2 && stands.Count == 1 && first is { } sweep
+            && g.HeadRoomIntoSeat(sweep.Item1.Stand, sweep.Item1.End, seatRef) is { } low)
+            return new(failed, failed, HeadRoomWhy(g, view, low, AccessNpcGround.HeadRoomChoice.LastStretch, actor, targetName), reachedFrom);
         if (first is { } fb)
         {
             // no allowed entry passes: the seat's physical sides decide whether the use can be lost at all

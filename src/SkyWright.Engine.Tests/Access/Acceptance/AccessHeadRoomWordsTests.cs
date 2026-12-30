@@ -232,12 +232,39 @@ public class AccessHeadRoomWordsTests
         Assert.Contains("units above the navmesh " + where.Replace("HwbChair", Name("target")).Replace("HwbBeam", Name("object")), Plain(r), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Another_stop_on_the_same_sweep_cannot_be_called_head_room(bool panel)
+    {
+        using var s = new Scene("Passage");
+        var hall = s.BuildHall();
+        var entry = new FixtureEntry(new(0, -20, 34), 0, "Sit", "Front");
+        var model = s.F.ChairWithRecordMarkers("Seat", [entry], [new(true, Furniture.AnimationType.Sit, Furniture.Entry.Front)]);
+        s.Focus(s.Chairs(hall, 1, 816, 816, 360, model)[0]);
+        var (npc, _) = s.F.Npc("Visitor");
+        AccessHeadRoomSeriesTests.Dress(s.F.Master, npc, AccessHeadRoomSeriesTests.Body("Nord woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(144, 240, 0)), "visitor");
+        var mod = s.F.Plugin("Shelf");
+        s.L(mod.Solid(hall, new Vector3(816, 394, 130), new Vector3(48, 8, 16)), "shelf");
+        if (panel) s.L(mod.Solid(hall, new Vector3(816, 378, 0), new Vector3(48, 8, 110)), "divider");
+        var u = AccessHeadRoomSeriesTests.Judged(s, mod, Scene.Calibration(Cal.Shipped), "Nord woman");
+        Assert.Equal(AccessOutcomeKind.NotAssessed, u.Outcome.Kind);
+        Assert.Equal(AccessStep.SweepIntoSeat, u.Outcome.Step);
+        var heights = Reasons(u).Where(x => NotAssessedReason.HeadRoomCodes.Contains(x.Code));
+        if (panel) Assert.Empty(heights);
+        else Assert.Equal("LastStretch", Assert.Single(heights).Parts["chosen"]);
+    }
+
     /// <summary>A seat entered from the front, its marker 36 u behind its front edge. One object of two slabs hangs at 130 u over the last of the way into the seat, clear of every place the walk ends at,
     /// and at 129 u over a spot beside the way: the ground at the seat is walked to, and what is saved is the height over the seat.</summary>
     [Fact]
     public void A_height_over_the_last_stretch_into_the_seat_is_saved_as_that_and_reads_the_same()
     {
-        using var s = new Scene("Hwl"); var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Deep", [new FixtureEntry(new Vector3(0, -20, 34), 0, "Sit", "Front")]))[0]; s.Focus(chair);
+        using var s = new Scene("Hwl"); var hall = s.BuildHall();
+        var marker = new FixtureEntry(new Vector3(0, -20, 34), 0, "Sit", "Front");
+        var deep = s.F.ChairWithRecordMarkers("Deep", [marker], [new(true, Furniture.AnimationType.Sit, Furniture.Entry.Front)]);
+        var chair = s.Chairs(hall, 1, 960, 960, 440, deep)[0]; s.Focus(chair);
         var (npc, _) = s.F.Npc("Guest"); AccessHeadRoomSeriesTests.Dress(s.F.Master, npc, AccessHeadRoomSeriesTests.Body("Nord woman"));
         s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
         var bar = s.F.Plugin("Bar");
