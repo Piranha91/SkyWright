@@ -48,6 +48,42 @@ public static class AccessActions
     };
 }
 
+/// <summary>Whom the records send to an object itself, whoever else is in its room: nobody they name; somebody, but not all of them could be read; a person among them; or animals and monsters only, every one read.</summary>
+public enum AccessUsersKind { NotNamed, NotRead, People, CreaturesOnly }
+
+/// <summary>Which record sends an actor: the object's owner, a package of the actor's own, one a quest alias gives, or one of its default package list.</summary>
+public enum AccessUserTie { Owner, Package, AliasPackage, DefaultPackageList }
+
+/// <summary>What that record leads to: the object itself, the actor's link to it, or a marker from which links lead on to it.</summary>
+public enum AccessUserWay { Object, Link, Path }
+
+/// <summary>An animal or monster the records send to an object: its placed reference (its NPC record where none is placed), its name, by which record and by what way.</summary>
+public sealed record AccessObjectUser(string Actor, string Name, AccessUserTie Tie, AccessUserWay Way);
+
+/// <summary>A person the records send to an object: the placed reference (the NPC record where none is placed), its name, by which record and by what way, and what the records say of whether it is there at load. That it is a user
+/// says neither that it is there nor that a way was measured for it.</summary>
+/// <param name="AtLoad">Whether it is there when its place loads, as its own flag and the switches it hangs on give it; null: no plugin places it.</param>
+/// <param name="StartsDisabled">Its own flag, which counts for nothing where it hangs on a switch.</param>
+/// <param name="Switch">The enable parent, or null; <paramref name="SwitchAtLoad"/>: whether that is on (<c>NotDecided</c>: not read).</param>
+/// <param name="Elsewhere">Its room, or its cell outdoors, where that is not the object's; null: the same room, or not placed.</param>
+public sealed record AccessPersonUser(string Actor, string Name, AccessUserTie Tie, AccessUserWay Way, AccessAtLoad? AtLoad = null, bool StartsDisabled = false, string? Switch = null, AccessAtLoad? SwitchAtLoad = null, string? Elsewhere = null);
+
+/// <summary>What of an object's users was not read, for the object or for a marker that leads on to it: a record that names it in no package target, an actor's link that no package of its own goes to, another object's link, a
+/// package whose holder is not known, an actor whose kind was not read, a faction that owns it, or the owner of a marker on the way.</summary>
+public enum AccessUsersGap { NamedOtherwise, LinkNotTargeted, LinkFromObject, HolderNotKnown, KindNotRead, FactionOwner, PathOwner }
+
+/// <summary>Whom the records send to an object (<see cref="AccessUsersKind"/>), with the animals and monsters among them, the persons, and what was not read. That no record names a user does not say that nobody uses it: an owner of its room and a script
+/// that picks a user while the game runs are not read.</summary>
+public sealed record AccessObjectUsers(AccessUsersKind Kind, IReadOnlyList<AccessObjectUser> Creatures)
+{
+    /// <summary>Whether an actor among them is sent by its default package list alone.</summary>
+    public bool ByDefaultListAlone => Creatures.GroupBy(c => c.Actor, StringComparer.Ordinal).Any(g => g.All(c => c.Tie == AccessUserTie.DefaultPackageList));
+    public IReadOnlyList<AccessPersonUser> People { get; init; } = [];
+    public IReadOnlyList<AccessUsersGap> NotRead { get; init; } = [];
+    public bool Equals(AccessObjectUsers? o) => o is not null && Kind == o.Kind && Creatures.SequenceEqual(o.Creatures) && People.SequenceEqual(o.People) && NotRead.SequenceEqual(o.NotRead);
+    public override int GetHashCode() => HashCode.Combine(Kind, Creatures.Count, People.Count, NotRead.Count);
+}
+
 /// <summary>One use in the population: its identity (actor or class and, for a package or alias, its origin), what the target
 /// is, why it is in (a plain sentence), its evidence class, and for a package owner the cell its actor is placed in.</summary>
 public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTargetKind TargetKind, string Inclusion, AccessEvidenceClass Evidence,
@@ -68,6 +104,9 @@ public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTarget
     /// a verdict can say whom it speaks for (plan 13.70 (3), (4)). Null for the player's uses and for a use named for one actor
     /// (that use speaks for its actor), and when the reader that listed the use did not read them.</summary>
     public AccessSpeaksFor? SpeaksFor { get; init; }
+
+    /// <summary>For a use by the room's NPCs: whom the records send to the object itself. Null: the reader did not ask.</summary>
+    public AccessObjectUsers? Users { get; init; }
 
     /// <summary>The NPCs the records tie to this use, whom its verdict speaks for (plan 13.70 (3), 13.71 (4)): for a named use
     /// its actor; for a use by the room's NPCs the NPCs placed in the room and any NPC a record names for the use. Visitors who

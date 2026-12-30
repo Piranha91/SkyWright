@@ -103,14 +103,14 @@ public static class AccessJoinBundle
 
     /// <summary>What the bundle's joined file says, for a report: "count", its count sentence (or why the two results were not joined);
     /// "limits", how many were measured clear, the pace and the faction members the answers rest on, and how many were not settled, which stand beside the count; "found", each warning with its
-    /// interactions and what was out of reach without being one; "open", each interaction clear inside its room only with a named NPC's walk not judged, then each reason for what was not settled, with its objects and their further reasons. The sentences are those of <paramref name="saved"/>, as the app lists them. Null when no check in it ran, unless a <paramref name="notice"/> says that
+    /// interactions and what was out of reach without being one; "open", each interaction clear inside its room only with a named NPC's walk not judged, then each reason for what was not settled, with its objects and their further reasons; "animals", the objects only animals or monsters are sent to, by the records that send them. The sentences are those of <paramref name="saved"/>, as the app lists them. Null when no check in it ran, unless a <paramref name="notice"/> says that
     /// another version wrote the file: then the notice and the whole file as this version makes it ("display") are given.</summary>
     internal static PyDict? Results(string d, AccessJoinSaved saved, string? notice)
     {
         bool refused = saved.Join.Refusals.Count > 0;
         if (!refused && saved.Join.Checks.Count == 0 && notice == null) return null;
         var names = AccessNamesFile.In(d);
-        List<object?> limits = [], found = [], open = [];
+        List<object?> limits = [], found = [], open = [], apart = [];
         void Say(List<object?> to, string? text) { if (text is { Length: > 0 }) to.Add(text); }
         foreach (var j in refused ? saved.Join.CheckViews : [saved.Join])
         {
@@ -118,14 +118,16 @@ public static class AccessJoinBundle
             Say(limits, j.Words?.KeepAccess);
             foreach (var limit in j.Words?.Claims ?? []) Say(limits, limit);
             Say(limits, j.Words?.NotSettled);
+            Say(limits, j.Words?.OnlyCreatures);
+            foreach (var g in j.OnlyCreaturesGroups) { Say(apart, g.Words); Say(apart, AccessObjects.OnlyCreatures(j, g, names)); }
             foreach (var w in j.Warnings)
                 Say(found, $"{w.Words?.Title ?? w.FindingId} {w.Words?.Repair} {string.Join(" ", w.Impacts.Select(i => i.Words?.Now).OfType<string>().Distinct(StringComparer.Ordinal))}".TrimEnd());
             foreach (var r in j.Rows) Say(found, r.FindingId is null ? r.Words?.Now : null);
             foreach (var text in AccessObjects.NotLost(j, names).OrderBy(x => x.Key, StringComparer.Ordinal)) Say(found, text.Value);
-            foreach (var c in j.ClearInRoom ?? []) Say(c.Open.Count > 0 ? open : found, AccessObjects.InRoomOnly(c, names));
+            foreach (var c in j.ClearInRoom ?? []) Say(c.IsOpen ? open : found, AccessObjects.InRoomOnly(c, names));
             foreach (var g in j.NotSettledGroups) { Say(open, g.Words.Text); foreach (var under in AccessObjects.Under(j, g, names)) Say(open, under); }
         }
-        var said = new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["limits"] = limits, ["found"] = found, ["open"] = open };
+        var said = new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["limits"] = limits, ["found"] = found, ["open"] = open, ["animals"] = apart };
         if (notice != null) { said["notice"] = notice; said["display"] = PyJson.Loads(AccessJoinFile.Write(saved)); }
         return said;
     }

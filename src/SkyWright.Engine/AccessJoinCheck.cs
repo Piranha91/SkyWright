@@ -59,6 +59,8 @@ public static class AccessJoinCheck
     {
         if (JsonNode.Parse(saved) is not JsonObject got) return "the joined file is not one whole object";
         var want = JsonNode.Parse(AccessJoinFile.Write(remade))!; var sources = new Dictionary<string, JsonObject>(AccessIdentity.Same); var lines = new Dictionary<string, JsonNode?>();
+        foreach (var (kind, text) in results.OrderBy(p => p.Key))
+            if (text is not null && remade.Receipts.Any(r => r.Kind == kind && r.State == AccessProgramState.Failed) && Contradiction(text) is { } wrong) return $"the {Name(kind)}'s own result {wrong}";
         foreach (var r in remade.Receipts.Where(r => r.State == AccessProgramState.Ran))
         {
             if (results.GetValueOrDefault(r.Kind) is not { } text || JsonNode.Parse(text) is not JsonObject own) return $"the {Name(r.Kind)}'s own result is not there to compare the joined file with";
@@ -216,6 +218,12 @@ public static class AccessJoinCheck
         var codes = Codes(uses);
         return (long)line["judged"]! + Sum(line["notAssessed"]) + Sum(line["setAside"]) != uses.Count || Equal(line["notAssessed"], codes) ? null
              : $"counts the interactions not settled as {Said(line["notAssessed"])} and lists {Said(codes)}";
+    }
+
+    static string? Contradiction(string text)
+    {
+        try { return AccessStanding.Contradiction(AccessJson.Read<AccessCheckResult>(text)); }
+        catch (Exception e) when (DoesNotFit(e)) { return null; }   // one that cannot be read is said so by the join
     }
 
     /// <summary>Every interaction not settled is in exactly one group of its own check, code and shared object, however another version divided them.</summary>

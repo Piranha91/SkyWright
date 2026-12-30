@@ -278,6 +278,8 @@ public class AccessSavedExtractionsTests
                      ("cut short", good[..(good.Length / 3)], "its saved extraction is cut short or not a saved extraction"),
                      ("a changed byte", flipped, "its saved extraction does not match its own checksum"),
                      ("not a saved extraction", "not an extraction at all"u8.ToArray(), "its saved extraction is cut short or not a saved extraction"),
+                     // the format before the records that say whom an object is for: its reading would find nobody
+                     ("of the format before", [.. good[..8], .. BitConverter.GetBytes(4), .. good[12..]], "its saved extraction is of another format"),
                      ("of another plugin", other, "its saved extraction belongs to another plugin, reading or build"),
                      ("empty", [], "its saved extraction is cut short or not a saved extraction"),
                      ("held by another program", null, "its saved extraction could not be read"),

@@ -41,7 +41,7 @@ public class AccessCheckAbsentTests
     public void With_the_NPC_check_off_every_NPC_number_reads_that_it_did_not_run()
     {
         var s = Save(Off(AccessCheckKind.NpcAccess), Ran(Player()));
-        Absent(s, "npcImpacts", "npcAccessible", "npcLoadDoors");
+        Absent(s, "npcImpacts", "npcAccessible", "npcLoadDoors", "npcOnlyCreatures");
         Assert.Equal(["the NPC check did not run"], s.Join.WithoutNumber);
         Assert.Equal(new AccessViewWords("1 warning lists 1 interaction by the player; the NPC check did not run.", "The approach was measured clear for 1 player interaction; the NPC check did not run.",
                                          "1 player interaction could not be settled, for 1 reason listed with it."), s.Join.Words);
@@ -64,7 +64,7 @@ public class AccessCheckAbsentTests
     public void With_both_off_nothing_is_counted()
     {
         var s = Save(Off(AccessCheckKind.NpcAccess), Off(AccessCheckKind.PlayerAccess));
-        Absent(s, "npcImpacts", "npcAccessible", "npcLoadDoors", "playerImpacts", "playerAccessible");
+        Absent(s, "npcImpacts", "npcAccessible", "npcLoadDoors", "npcOnlyCreatures", "playerImpacts", "playerAccessible");
         Assert.Equal(new AccessViewWords("No warnings are counted here: the NPC check did not run and the player check did not run.", "", ""), s.Join.Words);
         Assert.Equal(AccessJoinFile.NoResultLabel, s.CountLabel);
         Assert.DoesNotContain("0", AccessWords.Counts(AccessCounting.Of(s.Join)!));

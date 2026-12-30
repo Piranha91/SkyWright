@@ -112,12 +112,13 @@ public static class AccessJoin
                               .ThenBy(r => r.LostConnection?.Key, StringComparer.Ordinal).Select(r => (Row: r, FitsSeveral: FitsSeveral(r, grouped.Proved))).ToList();
         var warnings = grouped.Findings.Select(f => Attach(f, others)).ToList();
         var uses = results.SelectMany(r => r.Uses.Where(u => u.Use.Kind == r.Kind)).ToList();
-        var notLost = uses.Where(u => !AccessCauses.IsLoss(u) && u.Outcome.Kind is not (AccessOutcomeKind.Accessible or AccessOutcomeKind.NotAssessed))
+        var notLost = uses.Where(u => !AccessCauses.IsLoss(u) && u.Outcome.Kind is not (AccessOutcomeKind.Accessible or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.OnlyCreatures))
                           .OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
         // plan 2.10, 13.116 ruling 3: every assessed use is in the file: lost (rows), not lost (above), not settled (listed
         // with room and reason), keeping access (counted, NPC and player apart in Totals)
         var notSettled = uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.NotAssessed)
                              .OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
+        var creatures = uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures).OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
         var keeps = uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Accessible).Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList();
         // plan 13.116 ruling 1: every sentence is written here, once, from the joined fields and the names
         var words = AccessWords.Of(names, warnings, results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.GameMove);
@@ -132,6 +133,8 @@ public static class AccessJoin
             NotSettledGroups = AccessWords.NotSettled(notSettled, names),
             NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessNotLostWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
             KeepsAccess = keeps,
+            OnlyCreatures = creatures,
+            OnlyCreaturesGroups = AccessWords.OnlyCreatures(creatures, names),
             ClearInRoom = [.. uses.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).Select(u => AccessClearInRoom.Of(u, words)).OfType<AccessClearInRoom>()],
             Checks = checks,
             WithoutNumber = withoutNumber,
@@ -245,6 +248,7 @@ public static class AccessJoin
             NotAssessed: notAssessed)
         {
             NpcAccessible = Keeps(AccessCheckKind.NpcAccess),
+            NpcOnlyCreatures = Of(AccessCheckKind.NpcAccess, uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures)),
             PlayerAccessible = Keeps(AccessCheckKind.PlayerAccess),
             NpcLoadDoors = Of(AccessCheckKind.NpcAccess, t.Doors),
             // plan 2.9 (b): a finding hosted by another check's proven row is counted by that row

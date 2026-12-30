@@ -85,7 +85,7 @@ public enum NotAssessedCode
     NpcListUnread,
     /// <summary>The same where the default heights of the load order's playable adults, which every use is judged for at least, are not known.</summary>
     NpcDefaultHeightMissing,
-    /// <summary>A use by a room's NPCs where every actor the records tie to it is an animal or a monster: this check judges people only.</summary>
+    /// <summary>A use by a room's NPCs where every living actor it speaks for (those in the room when it loads, its owner, whom a package or quest alias names for it; not who comes through a door, whom a link leads there, or who starts dead) is an animal or a monster: this check judges people only. It says nothing of who uses the object: where the records settle that, the outcome is <see cref="AccessOutcomeKind.OnlyCreatures"/>.</summary>
     NpcOnlyCreatures,
     /// <summary>A use by a room's NPCs where the only actor the records tie to it comes from a levelled list that holds no NPC: there is nobody to judge it for.</summary>
     NpcListEmpty,
@@ -501,12 +501,16 @@ public sealed record NotAssessedReason
             "Whether {holder} can get under {object} if {holder} comes to use {target} depends on how tall {holder} is; nothing is said here for an NPC that runs there.", withLinked: true),
             .. Unlinked(" The height of {actor} could not be read from the load order." + Belongs(HolderPart),
             "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and the same goes for {holder} if {holder} comes to use {target}; nothing is said here for an NPC that runs there.", withLinked: true)],
-        [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" No NPC is tied to {target} in the records read.",
+        [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" This check starts from no NPC for {target}.",
             "Head room was judged for no one, so whether an NPC walks under {object} depends on which NPCs come to use {target}."),
         [NotAssessedCode.NpcDefaultHeightMissing] = Unlinked(" How tall an adult NPC may be is not known, because {unread}.",
             "Whether NPCs walk under {object} depends on that height."),
         [NotAssessedCode.NpcListUnread] = Unlinked(" Who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, can get under {object} depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
+        // the records send a person to the object who is not among those the use speaks for: a link or a path leads there
+        [NotAssessedCode.NpcOnlyCreatures] = [(
+            "{target} [was|were] not judged: the records identify {user} as a user, but the living actors this check starts from (those in the room when it loads, and any owner or actor a package or quest names for [it|them]) are all {kinds}.",
+            "No person's way to [it|them] was checked.")],
         // furniture whose only near navmesh is more than a step over or under its markers
         [NotAssessedCode.NpcUsePointOffWalkingGround] = [(
             "There is no navmesh near the furniture marker of {target}, in {place}, at the marker's own height: seen from above, the nearest navmesh is {height} units {way}.",
@@ -764,7 +768,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
         [NotAssessedCode.NpcOtherWayUnmeasured] = ("{object} standing on the way to {target}", "place", "whether NPCs take another way round"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
-        [NotAssessedCode.NpcOnlyCreatures] = ("that only {kinds} are tied to {target}", "NPCs", "whom the use is for"),
+        [NotAssessedCode.NpcOnlyCreatures] = ("that the NPCs {target} would be judged for are all {kinds}", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcListEmpty] = ("that {list}, named for {target}, holds no NPC", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcWalkEndsBetweenBodies] = ("that the way to {target} is open for a narrower body than for a wider one", "name of the place", "whether NPCs get through"),
         [NotAssessedCode.NpcNarrowingUnmeasured] = ("{object} narrowing the way to {target}", "width of the gap beside it", "whether NPCs get through"),
@@ -1081,7 +1085,7 @@ public sealed record NotAssessedReason
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}, and the height of {actor} could not be read from the load order.",
             "Whether {actor}, walking there, gets under it depends on how tall {actor} is; nothing is said here for an NPC that runs there."),
         [NotAssessedCode.NpcNoneTiedToUse] = (
-            "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}, and no NPC is tied to {target} in the records read.",
+            "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}, and this check starts from no NPC for {target}.",
             "Head room was judged for no one, so whether an NPC walks under it depends on which NPCs come to use {target}."),
         [NotAssessedCode.NpcDefaultHeightMissing] = (
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}. How tall an adult NPC may be is not known, because {unread}.",
@@ -1090,8 +1094,8 @@ public sealed record NotAssessedReason
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}, and who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, gets under it depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
         [NotAssessedCode.NpcOnlyCreatures] = (
-            "{target} [is|are] not judged: the records read tie only {kinds} to [it|them].",
-            "Whether they get to it was not looked at, because this check judges people only."),
+            "{target} [was|were] not judged: the living actors this check starts from (those in the room when it loads, and any owner or actor a package or quest names for [it|them]) are all {kinds}, and this check judges people only.",
+            "Whether a person comes to use [it|them], and can get to [it|them], was not established."),
         [NotAssessedCode.NpcListEmpty] = (
             "The records name {list} for {target}; the list holds no NPC.",
             "Whether anybody comes to {target} is not known, because there is no body to judge."),
@@ -1415,7 +1419,48 @@ public static class AccessSentences
     public static AccessSentence PlayerOwns(string target, bool headRoom) => new($"The player owns {target}.",
         headRoom ? "This check judges NPCs only; head room was checked for the tallest playable adult of default height." : "This check judges NPCs only.");
 
-    /// <summary>What is said beside an outcome for something no NPC placed in the room, no owner and no package is tied to.</summary>
+    /// <summary>What is said beside an outcome for something this check starts from no NPC for: whom the records send there, as far as they were read. No way was measured for a person among them, whatever the outcome is.</summary>
+    public static string WhomTheRecordsSend(AccessObjectUsers? users, string target)
+    {
+        if (users is { Kind: AccessUsersKind.NotNamed }) return NoNpcTied(target).Text;
+        if (users is { Kind: AccessUsersKind.People, People: var people })
+            return people.Select(p => p.Actor).Distinct(StringComparer.Ordinal).Count() is var n && n <= 1
+                ? $"The records identify a person as a user of {target}, and no way to it was checked for that person."
+                : $"The records identify {n.ToString(System.Globalization.CultureInfo.InvariantCulture)} people as users of {target}, and no way to it was checked for any of them.";
+        return $"Whether a person comes to {target} is not known: " + (users is { NotRead: { Count: > 0 } gaps } ? $"for it, or a marker that leads to it, {string.Join("; ", gaps.Select(Gap))}." : "whom the records send there was not read.");
+        static string Gap(AccessUsersGap g) => g switch
+        {
+            AccessUsersGap.NamedOtherwise => "another record names it in a way that was not followed to an NPC, such as a quest, a condition or a script",
+            AccessUsersGap.LinkNotTargeted => "an actor is linked to it, and none of that actor's packages goes to that link",
+            AccessUsersGap.LinkFromObject => "another object is linked to it, and what that link is for was not read",
+            AccessUsersGap.HolderNotKnown => "a package leads to it, and which actors have that package is not known",
+            AccessUsersGap.KindNotRead => "someone who owns it or is sent there could not be told to be a person, an animal or a monster",
+            AccessUsersGap.FactionOwner => "a faction owns it, and which of its members come there is not said",
+            _ => "it has an owner of its own",
+        };
+    }
+
+    /// <summary>Beside a clear way: the users by the records who start in the object's own room and did not get there, one sentence for each way they fell short. A starting point that a levelled list may fill is no certain NPC; that no way was found is no
+    /// claim that one is blocked, and a way that only the pass which resolves every unknown in favour of access found is said as that. A starting point is named by its reference.</summary>
+    public static IEnumerable<string> UsersNotReaching(IReadOnlyList<AccessUserNotReaching> them, string target) =>
+        them.GroupBy(p => (Listed: p.Fill == AccessStartFill.LevelledList, How: p.Gap switch
+            {
+                AccessStartGap.NoPlace => $"no usable starting point was found there, so no way to {target} was measured from it",
+                AccessStartGap.NoPlaceForSure => $"the check found a usable starting point there only when it treated uncertain places as open, so no way to {target} was confirmed from it",
+                AccessStartGap.NoWayFound => $"no way to {target} was found from there",
+                AccessStartGap.NotAtTheObject => $"the way found from there ends near {target}, with the last step not confirmed",
+                _ => $"the check found a way to {target} from there only when it treated uncertain passages as open",
+            })).Select(g =>
+        {
+            int n = g.Count(); var names = g.Select(p => p.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(); string many = n.ToString(System.Globalization.CultureInfo.InvariantCulture); bool named = names.Count == n && n <= 3;
+            string where = string.Join(" and ", g.Select(p => AccessNames.Reference(p.Actor) ?? p.Actor).Order(StringComparer.Ordinal));
+            string who = g.Key.Listed ? $"The records send whoever a levelled list may place at {where} in this room to {target}, and"
+                : n == 1 ? $"The records identify {names[0]} as a user of {target}. {names[0]} starts in this room, and"
+                : $"The records identify {(named ? $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}" : $"{many} NPCs who start in this room")} as users of {target}. {(named ? "They start in this room, and" : "For each of them,")}";
+            return $"{who} {g.Key.How}.";
+        });
+
+    /// <summary>What is said beside an outcome for something whose users were read and are none.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",
         $"Whether any NPC comes to {target} is not known, because no record of this load order says who does.");

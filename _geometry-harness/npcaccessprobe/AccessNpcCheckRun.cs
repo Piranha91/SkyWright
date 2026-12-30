@@ -273,7 +273,7 @@ public static class AccessNpcCheckRun
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
         md.AppendLine("| room | target | counted in the result | NPCs | levelled lists | not judged (creatures, mannequins, dead bodies) | not read |\n|---|---|---|---|---|---|---|");
-        var saidFor = result.Uses.ToDictionary(u => (u.Cell, u.Use), u => u.SpeaksForText);
+        var saidFor = result.Uses.ToDictionary(u => (u.Cell, u.Use), u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures ? "nobody: only animals or monsters are its users, and no way was checked for a person" : u.SpeaksForText);
         foreach (var cell in view.Cells.Where(view.Judged))
             foreach (var u in view.Listed.GetValueOrDefault(cell) ?? [])
                 if (u.SpeaksFor is { } sf)

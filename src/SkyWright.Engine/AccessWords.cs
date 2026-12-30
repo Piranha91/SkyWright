@@ -18,12 +18,21 @@ public sealed record AccessClearInRoom(AccessUse Use, string Cell, IReadOnlyList
     /// <summary>The object's name as the check saved it, for a scan whose own names lack the object; null: the check saved none.</summary>
     public string? TargetName { get; init; }
 
+    /// <summary>That the records identify a person as a user whose way there was not judged, or, where the check started from no NPC for it, that whom they send there was not read in full; null for any other.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessUsersKind? Users { get; init; }
+
+    /// <summary>The users by the records who start in its room and did not get there (<see cref="AccessUseResult.UsersNotReaching"/>); null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<string>? NotReaching { get; init; }
+
+    /// <summary>Whether an NPC's walk there is not known: one named for it, a person the records send, or whoever that is.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => Open.Count > 0 || Users is not null || NotReaching is not null;
+
     /// <summary>The interaction as it stands, or null where it is a full clearance or none.</summary>
     internal static AccessClearInRoom? Of(AccessUseResult u, AccessWords words)
     {
         var said = AccessStanding.Said(u with { NamedElsewhere = [.. u.NamedElsewhere.Select(words.FromItsRoom)] }); if (said.Count == 0) return null;
         IReadOnlyList<string> Who(Func<AccessNamedElsewhere, bool> which) => [.. said.Select(s => s.About).OfType<AccessNamedElsewhere>().Where(which).Select(n => AccessIdentity.Key(n.Actor, "named NPC"))];
-        return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said)) { TargetName = u.TargetName };
+        return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said)) { TargetName = u.TargetName, Users = u.Outcome.UsersNotJudged is null ? null : u.Users?.Kind ?? AccessUsersKind.NotRead, NotReaching = u.UsersNotReaching?.Select(p => p.Actor).ToList() };
     }
 }
 
@@ -36,6 +45,9 @@ public sealed record AccessViewWords(string Warnings, string KeepAccess, string 
     /// <summary>What the answers for objects a faction owns rest on (<see cref="AccessCheckResult.FactionClaim"/>); null where none does.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Faction { get; init; }
 
+    /// <summary>How many interactions were left out because only animals or monsters are sent to their objects; null where none was.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? OnlyCreatures { get; init; }
+
     /// <summary>The limits of the whole result, each said once beside the counts.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Claims => new[] { Pace, Faction }.OfType<string>();
 }
@@ -43,6 +55,9 @@ public sealed record AccessViewWords(string Warnings, string KeepAccess, string 
 /// <summary>Interactions that are not settled for one reason they share (the same door, object or room): the reason in two
 /// parts, said once for all of them, and their use keys. <paramref name="Shared"/>: what they share, by name.</summary>
 public sealed record AccessNotSettledGroup(AccessCheckKind Kind, NotAssessedCode Code, string Shared, AccessSentence Words, IReadOnlyList<string> Uses);
+
+/// <summary>Interactions of objects only animals or monsters are sent to, by the same kinds of record: the sentence, said once for all of them, and their use keys.</summary>
+public sealed record AccessCreaturesGroup(string Words, IReadOnlyList<string> Uses);
 
 /// <summary>The only code that writes the modder's sentences about access warnings (plan 13.116 rulings 1 and 2, 13.117): the
 /// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked,
@@ -222,7 +237,7 @@ public sealed class AccessWords
         foreach (var s in bySetup.Where(s => s.Kind == AccessOutcomeKind.Accessible))
             foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
                 notes.Add(s.Move == AccessMove.Jump ? $"With {c.Label ?? c.Subject} the player gets there by a jump." : $"With {c.Label ?? c.Subject} the approach is clear.");
-        if (o.TiedToNobody is { Length: > 0 } nobody) notes.Add(_names.Plain(nobody));
+        if ((o.TiedToNobody ?? o.UsersNotJudged) is { Length: > 0 } whose) notes.Add(_names.Plain(whose));
         foreach (var b in beside ?? []) notes.Add(_names.Plain(b));
         if (listedUnder > 1) notes.Add($"Listed under {listedUnder} changes and counted once.");
         return notes.Distinct(StringComparer.Ordinal).ToList();
@@ -389,9 +404,9 @@ public sealed class AccessWords
     public static AccessViewWords View(AccessJoinResult j)
     {
         var parts = new List<string>();
-        // an interaction with a named NPC's walk open or blocked is counted apart, once: with the open ones where it has both
-        var openWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count > 0).ToList(); var blockedWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count == 0).ToList();
-        int inRoom = openWalk.Count + blockedWalk.Count;
+        // an interaction with a limit is counted apart, once, as AccessStanding counts it: with the open walks, else with the users not judged or not shown to get there, else with the blocked walks
+        var openWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count > 0).ToList(); var blockedWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count == 0 && c.Blocked.Count > 0 && c.Users is null && c.NotReaching is null).ToList();
+        var users = (j.ClearInRoom ?? []).Except(openWalk).Except(blockedWalk).ToList(); int inRoom = openWalk.Count + blockedWalk.Count + users.Count;
         if (j.Totals.NpcAccessible is { } npc && (npc > inRoom || inRoom == 0)) parts.Add(N(npc - inRoom, "NPC interaction"));
         if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
@@ -400,15 +415,18 @@ public sealed class AccessWords
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    KeepAccess(),
                    open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, further ? "main reason" : "reason")} listed with {(open == 1 ? "it" : "them")}.{(further ? " Any further reason is listed with its object." : "")}"
-                       + (AccessReasons.NotLookedPast(j.NotSettled, j.NpcConfiguration) is { } past ? " " + past : ""));
+                       + (AccessReasons.NotLookedPast(j.NotSettled, j.NpcConfiguration) is { } past ? " " + past : ""))
+        {
+            OnlyCreatures = j.OnlyCreatures.Count is > 0 and var theirs ? $"{N(theirs, "interaction")} {(theirs == 1 ? "is" : "are")} in none of these numbers: the records identify only animals or monsters as {(theirs == 1 ? "its users" : "their users")}." : null,
+        };
 
         // with no full clearance to open the line, what became of a check without a number stands in a sentence of its own
         string KeepAccess()
         {
             string clear = parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}{string.Concat(j.WithoutNumber.Select(w => "; " + w))}.";
             bool other = j.Totals.NpcAccessible > inRoom;
-            string first = InRoomOnly(openWalk, true, other);
-            return string.Join(" ", new[] { clear, first, InRoomOnly(blockedWalk, false, other || first.Length > 0) }.Concat(parts.Count == 0 && inRoom > 0 ? j.WithoutNumber.Select(w => Cap(w) + ".") : []).Where(x => x.Length > 0));
+            string first = InRoomOnly(openWalk, true, other), second = InRoomOnly(blockedWalk, false, other || first.Length > 0);
+            return string.Join(" ", new[] { clear, first, second, UsersNotJudged(users, other || first.Length + second.Length > 0) }.Concat(parts.Count == 0 && inRoom > 0 ? j.WithoutNumber.Select(w => Cap(w) + ".") : []).Where(x => x.Length > 0));
         }
     }
 
@@ -429,6 +447,12 @@ public sealed class AccessWords
             + $"{(n == 1 ? "it" : "each")} is listed with that NPC{(open ? " and the reason" : "")}.";
     }
 
+    const string NotChecked = "a person the records identify as a user was not checked or whom they send there was not read in full", NotShown = "no way was confirmed for a user who starts in the room";
+
+    /// <summary>How many are clear for some who start in the room or come in by a door, while whom the records send there was not judged, or did not get there; empty for none.</summary>
+    static string UsersNotJudged(IReadOnlyList<AccessClearInRoom> its, bool other) => its.Count is not (> 0 and var n) ? "" :
+        $"{n} {(other ? "other " : "")}NPC interaction{(n == 1 ? " was" : "s were")} measured clear from the starts in {(n == 1 ? "its" : "their")} room, while {string.Join(", or ", new[] { its.Any(c => c.Users is not null) ? NotChecked : "", its.Any(c => c.NotReaching is not null) ? NotShown : "" }.Where(x => x.Length > 0))}; {(n == 1 ? "it" : "each")} is listed with that limit.";
+
     internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) => _names.FromItsRoom(walk);
 
     /// <summary>For whom an interaction is clear and what is known of each named NPC's walk, as a modder reads it.</summary>
@@ -438,9 +462,13 @@ public sealed class AccessWords
     internal string AlsoInRoomOnly(AccessUseResult? now, AccessMemberState state) =>
         now is not null && state is (AccessMemberState.ClearAgain or AccessMemberState.NotMeasured) && AccessClearInRoom.Of(now, this) is { } only ? " " + only.Words : "";
 
-    /// <summary>The limit of a warning's interactions that are clear again, of which <paramref name="inRoom"/> of <paramref name="all"/> are clear inside their room only.</summary>
-    public static string AgainInRoomOnly(int inRoom, int all) => inRoom == 0 ? ""
-        : $" {(all == 1 ? "It is" : $"{inRoom} of them {(inRoom == 1 ? "is" : "are")}")} clear inside {(inRoom == 1 ? "its" : "their")} room only: {TheNamedWalk} could not be judged or is blocked, as said with {(inRoom == 1 ? "the interaction" : "each")}.";
+    /// <summary>The limit of a warning's interactions that are clear again: of its <paramref name="all"/>, those of <paramref name="now"/> are clear inside their room only, each for what its later result says beside it.</summary>
+    internal static string AgainInRoomOnly(IReadOnlyList<AccessUseResult> now, int all)
+    {
+        int n = now.Count; if (n == 0) return "";
+        var why = new[] { now.Any(u => u.NamedElsewhere.Any(w => w.IsSaid)) ? $"{TheNamedWalk} could not be judged or is blocked" : "", now.Any(u => u.Outcome.UsersNotJudged is not null) ? NotChecked : "", now.Any(u => u.UsersNotReaching is not null) ? NotShown : "" };
+        return $" {(all == 1 ? "It is" : $"{n} of them {(n == 1 ? "is" : "are")}")} clear inside {(n == 1 ? "its" : "their")} room only: {string.Join(", or ", why.Where(w => w.Length > 0))}, as said with {(n == 1 ? "the interaction" : "each")}.";
+    }
 
     // ---- not settled -------------------------------------------------------------------------------------------------------
 
@@ -484,6 +512,34 @@ public sealed class AccessWords
                                                  members.Select(m => AccessIdentity.Use(m.Use)).ToList());
             })
             .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The interactions of objects only animals or monsters are sent to, grouped by the kinds of record that send them there. The sentence says who the records name and by what; that no person ever uses the object is not known, and is not said.</summary>
+    public static IReadOnlyList<AccessCreaturesGroup> OnlyCreatures(IReadOnlyList<AccessUseResult> uses, AccessNames names) =>
+        [.. uses.Where(u => u.Users is not null).GroupBy(u => string.Join(" ", Sent(u).Select(w => $"{w.Tie} {w.Way}")), StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var members = g.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
+                int objects = AccessIdentity.PerObject(members, m => m.Use).Count; bool one = objects == 1;
+                string which = one ? names.Object(members[0].Use.Target, members[0].TargetName) : $"these {objects} objects";
+                return new AccessCreaturesGroup($"The records identify only animals or monsters as the users of {which}: {string.Join("; ", Sent(members[0]).Select(w => SentBy(w.Tie, w.Way, one ? "it" : "the object")))}. No person's way to {(one ? "it" : "them")} was checked.",
+                                                members.Select(m => AccessIdentity.Use(m.Use)).ToList());
+            })
+            .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal)];
+
+    static IEnumerable<(AccessUserTie Tie, AccessUserWay Way)> Sent(AccessUseResult u) => u.Users!.Creatures.Select(c => (c.Tie, c.Way)).Distinct().Order();
+
+    /// <summary>How one kind of record ties an animal or monster to an object: by itself, by a link on the actor, or along a path of markers, on which a package need not use the actor's own link.</summary>
+    internal static string SentBy(AccessUserTie tie, AccessUserWay way, string it)
+    {
+        if (tie == AccessUserTie.Owner) return $"one of these animals or monsters owns {it}";
+        string package = tie switch { AccessUserTie.Package => "a package of their own", AccessUserTie.AliasPackage => "a package a quest gives them", _ => "a package of their default package list" };
+        return way switch
+        {
+            AccessUserWay.Object => $"{package} targets {it}",
+            AccessUserWay.Link => $"they are linked to {it}, and {package} targets that linked reference",
+            _ => $"{package} sends them along a path of linked markers that includes {it}",
+        };
     }
 
     // ---- a recheck -----------------------------------------------------------------------------------------------------------

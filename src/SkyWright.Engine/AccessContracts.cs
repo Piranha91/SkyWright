@@ -328,6 +328,9 @@ public enum AccessOutcomeKind
     AlreadyOutOfReachBefore,
     /// <summary>One option (an entry, a start) is lost and another still works: a note on the use, not a warning.</summary>
     PreservedWithLostOption,
+    /// <summary>The records send only animals, monsters or machines to the target (<see cref="AccessUsersKind.CreaturesOnly"/>), so it is no NPC's use and nothing of it was measured: listed apart with who they are, and in no
+    /// count of what works, is lost or is not settled.</summary>
+    OnlyCreatures,
 }
 
 /// <summary>What a conditional result depends on (plan 9.3, 9.5).</summary>
@@ -373,9 +376,12 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
     public IReadOnlyList<AccessWithheld> AlsoWithheldBy { get; init; } = [];
 
-    /// <summary>For an NPC use no NPC is tied to in the records read: the sentence that says so, whatever the outcome; null for any
-    /// other use.</summary>
+    /// <summary>For an NPC use of an object whose users were read and are none: the sentence that says so, whatever the outcome; null for any other use.</summary>
     public string? TiedToNobody { get; init; }
+
+    /// <summary>For an NPC use of an object to which the records send a person whose way there was not judged, or, where this check starts from no NPC for it, whose users were not all read: the sentence that says so, whatever the outcome; null for any other use.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? UsersNotJudged { get; init; }
 
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
@@ -1362,7 +1368,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
               .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant())).ToList();
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-27";
+    public const string CurrentModelVersion = "access-model-31";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is

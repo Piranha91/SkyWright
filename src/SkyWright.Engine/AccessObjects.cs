@@ -30,6 +30,13 @@ public static class AccessObjects
     /// interactions it has.</summary>
     public static string? NotSettled(AccessJoinResult j, AccessNotSettledGroup g, AccessNames names) => Objects(Of(j, g), names);
 
+    /// <summary>The objects of <paramref name="g"/>, with their room and id.</summary>
+    public static string? OnlyCreatures(AccessJoinResult j, AccessCreaturesGroup g, AccessNames names)
+    {
+        var of = g.Uses.ToHashSet(AccessIdentity.Same);
+        return Objects([.. j.OnlyCreatures.Where(u => of.Contains(AccessIdentity.Use(u.Use)))], names);
+    }
+
     static List<AccessUseResult> Of(AccessJoinResult j, AccessNotSettledGroup g)
     {
         var of = g.Uses.ToHashSet(AccessIdentity.Same);

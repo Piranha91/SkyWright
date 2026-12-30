@@ -46,6 +46,7 @@ public static class AccessEarlierResult
         // what the comparison reads of it is read here once, so a part that is missing shows before anything is answered from it
         try
         {
+            if (AccessStanding.Contradiction(r) is { } wrong) return (null, Lead + $"its result file {wrong}.");
             _ = AccessCauses.Findings([r]);
             var proof = new AccessRepairCheck(r);
             foreach (var u in r.Uses) _ = (proof.Of(u), AccessIdentity.Use(u.Use), u.Outcome.Kind);

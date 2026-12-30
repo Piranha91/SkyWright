@@ -156,7 +156,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
             (AccessJson.Write(both with { NothingCompared = "Nothing was compared." }), "its result file contradicts itself: it says that nothing was compared and holds answers all the same."),
             (whole[..(whole.Length / 2)], "its result file is damaged or in another format."),
             (With("implemented", false), "that scan did not carry out the NPC check."),
-            (With("uses", new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null)), "a part of its saved result is missing or damaged."),
+            (With("uses", new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null)), "its result file lacks a part of an interaction."),
             (whole, (string?)null),
         })
         {
