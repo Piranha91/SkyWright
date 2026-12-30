@@ -1,5 +1,6 @@
 using System.Numerics;
 using HarnessShared;
+using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
 using SkyWright.Engine.Tests.Access.Contracts;
 using SkyWright.TestKit;
@@ -56,6 +57,61 @@ static class Town
 
 public class AccessS2ReuseTests
 {
+    [Fact]
+    public void A_saved_room_uses_the_same_action_and_does_not_reuse_a_different_or_contradictory_entry()
+    {
+        using var store = new AccessSavedRunTests.StoreDir();
+        string cell = "";
+        AccessSavedRunTests.Ran Read(bool field)
+        {
+            using var s = new Scene("S2entry");
+            var m = s.F.Master; var room = s.L(s.F.Room("Hall"));
+            cell = room.Cell.ToString();
+            m.Floor(room, 0, 0, 512, 384);
+            m.Navmesh(room, NavShape.Grid(0, 0, 512, 384, 0, 64));
+            var key = s.F.ChairWithRecordMarkers("Bench", [new FixtureEntry(new Vector3(0, 0, 34), 0, "Sleep", "Left, Right")],
+                [new FixtureRecordMarker(true, Furniture.AnimationType.Sit, 0, Furniture.Entry.Right, Field: field)]);
+            var bench = s.L(m.Place(room, key, new Vector3(296, 200, 0), MathF.PI), "bench");
+            s.Focus(bench);
+            s.L(m.Actor(room, s.F.Npc("Guest", bench).Npc, new Vector3(72, 72, 0)), "guest");
+            var rug = s.F.Plugin("Rug");
+            s.L(rug.Solid(room, new Vector3(440, 40, 0), new Vector3(16, 16, 16)), "crate");
+            FixturePlugin[] order = [m, rug];
+            return AccessSavedRunTests.Go(s, s.Input(Cal.Test, order), order, store,
+                i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine", "reader"), _ => null);
+        }
+
+        void Check(AccessSavedRunTests.Ran run, bool reused, bool field)
+        {
+            Assert.Equal(reused, run.Of(cell).Reused);
+            Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+            var u = Assert.Single(run.Result.Uses, u => u.Use.OriginOrPackage is not null);
+            Assert.Equal(field ? AccessActions.Use : AccessActions.Lay, u.Use.Action);
+            var entry = Assert.Single(u.Furniture!.Markers);
+            Assert.Equal(field ? AccessEntrySides.None : (AccessEntrySides?)null, entry.Record);
+            Assert.Equal(field ? AccessEntrySides.None : AccessEntrySides.Left, entry.Allowed);
+        }
+
+        Check(Read(false), false, false);
+        Check(Read(false), true, false);
+        // Save a well-formed room under its own key. The entry alone contradicts the record's disabled sides.
+        var path = Assert.Single(Directory.GetFiles(AccessSavedResults.FolderOf(store, cell), "*.json"));
+        var body = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!["body"]!.GetValue<string>();
+        var parts = System.Text.Json.Nodes.JsonNode.Parse(body)!["parts"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>());
+        var saved = Assert.IsType<AccessSavedRoom>(AccessSavedResults.Find(store, cell, "Hall", new AccessSavedKey(parts)).Hit);
+        var cached = AccessJson.Read<AccessSavedRun.RoomAnswers>(saved.Result);
+        var bad = cached with { Uses = cached.Uses.Select(u => u.Furniture is { } f
+            ? u with { Furniture = f with { Markers = [f.Markers[0] with { Allowed = AccessEntrySides.Right }] } } : u).ToList() };
+        AccessSavedResults.Save(store, saved with { Result = AccessJson.Write(bad) });
+        var repaired = Read(false);
+        Check(repaired, false, false);
+        Assert.Contains("furniture entry", repaired.Of(cell).Why);
+        Check(Read(false), true, false);
+        Check(Read(true), false, true);
+        Check(Read(true), true, true);
+        Check(Read(false), true, false);
+    }
+
     /// <summary>One run over the saved results in <paramref name="store"/>, its key and the ways to its named uses made as the
     /// probe makes them; the answers are a fresh run's whatever was reused.</summary>
     internal static AccessSavedRunTests.Ran Run(Scene s, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessCheckInput>? edit = null,

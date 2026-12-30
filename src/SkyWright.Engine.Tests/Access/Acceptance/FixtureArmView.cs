@@ -56,7 +56,7 @@ public sealed class FixtureArmView : IAccessArmView
 
     /// <summary>The cell's uses as the order reader gives them: a named use's origin is its package's form key (plan 13.18).</summary>
     public IReadOnlyList<AccessCandidateUse> Uses(string cell) =>
-        Cells.Contains(cell) ? _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_read.Combined)).Uses
+        Cells.Contains(cell) ? _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_read.Combined), model: file => _meshes(file)).Uses
                                     .Select(u => u with { Actors = ActorsOf(u) }).Select(u => _scene.UseHook?.Invoke(u) ?? u).ToList() : [];
 
     /// <summary>The NPCs a use speaks for, filled by hand as the reader will fill them (plan 13.70 (3)): a named use its actor

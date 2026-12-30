@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using Mutagen.Bethesda.Plugins;
 
 namespace SkyWright.Engine;
@@ -26,11 +27,82 @@ namespace SkyWright.Engine;
 [Flags]
 public enum AccessEntrySides { None = 0, Front = 1, Behind = 2, Right = 4, Left = 8, Up = 16 }
 
-/// <summary>One furniture marker as the base record states it: its index (the NIF marker position of the same index), whether
-/// the record enables it, the animation type, the entry sides it lists and the sides it disables.</summary>
-public sealed record AccessFurnitureMarkerRecord(int Index, bool Enabled, string Animation, AccessEntrySides Sides, AccessEntrySides Disabled)
+/// <summary>The record may omit a marker's entry field (Sides null). A field that names no side has Sides None.</summary>
+public sealed record AccessFurnitureMarkerRecord(int Index, bool Enabled, string Animation, AccessEntrySides? Sides, AccessEntrySides Disabled)
 {
-    public AccessEntrySides Allowed => Enabled ? Sides & ~Disabled : AccessEntrySides.None;
+    public AccessEntrySides Allowed => Enabled ? (Sides ?? AccessEntrySides.None) & ~Disabled : AccessEntrySides.None;
+}
+
+public enum AccessSidesFrom { None, Record, Model }
+
+/// <summary>The evidence for one furniture use, shared by the room and its named users. No model read
+/// (a null position count) differs from a model read with no positions.</summary>
+public sealed record AccessSeatRead(
+    [property: JsonRequired] int RecordCount,
+    [property: JsonRequired] int? PositionCount,
+    [property: JsonRequired] IReadOnlyList<AccessSeatMarker> Markers)
+{
+    public static AccessSeatRead Of(AccessBaseRecord basis, AccessMeshFacts? model) =>
+        new(basis.Markers.Count, model?.Entries.Count, AccessSceneBuilder.SeatMarkers(basis, model?.Entries ?? []).ToList());
+
+    /// <summary>A numbered entry belongs to the lists the scan actually read. Its switch and mask apply once,
+    /// and the action is the one that the same entries, in the same order, give the walk.</summary>
+    public bool Holds(string action)
+    {
+        if (RecordCount < 0 || PositionCount is < 0 || Markers is null || Markers.Count != Math.Max(RecordCount, PositionCount ?? 0)) return false;
+        for (int i = 0; i < Markers.Count; i++)
+            if (Markers[i] is not { } m || m.Index != i || m.InRecord != (i < RecordCount)
+                || m.Model.HasValue != (i < (PositionCount ?? 0)) || !m.Holds()) return false;
+        return AccessActions.For(AccessTargetKind.Furniture, FirstAnimation) == action;
+    }
+
+    [JsonIgnore]
+    public string? FirstAnimation => Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation;
+}
+
+/// <summary>One numbered position on a piece of furniture. Keep the two descriptions even where they disagree.
+/// The check uses the record's entry field when present, otherwise the model's. This choice has not been
+/// measured in game. A record without a matching model position gives no point to approach.</summary>
+public sealed record AccessSeatMarker(
+    [property: JsonRequired] int Index,
+    [property: JsonRequired] bool InRecord,
+    [property: JsonRequired] bool Enabled,
+    [property: JsonRequired] AccessEntrySides? Record,
+    [property: JsonRequired] string? RecordAnimation,
+    [property: JsonRequired] AccessEntrySides? Model,
+    [property: JsonRequired] string? ModelAnimation,
+    [property: JsonRequired] AccessEntrySides Disabled,
+    [property: JsonRequired] AccessSidesFrom From,
+    [property: JsonRequired] AccessEntrySides Allowed)
+{
+    public static AccessSeatMarker Of(int index, AccessFurnitureMarkerRecord? record, FurnitureEntry? point)
+    {
+        var model = point is null ? (AccessEntrySides?)null : AccessSceneBuilder.ParseSides(point.EntryPoints);
+        bool enabled = record?.Enabled ?? true;
+        var disabled = record?.Disabled ?? AccessEntrySides.None;
+        var source = Source(record?.Sides, model);
+        var allowed = Sides(enabled, record?.Sides, model, disabled);
+        return new(index, record is not null, enabled, record?.Sides, record?.Sides is null ? null : record.Animation,
+                   model, point?.AnimationType, disabled, source, allowed);
+    }
+
+    internal bool Holds()
+    {
+        if (!InRecord && (!Enabled || Record is not null || Disabled != AccessEntrySides.None)) return false;
+        if (Record.HasValue != (RecordAnimation is not null) || Model.HasValue != (ModelAnimation is not null)) return false;
+        const AccessEntrySides known = AccessEntrySides.Front | AccessEntrySides.Behind | AccessEntrySides.Right | AccessEntrySides.Left | AccessEntrySides.Up;
+        if ((((Record ?? 0) | (Model ?? 0) | Disabled) & ~known) != 0) return false;
+        return From == Source(Record, Model) && Allowed == Sides(Enabled, Record, Model, Disabled);
+    }
+
+    static AccessSidesFrom Source(AccessEntrySides? record, AccessEntrySides? model) =>
+        model is null ? AccessSidesFrom.None : record is null ? AccessSidesFrom.Model : AccessSidesFrom.Record;
+
+    static AccessEntrySides Sides(bool enabled, AccessEntrySides? record, AccessEntrySides? model, AccessEntrySides disabled) =>
+        enabled && model is { } sides ? (record ?? sides) & ~disabled : AccessEntrySides.None;
+
+    [JsonIgnore]
+    public string? Animation => From switch { AccessSidesFrom.Record => RecordAnimation, AccessSidesFrom.Model => ModelAnimation, _ => null };
 }
 
 /// <summary>A reference's lock record (XLOC) as stored: the level byte (255 needs a key), the key, the leveled flag. What a
@@ -192,11 +264,24 @@ public sealed record AccessDoorFacts(int Ref, bool OpenByDefault, AccessLockReco
 }
 
 /// <summary>One allowed entry of a seat in the world: the marker's index, world point, world heading (compass radians), the
-/// animation, the sides it allows, and where the sides came from ("record" when the base states this marker, "model" when
-/// only the NIF does).</summary>
+/// animation, the sides it allows, and where the sides came from ("record" when the base states the entry field,
+/// "model" when the model supplies it).</summary>
 public sealed record AccessSeatEntry(int Index, Vector3 Point, float Heading, string Animation, AccessEntrySides Allowed, string SidesFrom, bool HeadingAssumed = true);
 
-public sealed record AccessSeatFacts(int Ref, IReadOnlyList<AccessSeatEntry> Entries, IReadOnlyList<int> DisabledMarkers);
+public sealed record AccessSeatFacts(int Ref, IReadOnlyList<AccessSeatEntry> Entries, IReadOnlyList<int> DisabledMarkers)
+{
+    public IReadOnlyList<AccessSeatMarker> Markers { get; init; } = [];
+    public bool ModelRead { get; init; }
+
+    public string Action => AccessActions.For(AccessTargetKind.Furniture, Entries.FirstOrDefault()?.Animation);
+
+    /// <summary>An approach to a different action at the other end of the same object cannot complete this one.</summary>
+    public AccessSeatFacts ForAction(string action)
+    {
+        bool Matches(AccessSeatEntry e) => AccessActions.For(AccessTargetKind.Furniture, e.Animation) == action;
+        return Entries.All(Matches) ? this : this with { Entries = Entries.Where(Matches).ToList() };
+    }
+}
 public sealed record AccessIdleFacts(int Ref, Vec3 Position, float Heading);
 public sealed record AccessActorFacts(int Ref, FormKey? Npc)
 {
@@ -473,24 +558,32 @@ public static class AccessSceneBuilder
         for (int i = 0; i < f.Length; i += 3) yield return new AccessTriangle(c[f[i]], c[f[i + 1]], c[f[i + 2]], box.Layer);
     }
 
-    /// <summary>A seat's entries: each NIF marker position under the reference's transform, its heading turned with the
-    /// reference, and its sides from the base record's marker of the same index when the record states one (else from the NIF).
-    /// A marker the record disables, or whose sides are all disabled, is listed as disabled and has no entry.</summary>
+    /// <summary>Match by number, including a position with no record and a record with no position.
+    /// Both the use's action and the positions to approach come from this sequence.</summary>
+    public static IEnumerable<AccessSeatMarker> SeatMarkers(AccessBaseRecord b, IReadOnlyList<FurnitureEntry> points)
+    {
+        for (int i = 0; i < points.Count; i++)
+            yield return AccessSeatMarker.Of(i, b.Markers.FirstOrDefault(m => m.Index == i), points[i]);
+        foreach (var marker in b.Markers.Where(m => m.Index >= points.Count).OrderBy(m => m.Index))
+            yield return AccessSeatMarker.Of(marker.Index, marker, null);
+    }
+
+    /// <summary>Place only markers that have a point, are switched on and name at least one unmasked side.
+    /// Keep the others alongside the entries so that an omitted field is distinguishable from an explicit zero.</summary>
     static AccessSeatFacts Seat(int idx, PlacedRef r, AccessBaseRecord b, AccessMeshFacts? facts, Func<Vector3, Vector3> w)
     {
-        var entries = new List<AccessSeatEntry>(); var disabled = new List<int>();
-        var nif = facts?.Entries ?? [];
-        for (int i = 0; i < nif.Count; i++)
+        var entries = new List<AccessSeatEntry>();
+        var disabled = new List<int>();
+        var points = facts?.Entries ?? [];
+        var markers = SeatMarkers(b, points).ToList();
+        foreach (var marker in markers)
         {
-            var e = nif[i];
-            var rec = b.Markers.FirstOrDefault(m => m.Index == i);
-            var sides = rec is not null ? rec.Allowed : ParseSides(e.EntryPoints);
-            if (sides == AccessEntrySides.None) { disabled.Add(i); continue; }
-            entries.Add(new AccessSeatEntry(i, w(e.Offset), r.Rotation.Z + e.Heading, rec?.Animation ?? e.AnimationType, sides, rec is not null ? "record" : "model"));
+            if (marker.Allowed == AccessEntrySides.None) { disabled.Add(marker.Index); continue; }
+            var e = points[marker.Index];
+            entries.Add(new AccessSeatEntry(marker.Index, w(e.Offset), r.Rotation.Z + e.Heading, marker.Animation!, marker.Allowed,
+                                            marker.From == AccessSidesFrom.Record ? "record" : "model"));
         }
-        // a marker the record states with no NIF position behind it: no point to stand at, listed as disabled
-        foreach (var m in b.Markers) if (m.Index >= nif.Count && !disabled.Contains(m.Index)) disabled.Add(m.Index);
-        return new AccessSeatFacts(idx, entries, disabled);
+        return new AccessSeatFacts(idx, entries, disabled) { Markers = markers, ModelRead = facts is not null };
     }
 
     /// <summary>The sides a NIF marker lists, from Nifly's flag text ("Front, Left") or the fixture's ("Front,Left").</summary>

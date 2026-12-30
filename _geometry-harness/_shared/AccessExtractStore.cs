@@ -50,7 +50,13 @@ public sealed partial class AccessOrderRead
         {
             Key(x.Key); b.Write(x.RecordType); PlacementCodec.WriteStr(b, x.EditorId); PlacementCodec.WriteStr(b, x.Model); b.Write(x.MarkerFlag); b.Write(x.Deleted);
             b.Write(x.Markers.Count);
-            foreach (var m in x.Markers) { b.Write(m.Index); b.Write(m.Enabled); b.Write(m.Animation); b.Write((int)m.Sides); b.Write((int)m.Disabled); }
+            foreach (var m in x.Markers)
+            {
+                b.Write(m.Index); b.Write(m.Enabled); b.Write(m.Animation);
+                b.Write(m.Sides.HasValue);
+                if (m.Sides is { } sides) b.Write((int)sides);
+                b.Write((int)m.Disabled);
+            }
             b.Write(x.Bounds is not null); if (x.Bounds is { } bb) { Vec(b, bb.Min); Vec(b, bb.Max); }
             b.Write(x.Plugin);
             b.Write(x.Scripts.Count); foreach (var s in x.Scripts) b.Write(s);
@@ -137,7 +143,8 @@ public sealed partial class AccessOrderRead
         {
             var k = Key(); string type = rd.ReadString(); var edid = PlacementCodec.ReadStr(rd); var model = PlacementCodec.ReadStr(rd); bool marker = rd.ReadBoolean(), deleted = rd.ReadBoolean();
             int nmk = Count(rd); var markers = new List<AccessFurnitureMarkerRecord>(nmk);
-            for (int j = 0; j < nmk; j++) markers.Add(new AccessFurnitureMarkerRecord(rd.ReadInt32(), rd.ReadBoolean(), rd.ReadString(), (AccessEntrySides)rd.ReadInt32(), (AccessEntrySides)rd.ReadInt32()));
+            for (int j = 0; j < nmk; j++) markers.Add(new AccessFurnitureMarkerRecord(rd.ReadInt32(), rd.ReadBoolean(), rd.ReadString(),
+                rd.ReadBoolean() ? (AccessEntrySides)rd.ReadInt32() : null, (AccessEntrySides)rd.ReadInt32()));
             (Vector3, Vector3)? bounds = rd.ReadBoolean() ? (Vec(), Vec()) : null;
             e.Bases.Add(new AccessBaseRecord(k, type, edid, model, marker, markers, bounds, rd.ReadString()) { Deleted = deleted, Scripts = Strings() });
         }
@@ -259,7 +266,8 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 7;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for; 5 and 6 were each written by branches of different content; 7: all of it: which records name a placed reference (a load door's other door and an enable parent do not), which linked references an NPC's packages target, a race's body files, the scripts on a door's base record, whether a base record is deleted, and acoustic spaces as base records
+    // Format 8 preserves whether the record states the marker's entry field.
+    const int Format = 8;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for; 5 and 6 were each written by branches of different content; 7: all of it: which records name a placed reference (a load door's other door and an enable parent do not), which linked references an NPC's packages target, a race's body files, the scripts on a door's base record, whether a base record is deleted, and acoustic spaces as base records
 
     public string Folder { get; } = Path.GetFullPath(folder);
     public AccessPluginCells Cells => cells;

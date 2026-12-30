@@ -200,11 +200,17 @@ public sealed class AccessSavedRun
             _keys[room] = key ?? new(StringComparer.Ordinal);
             if (key is null) continue;
             var found = AccessSavedResults.Find(_store, room, _comb.Place(room), new AccessSavedKey(key), _comb.Place);
-            if (found.Hit is { } hit && ReadsBack(hit.Result) is null)
-                found = new(null, $"The saved result of {_comb.Place(room)} ({room}) could not be used (its uses do not read back the same); the room is judged afresh.");
-            // why a use was lost rests on the rooms its cause search looked in, which the key does not name, and its proofs are not saved
-            else if (found.Hit is { } searched && ReadsBack(searched.Result)!.Uses.Any(u => u.Search is not null))
-                found = new(null, $"The saved result of {_comb.Place(room)} ({room}) could not be used (it holds lost uses, whose causes rest on other rooms as well); the room is judged afresh.");
+            if (found.Hit is { } hit)
+            {
+                var saved = ReadsBack(hit.Result);
+                if (saved is null || saved.Uses.Any(u => u?.Use is null))
+                    found = new(null, $"The saved result of {_comb.Place(room)} ({room}) could not be used (its uses do not read back the same); the room is judged afresh.");
+                else if (saved.Uses.Any(AccessStanding.WrongEntry))
+                    found = new(null, $"The saved furniture entry information for {_comb.Place(room)} ({room}) is inconsistent, so the room is checked again.");
+                // A lost use rests on rooms the cause search looked in, which the key does not name, and its proofs are not saved.
+                else if (saved.Uses.Any(u => u.Search is not null))
+                    found = new(null, $"The saved result of {_comb.Place(room)} ({room}) could not be used (it holds lost uses, whose causes rest on other rooms as well); the room is judged afresh.");
+            }
             if (found.Hit is { } h) _hits[room] = h; else { _why[room] = found.Why; _changed[room] = found.Changed; }
         }
         // a room joined to a room judged again is judged again with it

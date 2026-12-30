@@ -66,8 +66,9 @@ public static class AccessJoinFile
     /// 8: a clear interaction names the users who start in its room and did not get there; a file without them counts it as clear for everyone it speaks for.
     /// 9: an interaction may turn on where a door that starts open stands, or on an invisible box; files of the numbers 5 to 8 were written by branches that each knew only one of these.
     /// 10: each start keeps its reason across door positions, with the number of doors when some combinations were not tried.
-    /// Earlier results could lose a user's reason or count a route without checking the boxes in every position.</summary>
-    public const int SchemaVersion = 10;
+    /// Earlier results could lose a user's reason or count a route without checking the boxes in every position.
+    /// 11: furniture keeps the record and model for each entry. Earlier results could use the wrong action or lose an omitted entry field.</summary>
+    public const int SchemaVersion = 11;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
@@ -164,6 +165,10 @@ public static class AccessJoinFile
         }
     }
 
+    static string? EntryProblem(AccessJoinResult j) =>
+        j.NotSettled.Concat(j.NotLost).Concat(j.OnlyCreatures).FirstOrDefault(AccessStanding.WrongEntry) is { } row
+            ? $"The saved entry information for {row.TargetName ?? row.Use.Target} is inconsistent. Scan the same mods again." : null;
+
     /// <summary>What of the interactions not settled the file leaves out, so that they cannot be counted, in one sentence, or null.</summary>
     static string? NotCountable(AccessJoinResult j)
     {
@@ -173,7 +178,7 @@ public static class AccessJoinFile
                 return $"Interaction {i + 1} of the {j.NotSettled.Count} not settled in the saved access findings file {gap}{Then}";
         foreach (var (lines, check) in new[] { (j.NpcCoverage, "NPC"), (j.PlayerCoverage, "player") })
             if (lines is null || lines.Any(l => l?.NotAssessed is null)) return $"The {check} check's counts of interactions not settled are missing from the saved access findings file{Then}";
-        return j.CheckViews.Select(NotCountable).FirstOrDefault(w => w is not null);
+        return EntryProblem(j) ?? j.CheckViews.Select(NotCountable).FirstOrDefault(w => w is not null);
     }
 
     /// <summary>The join with its counts of reasons under the codes its uses are read with. An older reason can be read under another code, and which one depends on the values saved with it, so each such use moves its own count from the one to the
@@ -272,6 +277,7 @@ public static class AccessJoinFile
         foreach (var v in saved.Join.CheckViews)
             if (Compared(saved with { Join = v, CombinedWarnings = null }, names) is { } inView) return inView;
         var j = saved.Join;
+        if (EntryProblem(j) is { } wrong) return wrong;
         var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled, .. j.OnlyCreatures], j.KeepsAccess, j.Checks);
         var got = j.Totals;
         string? Diff(string what, object? a, object? b) => Equals(a, b) ? null : $"The joined file counts {a ?? "no number of"} {what} and its rows give {b ?? "none"}.";

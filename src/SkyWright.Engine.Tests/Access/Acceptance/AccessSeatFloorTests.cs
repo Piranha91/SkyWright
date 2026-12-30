@@ -1,5 +1,6 @@
 using System.Numerics;
 using HarnessShared;
+using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
 using SkyWright.TestKit;
 using Xunit;
@@ -10,6 +11,130 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 public class AccessSeatFloorTests
 {
     const float Upper = 512;
+
+    [Theory]
+    [InlineData("zero", "the record explicitly lists no sides, while the model names Left")]
+    [InlineData("both", "the record explicitly lists no sides and the model names none")]
+    [InlineData("up", "the only entry the flags allow is Up")]
+    [InlineData("off", "the record switches off the entry marker")]
+    [InlineData("mask", "the record rules out every side it names (Front)")]
+    [InlineData("position", "the model has no position for the entry marker in the record")]
+    public void Why_the_check_has_no_side_to_walk_to(string which, string fact)
+    {
+        var marker = new FixtureRecordMarker(which != "off", Furniture.AnimationType.Sit,
+            which switch { "zero" or "both" => 0, "up" => (Furniture.Entry)16, _ => Furniture.Entry.Front },
+            which == "mask" ? Furniture.Entry.Front : 0);
+        var check = AtBench("Ef" + which, marker, "Sit", which == "both" ? "" : "Left", missing: which == "position");
+        var use = Assert.Single(check.Uses, u => u.Use.OriginOrPackage is not null);
+        Assert.Equal(AccessOutcomeKind.NotAssessed, use.Outcome.Kind);
+        var reason = Assert.IsType<NotAssessedReason>(use.Outcome.Reason);
+        Assert.Equal(NotAssessedCode.SeatNamesNoEntrySide, reason.Code);
+        Assert.Equal($"For {reason.Parts["target"]}, {fact}.", reason.Established);
+        Assert.DoesNotContain("blocked", reason.Sentence);
+        Assert.Equal(which == "up" ? AccessActions.Sit : AccessActions.Use, use.Use.Action);
+    }
+
+    [Fact]
+    public void A_saved_walk_keeps_the_marker_that_named_its_action_and_refuses_a_different_story_on_recheck()
+    {
+        var marker = new FixtureRecordMarker(true, Furniture.AnimationType.Sit, 0, Furniture.Entry.Right, Field: false);
+        var check = AtBench("Eg", marker, "Sleep", "Left, Right");
+        var text = AccessJson.Write(check);
+        var earlier = AccessEarlierResult.Of(text);
+        Assert.Null(earlier.Why);
+        var good = Assert.IsType<AccessCheckResult>(earlier.Result);
+        var named = Assert.Single(good.Uses, u => u.Use.OriginOrPackage is not null);
+        var furniture = Assert.IsType<AccessSeatRead>(named.Furniture);
+        var entry = Assert.Single(furniture.Markers);
+        Assert.Null(entry.Record);
+        Assert.Equal(("Sleep", AccessEntrySides.Left, AccessSidesFrom.Model), (entry.ModelAnimation, entry.Allowed, entry.From));
+        Assert.Equal(AccessEntrySides.Left | AccessEntrySides.Right, entry.Model);
+        Assert.Equal(AccessEntrySides.Right, entry.Disabled);
+        Assert.Equal(AccessActions.Lay, named.Use.Action);
+        Assert.Equal(check.Uses.Single(u => u.Use == named.Use).Outcome.Reason!.Sentence, named.Outcome.Reason!.Sentence);
+        var npc = new AccessCheckFile(AccessCheckKind.NpcAccess, AccessProgramState.Ran, AccessArms.Combined, "inputs")
+        {
+            ReceiptId = "npc", Program = "npcaccessprobe", ProgramSha256 = "11", ResultPath = "npc-access.json", ResultSha256 = "aa", ResultText = text
+        };
+        var player = new AccessCheckFile(AccessCheckKind.PlayerAccess, AccessProgramState.Absent, AccessArms.Combined, "inputs")
+            { Why = "The player check left no result." };
+        var saved = AccessJoinStep.Make(npc, player, []);
+        Assert.Equal(AccessProgramState.Ran, saved.Receipts.Single(r => r.Kind == AccessCheckKind.NpcAccess).State);
+        var back = Assert.IsType<AccessJoinSaved>(AccessJoinFile.Read(AccessJoinFile.Write(saved)).Saved);
+        Assert.Null(AccessJoinFile.TotalsDisagreement(back));
+        var row = Assert.Single(back.Join.NotSettled, u => u.Use == named.Use);
+        Assert.Equal(entry, Assert.Single(row.Furniture!.Markers));
+        foreach (var altered in new AccessSeatRead?[]
+        {
+            furniture with { Markers = [entry with { Allowed = AccessEntrySides.Right }] },
+            furniture with { Markers = [entry with { Enabled = false }] },
+            furniture with { Markers = [entry with { Record = AccessEntrySides.None }] },
+            furniture with { Markers = [entry with { From = AccessSidesFrom.Record }] },
+            furniture with { Markers = [entry with { ModelAnimation = "Sit" }] },
+            furniture with { Markers = [entry with { Index = 1 }] },
+            furniture with { Markers = [entry, entry] },
+            furniture with { PositionCount = null },
+            furniture with { RecordCount = 0 },
+            furniture with { Markers = [] },
+            null
+        })
+        {
+            AccessUseResult Change(AccessUseResult u) => u.Use == named.Use ? u with { Furniture = altered } : u;
+            var damaged = good with { Uses = good.Uses.Select(Change).ToList() };
+            var badText = AccessJson.Write(damaged);
+            Assert.NotNull(AccessStanding.Contradiction(damaged));
+            var refused = AccessEarlierResult.Of(badText);
+            Assert.Null(refused.Result);
+            Assert.Contains("entry", refused.Why);
+            var rejected = AccessJoinStep.Make(npc with { ResultText = badText }, player, []);
+            Assert.Equal(AccessProgramState.Failed, rejected.Receipts.Single(r => r.Kind == AccessCheckKind.NpcAccess).State);
+            var badJoin = back with { Join = back.Join with { NotSettled = back.Join.NotSettled.Select(Change).ToList() } };
+            Assert.NotNull(AccessJoinFile.TotalsDisagreement(badJoin));
+            Assert.Null(AccessJoinFile.Read(AccessJoinFile.Write(badJoin)).Saved);
+        }
+        // Omitting index zero must not silently recreate the same marker by the integer default.
+        var node = System.Text.Json.Nodes.JsonNode.Parse(text)!;
+        var markers = node["uses"]!.AsArray().First(u => u?["furniture"] is not null)!["furniture"]!["markers"]!;
+        Assert.True(markers[0]!.AsObject().Remove("index"));
+        Assert.Null(AccessEarlierResult.Of(node.ToJsonString()).Result);
+    }
+
+    static AccessCheckResult AtBench(string prefix, FixtureRecordMarker marker, string animation, string sides, bool extra = false, bool missing = false)
+    {
+        using var s = new Scene(prefix);
+        var m = s.F.Master;
+        var room = s.L(s.F.Room("Hall"));
+        m.Floor(room, 0, 0, 512, 384);
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 384, 0, 64));
+        var point = new FixtureEntry(new Vector3(0, 0, 34), 0, animation, sides);
+        var model = extra ? new[] { point, point with { Offset = new Vector3(52, 0, 34), Heading = MathF.PI } } : [point];
+        var key = s.F.ChairWithRecordMarkers("Bench", missing ? [] : model, [marker]);
+        var bench = s.L(m.Place(room, key, new Vector3(296, 200, 0), MathF.PI), "bench");
+        s.Focus(bench);
+        s.L(m.Actor(room, s.F.Npc("Guest", bench).Npc, new Vector3(72, 72, 0)), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, new Vector3(440, 40, 0), new Vector3(16, 16, 16)), "crate");
+        return NpcAccessCheck.Run(s.Input(Cal.Shipped, [m, rug]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_walk_and_the_named_package_take_the_action_of_the_same_model_entry(bool first)
+    {
+        var marker = new FixtureRecordMarker(first, Furniture.AnimationType.Sit, Furniture.Entry.Front, Field: !first);
+        var check = AtBench(first ? "Ea" : "Eb", marker, "Sleep", "Left", extra: !first);
+        var named = Assert.Single(check.Uses, u => u.Use.OriginOrPackage is not null);
+        var room = Assert.Single(check.Uses, u => u.Use.ActorOrClass == AccessActors.NpcsInRoom);
+        Assert.Equal(AccessActions.Lay, named.Use.Action);
+        Assert.Equal(AccessActions.Lay, room.Use.Action);
+        Assert.All(new[] { named, room }, use =>
+        {
+            Assert.Equal(AccessOutcomeKind.NotAssessed, use.Outcome.Kind);
+            Assert.Equal(NotAssessedCode.EntrySideSenseUnmeasured, use.Outcome.Reason?.Code);
+            Assert.Contains(first ? "leaves out the entry field" : "has no matching marker", use.Outcome.Reason!.Established);
+        });
+    }
 
     /// <summary>The chair and the guest that goes to it. <paramref name="cut"/>: the chair's own floor has no navmesh in the 64 u squares round it, so the other floor's is nearer in plan.</summary>
     static string Use(string id, float chairAt, float guestAt, bool otherFloor, bool otherFirst, bool cut, bool table, Cal cal = Cal.Test, bool inFront = false)

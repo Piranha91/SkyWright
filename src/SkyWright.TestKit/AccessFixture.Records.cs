@@ -11,7 +11,7 @@ namespace SkyWright.TestKit;
 
 /// <summary>One marker as a furniture record states it: enabled, the animation type, the entry sides (Furniture.Entry flags:
 /// Front 1, Behind 2, Right 4, Left 8, Up 16) and the sides it disables.</summary>
-public sealed record FixtureRecordMarker(bool Enabled, Furniture.AnimationType Animation, Furniture.Entry Sides, Furniture.Entry Disabled = 0);
+public sealed record FixtureRecordMarker(bool Enabled, Furniture.AnimationType Animation, Furniture.Entry Sides, Furniture.Entry Disabled = 0, bool Field = true);
 
 public sealed partial class FixturePlugin
 {
@@ -97,7 +97,7 @@ public sealed partial class AccessFixture
     static FurnitureMarker Marker(FixtureRecordMarker m) => new()
     {
         Enabled = m.Enabled,
-        EntryPoints = new EntryPoints { Type = m.Animation, Points = m.Sides },
+        EntryPoints = m.Field ? new EntryPoints { Type = m.Animation, Points = m.Sides } : null,
         DisabledEntryPoints = new EntryPoints { Type = m.Animation, Points = m.Disabled },
     };
 

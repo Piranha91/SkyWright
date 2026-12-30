@@ -623,12 +623,22 @@ public sealed record NotAssessedReason
             "Whether the player fits along it depends on the size of the player's body in the game.")],
         // a bed is slept in, not sat on: {furniture} is given for a bed alone
         [NotAssessedCode.EntrySideSenseUnmeasured] = [(
+            "For {target}, {entry} and the model names {sides}.",
+            "Whether an NPC approaches from there depends on whether the game uses the model's flags and which way it reads them."), (
+            "For {target}, {mixed} ({sides}).",
+            "Which approaches an NPC can use depends on how the game combines the record and model flags."), (
             "The entry flags of {target} name the sides of the [{furniture}|{furniture}s] an NPC gets in from as {sides}.",
             "Whether NPCs get in from those sides depends on which side of [the|each] {furniture} the game reads each flag as.")],
         [NotAssessedCode.SeatNamesNoEntrySide] = [(
+            "For {target}, {entry}.",
+            "Whether an NPC can use [it|them] depends on where the game lets the NPC approach in that case."), (
             "Neither the record nor the model of {target} names a side of the [{furniture}|{furniture}s] an NPC gets in from.",
             "Whether NPCs reach [it|them] depends on where the game sends an NPC to such a {furniture}.")],
         [NotAssessedCode.EntryBandUnmeasured] = [(
+            "For {target}, {entry} and the model gives a {side} entry. The nearest navmesh is {distance} units from that entry.",
+            "Whether an NPC can use that approach depends on how the game reads the model's flags and how far the NPC can walk off the navmesh."), (
+            "For {target}, {entry} and the model gives a {side} entry. The navmesh runs up to it.",
+            "Whether an NPC can use that approach depends on how the game reads the model's flags and whether the NPC can leave the navmesh there."), (
             "The nearest navmesh to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s], is {distance} units from [it|them].",
             "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding."), (
             // no distance is given: the navmesh is right there
@@ -697,6 +707,51 @@ public sealed record NotAssessedReason
 
     /// <summary>Why no break is measured where the navmesh does not join up.</summary>
     public const string WhyNoStraightWay = "no straight way across the break without something in it was found";
+
+    /// <summary>Why the check cannot place a horizontal approach to this action. A disabled marker, a missing
+    /// position and an explicit empty field have different remedies. None proves an NPC was stopped.</summary>
+    internal static string? NoEntry(AccessSeatFacts seat)
+    {
+        if (!seat.ModelRead) return "no model was available to locate an entry";
+        if (seat.Markers.Count == 0) return null;
+        string Fact(AccessSeatMarker m)
+        {
+            if (m.Model is null) return "the model has no position for the entry marker in the record";
+            if (!m.Enabled) return "the record switches off the entry marker";
+            if (m.Record == AccessEntrySides.None)
+                return m.Model == AccessEntrySides.None ? "the record explicitly lists no sides and the model names none"
+                    : $"the record explicitly lists no sides, while the model names {m.Model}";
+            if (m.Record is null && m.Model == AccessEntrySides.None)
+                return m.InRecord ? "the record leaves out the entry field and the model names no sides"
+                    : "the model names no sides and the record has no matching marker";
+            if (m.Allowed == AccessEntrySides.None)
+                return m.Record is { } sides ? $"the record rules out every side it names ({sides})"
+                    : $"the record rules out every side the model names ({m.Model})";
+            if (!seat.Entries.Any(e => e.Index == m.Index)) return "the entry describes a different action";
+            return m.Allowed == AccessEntrySides.Up ? "the only entry the flags allow is Up"
+                : $"the check has no approach for the entry flags ({m.Allowed})";
+        }
+        if (seat.Markers.Count == 1) return Fact(seat.Markers[0]);
+        return string.Join(". ", seat.Markers.GroupBy(Fact).Select(group =>
+            $"at marker{(group.Count() == 1 ? "" : "s")} {string.Join(", ", group.Select(m => m.Index))}, {group.Key}"))
+            .Replace(". at marker", ". At marker", StringComparison.Ordinal);
+    }
+
+    /// <summary>Only describe the record as missing an entry field where the marker itself exists.</summary>
+    internal static string? ModelEntry(AccessSeatMarker m) =>
+        m.From != AccessSidesFrom.Model ? null : m.InRecord ? "the record leaves out the entry field" : "the record has no matching marker";
+
+    internal static NotAssessedReason EntrySides(string target, AccessSeatFacts seat)
+    {
+        var entries = seat.Entries.Select(e => seat.Markers.Single(m => m.Index == e.Index)).ToList();
+        string sides = string.Join(", ", entries.Select(e => e.Allowed.ToString()).Distinct());
+        var sources = entries.Select(ModelEntry).Distinct().ToList();
+        if (sources is [string source])
+            return Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", target), ("sides", sides), ("entry", source));
+        if (sources.Any(s => s is not null))
+            return Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", target), ("sides", sides), ("mixed", "the model supplies some or all of the entry flags"));
+        return Of(NotAssessedCode.EntrySideSenseUnmeasured, [("target", target), ("sides", sides), .. ForABed(seat.Action == AccessActions.Lay)]);
+    }
 
     /// <summary>The part, for the reasons above, that says the target is a bed.</summary>
     public static (string, string)[] ForABed(bool bed) => bed ? [("furniture", "bed")] : [];

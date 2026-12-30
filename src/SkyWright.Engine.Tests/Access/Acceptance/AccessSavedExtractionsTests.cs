@@ -287,7 +287,7 @@ public class AccessSavedExtractionsTests
                      ("a changed byte", flipped, "its saved extraction does not match its own checksum"),
                      ("not a saved extraction", "not an extraction at all"u8.ToArray(), "its saved extraction is cut short or not a saved extraction"),
                      // the format before the records that say whom an object is for: its reading would find nobody
-                     ("of the format before", [.. good[..8], .. BitConverter.GetBytes(4), .. good[12..]], "its saved extraction is of another format"),
+                     ("from before the presence of each furniture entry field was saved", [.. good[..8], .. BitConverter.GetBytes(7), .. good[12..]], "its saved extraction is of another format"),
                      ("of another plugin", other, "its saved extraction belongs to another plugin, reading or build"),
                      ("empty", [], "its saved extraction is cut short or not a saved extraction"),
                      ("of the format before a door's scripts were kept", [.. good[..8], .. BitConverter.GetBytes(4), .. good[12..]], "its saved extraction is of another format"),

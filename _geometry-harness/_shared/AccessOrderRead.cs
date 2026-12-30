@@ -638,7 +638,8 @@ public sealed partial class AccessOrderRead
         {
             var m = f.Markers[i];
             list.Add(new AccessFurnitureMarkerRecord(i, m.Enabled, m.EntryPoints?.Type.ToString() ?? "unknown",
-                                                     (AccessEntrySides)(int)(m.EntryPoints?.Points ?? 0), (AccessEntrySides)(int)(m.DisabledEntryPoints?.Points ?? 0)));
+                                                     m.EntryPoints is { } entry ? (AccessEntrySides)(int)entry.Points : null,
+                                                     (AccessEntrySides)(int)(m.DisabledEntryPoints?.Points ?? 0)));
         }
         return list;
     }
@@ -796,7 +797,7 @@ public sealed partial class AccessOrderRead
     /// <summary>The population of one cell in the combined view: every use with why it is in, every candidate left out.</summary>
     public (List<AccessCandidateUse> Uses, List<AccessExcludedCandidate> Out) Population(View combined,
         IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named,
-        Func<ViewRef, string?>? stateChangedBy = null)
+        Func<ViewRef, string?>? stateChangedBy = null, Func<string, AccessMeshFacts?>? model = null)
     {
         var uses = new List<AccessCandidateUse>(); var outs = new List<AccessExcludedCandidate>();
         string cell = combined.Cell.ToString();
@@ -864,11 +865,14 @@ public sealed partial class AccessOrderRead
                 if (v.Presence.Resolved || !kinds.Any(k => k.Check == AccessCheckKind.NpcAccess)) continue;
                 kinds.RemoveAll(k => k.Check != AccessCheckKind.NpcAccess);
             }
-            string animation = b.Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation ?? "Sit";
+            // Only NPC furniture needs the model here. Counts and the deferred player check keep their record-only read.
+            var recordAnimation = b.Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation ?? "Sit";
             AccessSpeaksFor? whom = null; AccessObjectUsers? users = null;
             foreach (var (check, kind, ev, why) in kinds)
             {
-                string action = AccessActions.For(kind, animation);
+                var furniture = check == AccessCheckKind.NpcAccess && kind == AccessTargetKind.Furniture && model is not null
+                    ? AccessSeatRead.Of(b, b.Model is { } file ? model(file) : null) : null;
+                string action = AccessActions.For(kind, furniture is null ? recordAnimation : furniture.FirstAnimation);
                 if (check == AccessCheckKind.PlayerAccess)
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.Player), cell, kind, why, ev));
                 else
@@ -877,7 +881,7 @@ public sealed partial class AccessOrderRead
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.NpcsInRoom), cell, kind,
                                                     why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev)
                              {
-                                 SpeaksFor = whom, Users = users ??= UsersOf(v.Ref.FormKey),
+                                 Furniture = furniture, SpeaksFor = whom, Users = users ??= UsersOf(v.Ref.FormKey),
                                  Actors = ForCheck(whom),
                                  CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
                                  MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
@@ -890,7 +894,7 @@ public sealed partial class AccessOrderRead
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
                                                             $"{origin} {(origins.Count == 1 ? "names" : "name")} it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
                                                             n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
-                                     { ActorOutdoors = n is { ActorCell: not null, ActorInterior: false }, Package = n.Package, OriginName = origin, Actors = [NamedActor(a, origin, combined.Set)] });
+                                     { Furniture = furniture, ActorOutdoors = n is { ActorCell: not null, ActorInterior: false }, Package = n.Package, OriginName = origin, Actors = [NamedActor(a, origin, combined.Set)] });
                 }
             }
         }

@@ -142,6 +142,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>Of a clear use by the room's NPCs, the users by the records who were judged from their own start in the room and did not get there, but for one with a result of its own for this use. Null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessUserNotReaching>? UsersNotReaching { get; init; }
 
+    /// <summary>The fields behind this furniture action in the combined setup, even for a use with no walk.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AccessSeatRead? Furniture { get; init; }
+
     /// <summary>A named use's walk dependencies, per setup (plan 13.4).</summary>
     public IReadOnlyList<AccessWalkDependency> DependsOn { get; init; } = [];
 
@@ -282,6 +286,16 @@ public static class AccessStanding
         uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count()),
         new[] { (Name: Open, N: uses.Count(IsOpen)), (Name: Limited, N: uses.Count(IsLimited)), (Name: Creatures, N: uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures)) }.Where(x => x.N > 0).ToDictionary(x => x.Name, x => x.N));
 
+    /// <summary>Whether an NPC use is missing its furniture evidence or the entries contradict the action or their own fields.</summary>
+    public static bool WrongEntry(AccessUseResult u)
+    {
+        if (u.Use.Kind != AccessCheckKind.NpcAccess) return false;
+        bool furniture = u.Use.Action is AccessActions.Sit or AccessActions.Lean or AccessActions.Lay or AccessActions.Use;
+        if (u.Furniture is { } seat) return !furniture || !seat.Holds(u.Use.Action);
+        return furniture && u.EvidenceClass is nameof(AccessEvidenceClass.FurnitureInCellWithActors)
+            or nameof(AccessEvidenceClass.FurnitureNpcsCouldUse) or nameof(AccessEvidenceClass.NamedByPackageOrAlias);
+    }
+
     /// <summary>Whether a use says that no NPC is tied to its object although its users are saved as others than none.</summary>
     internal static bool WronglyNobodys(AccessUseResult u) => u.Outcome.TiedToNobody is not null && u.Users is { Kind: not AccessUsersKind.NotNamed };
 
@@ -330,6 +344,7 @@ public static class AccessStanding
     static string? Contradicts(AccessCheckResult r)
     {
         if (r.Kind != AccessCheckKind.NpcAccess || r.Configuration?.ModelVersion != AccessConfigurationIdentity.CurrentModelVersion) return null;
+        if (r.Uses.FirstOrDefault(WrongEntry) is { } seat) return $"lacks consistent entry information for {seat.TargetName ?? seat.Use.Target}";
         if (r.Uses.FirstOrDefault(WronglyNobodys) is { } u) return $"says that no NPC is tied to {u.TargetName ?? u.Use.Target}, and also whom the records send to it";
         var rows = r.Uses.Select(x => (x.Use.Target, x.Use.Action, x.Use.ActorOrClass)).ToHashSet();
         if (r.Uses.Select(x => (Use: x, Wrong: StartsWrong(x, actor => rows.Contains((x.Use.Target, x.Use.Action, actor))))).FirstOrDefault(x => x.Wrong is not null) is { Wrong: { } starts } its) return string.Format(System.Globalization.CultureInfo.InvariantCulture, starts, its.Use.TargetName ?? its.Use.Use.Target);

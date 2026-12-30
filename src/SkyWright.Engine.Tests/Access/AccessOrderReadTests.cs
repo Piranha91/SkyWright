@@ -41,6 +41,82 @@ public class AccessOrderReadTests
     // ---- the scene reader ------------------------------------------------------------------------------------------------
 
     [Fact]
+    public void A_missing_entry_field_and_a_field_naming_no_side_stay_distinct_through_the_saved_read()
+    {
+        var f = new AccessFixture("En");
+        var room = f.Room("Hall");
+        var marker = new FixtureRecordMarker(true, Furniture.AnimationType.Sit, 0, Furniture.Entry.Right);
+        var point = new FixtureEntry(new Vector3(-20, 0, 34), 0, "Sleep", "Left, Right");
+        var key = f.ChairWithRecordMarkers("Bench", [point], [marker with { Field = false }]);
+        var second = f.ChairWithRecordMarkers("Stool", [point], [marker]);
+        f.Master.Place(room, key, new Vector3(128, 128, 0));
+        f.Master.Place(room, second, new Vector3(256, 128, 0));
+        using var order = f.Write();
+        using var mod = SkyrimMod.CreateFromBinaryOverlay(order.Paths[f.Master.Key], AccessFixture.Rel);
+        var fresh = AccessOrderRead.Extract(mod, f.Master.FileName, null);
+        var basis = Assert.Single(fresh.Bases, b => b.Key == key);
+        var missing = Assert.Single(basis.Markers, m => m.Index == 0);
+        var other = Assert.Single(fresh.Bases, b => b.Key == second);
+        var zero = Assert.Single(other.Markers, m => m.Index == 0);
+        Assert.Null(missing.Sides);
+        Assert.Equal(AccessEntrySides.None, zero.Sides);
+        Assert.Equal((true, AccessEntrySides.Right), (missing.Enabled, missing.Disabled));
+
+        // With everything else held fixed, the field's absence changes the comparison of the two records.
+        Assert.NotEqual(AccessArmCompare.BaseToken(basis), AccessArmCompare.BaseToken(basis with
+        {
+            Markers = [missing with { Sides = AccessEntrySides.None }, .. basis.Markers.Skip(1)]
+        }));
+
+        using var bytes = new MemoryStream();
+        using (var writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true)) AccessOrderRead.WriteExtract(writer, fresh);
+        bytes.Position = 0;
+        using var reader = new BinaryReader(bytes);
+        var loaded = AccessOrderRead.ReadExtract(reader, null, _ => throw new InvalidOperationException(), () => fresh.Cells.Select(c => c.Cp).ToList());
+        var saved = Assert.Single(loaded.Bases, b => b.Key == key);
+        Assert.Equal(basis.Markers.ToArray(), saved.Markers.ToArray());
+        Assert.Equal(other.Markers.ToArray(), Assert.Single(loaded.Bases, b => b.Key == second).Markers.ToArray());
+        Assert.Equal(AccessArmCompare.BaseToken(basis), AccessArmCompare.BaseToken(saved));
+        var read = AccessOrderRead.Walk([mod], [f.Master.FileName]);
+        var units = AccessOrderRead.Units(read.ViewOf(room.Cell, read.Combined));
+        Assert.Equal(AccessArmCompare.BaseToken(saved), units[(AccessUnitKind.BaseRecord, key.ToString())]);
+    }
+
+    static string FurnitureAction(AccessFurnitureMarkerRecord[] record, params FurnitureEntry[] positions)
+    {
+        var basis = new AccessBaseRecord(FormKey.Null, "Furniture", null, "Any.nif", false, record, null, "Room.esp");
+        var model = new AccessMeshFacts([], [], positions, true, "Room");
+        return AccessActions.For(AccessTargetKind.Furniture, AccessSeatRead.Of(basis, model).FirstAnimation);
+    }
+
+    [Fact]
+    public void Furniture_whose_record_states_no_marker_is_lain_on_where_its_model_says_sleep()
+    {
+        var point = new FurnitureEntry(new Vector3(3, 11, 32), 0, "Sleep", "Left");
+        Assert.Equal(AccessActions.Lay, FurnitureAction([], point));
+        Assert.Equal(AccessActions.Sit, FurnitureAction([], point with { AnimationType = "Sit" }));
+    }
+
+    [Fact]
+    public void A_switched_off_first_marker_leaves_the_action_to_the_next_one_only_the_model_has()
+    {
+        var first = new AccessFurnitureMarkerRecord(0, false, "Sit", AccessEntrySides.Front, AccessEntrySides.None);
+        var seat = new FurnitureEntry(new Vector3(-28, 0, 34), 0, "Sit", "Front");
+        var bed = new FurnitureEntry(new Vector3(28, 0, 34), MathF.PI, "Sleep", "Left");
+        Assert.Equal(AccessActions.Lay, FurnitureAction([first], seat, bed));
+        Assert.Equal(AccessActions.Sit, FurnitureAction([first with { Enabled = true }], seat, bed));
+    }
+
+    [Fact]
+    public void A_marker_only_the_record_has_names_no_action_before_one_that_can_be_used()
+    {
+        var absent = new AccessFurnitureMarkerRecord(1, true, "Sit", AccessEntrySides.Front, AccessEntrySides.None);
+        var bed = new FurnitureEntry(new Vector3(0, 20, 33), MathF.PI, "Sleep", "Left");
+        Assert.Equal(AccessActions.Lay, FurnitureAction([absent], bed));
+        Assert.Equal(AccessActions.Sit, FurnitureAction([absent with { Index = 0 }], bed));
+    }
+
+    [Fact]
     public void The_scene_reader_holds_what_one_fixture_cell_places()
     {
         var f = new AccessFixture("Sr");
@@ -103,6 +179,70 @@ public class AccessOrderReadTests
         Assert.All(s.ShapesRead, x => { Assert.False(string.IsNullOrEmpty(x.Path)); Assert.Matches("^[0-9a-f]{64}$", x.Sha256!); });
         Assert.Contains(s.ShapesRead, x => x.Path.EndsWith("chair.nif", StringComparison.OrdinalIgnoreCase));
         _ = chair; _ = idle;
+    }
+
+    [Fact]
+    public void A_left_out_field_uses_the_model_at_that_number_and_still_applies_the_records_mask()
+    {
+        var f = new AccessFixture("Ec");
+        var room = f.Room("Hall"); var m = f.Master;
+        var marker = new FixtureRecordMarker(true, Furniture.AnimationType.Sit, 0, Furniture.Entry.Right, Field: false);
+        var point = new FixtureEntry(new Vector3(-20, 0, 34), 0, "Sleep", "Left, Right");
+        var key = f.ChairWithRecordMarkers("Bench", [point, point with { Heading = MathF.PI }],
+            [marker with { Field = true }, marker]);
+        m.Place(room, key, new Vector3(128, 128, 0), MathF.PI);
+        using var o = new Opened(f, m);
+        var seat = Assert.Single(Scene(o, f, o.Read.ViewOf(room.Cell, o.Read.Combined)).Seats);
+        var entry = Assert.Single(seat.Entries);
+        Assert.Equal((1, "Sleep", "model", AccessEntrySides.Left), (entry.Index, entry.Animation, entry.SidesFrom, entry.Allowed));
+        Assert.Equal(148, entry.Point.X, 0.01f);
+        Assert.Equal(2 * MathF.PI, entry.Heading, 0.0001f);
+        Assert.Equal([0], seat.DisabledMarkers);
+        Assert.Null(seat.Markers[1].Record);
+        Assert.Equal(AccessEntrySides.None, seat.Markers[0].Record);
+    }
+
+    [Fact]
+    public void An_earlier_empty_field_is_explicit_on_disk_when_the_writer_fills_the_gap_before_a_later_field()
+    {
+        var f = new AccessFixture("Ed");
+        var room = f.Room("Hall"); var m = f.Master;
+        var marker = new FixtureRecordMarker(true, Furniture.AnimationType.Sit, 0, Furniture.Entry.Right, Field: false);
+        var point = new FixtureEntry(new Vector3(-20, 0, 34), 0, "Sleep", "Left, Right");
+        var key = f.ChairWithRecordMarkers("Bench", [point, point with { Heading = MathF.PI }],
+            [marker, marker with { Field = true }]);
+        m.Place(room, key, new Vector3(128, 128, 0));
+        using var o = new Opened(f, m);
+        var seat = Assert.Single(Scene(o, f, o.Read.ViewOf(room.Cell, o.Read.Combined)).Seats);
+        // FNPR is sequential. Mutagen wrote two fields, both stating zero. There is no gap to infer from the model.
+        Assert.Equal(2, seat.Markers.Count);
+        Assert.All(seat.Markers, e => Assert.Equal(AccessEntrySides.None, e.Record));
+        Assert.Empty(seat.Entries);
+    }
+
+    [Fact]
+    public void A_mixed_bench_keeps_the_action_at_its_own_position()
+    {
+        var f = new AccessFixture("Ee");
+        var room = f.Room("Hall"); var m = f.Master;
+        var point = new FixtureEntry(new Vector3(-20, 0, 34), 0, "Sleep", "Left");
+        var key = f.ChairWithRecordMarkers("Bench",
+            [point, point with { Offset = new Vector3(20, 0, 34), Heading = MathF.PI }],
+            [new FixtureRecordMarker(true, Furniture.AnimationType.Sit, Furniture.Entry.Front)]);
+        m.Place(room, key, new Vector3(128, 128, 0));
+        using var o = new Opened(f, m);
+        var view = o.Read.ViewOf(room.Cell, o.Read.Combined);
+        var seat = Assert.Single(Scene(o, f, view).Seats);
+        int reads = 0;
+        var uses = o.Read.Population(view, o.Read.NamedTargets(), model: file => { reads++; return Shapes(f)(file).Facts; }).Uses;
+        var action = Assert.Single(uses, u => u.Use.Kind == AccessCheckKind.NpcAccess).Use.Action;
+        Assert.Equal(1, reads);
+        Assert.Equal(AccessActions.Sit, action);
+        var sit = Assert.Single(seat.ForAction(action).Entries);
+        Assert.Equal((0, 108f, 0f, AccessEntrySides.Front), (sit.Index, sit.Point.X, sit.Heading, sit.Allowed));
+        var lie = Assert.Single(seat.ForAction(AccessActions.Lay).Entries);
+        Assert.Equal((1, 148f, MathF.PI, AccessEntrySides.Left), (lie.Index, lie.Point.X, lie.Heading, lie.Allowed));
+        Assert.Equal(("Sit", "Sleep"), (seat.Markers[0].RecordAnimation, seat.Markers[0].ModelAnimation));
     }
 
     [Fact]

@@ -417,7 +417,8 @@ public sealed class AccessReadArmView : IAccessArmView
     }
 
     public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) =>
-        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell)).Uses;
+        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell),
+            file => _shape(file) is { UnreadWhy: null } read ? read.Facts : null).Uses;
 
     public AccessPlayableHeights? PlayableHeights => (_heights ??= new(() => _read.PlayableHeights(_set))).Value;
     Lazy<AccessPlayableHeights?>? _heights;

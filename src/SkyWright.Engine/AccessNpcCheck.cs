@@ -420,7 +420,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 done = done with { TargetPlugin = comb.View.Scene(c.Cell)?.Refs.FirstOrDefault(r => r.Key == targetKey)?.Plugin };
             // part of what this use costs, and before it is told as done
             WalkOfNamed(i, c, done, rowsOf);
-            uses.Add(done);
+            uses.Add(c.Furniture is null ? done : done with { Furniture = c.Furniture });
             var cost = Since(before);
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped) { Cost = cost });
             if (i > first) room.Slowest = Math.Max(room.Slowest, cost.Seconds);
@@ -996,7 +996,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         {
             if (v.CellOf(k) is not { } cell || v.Scene(cell) is not { } s || s.Refs.FirstOrDefault(r => r.Key == k) is not { } r) return null;
             var seat = s.Seats.FirstOrDefault(x => x.Ref == r.Index);
-            string entries = seat is null ? "" : string.Join(";", seat.Entries.Select(e => FormattableString.Invariant($"{e.Point}|{e.Heading}|{e.Animation}|{e.Allowed}")));
+            string entries = seat is null ? "" : string.Join(";", seat.Entries.Select(e => FormattableString.Invariant($"{e.Index}|{e.Point}|{e.Heading}|{e.Animation}|{e.Allowed}|{e.SidesFrom}")))
+                + "|" + string.Join(";", seat.Markers);
             return FormattableString.Invariant($"{cell}|{r.Base}|{r.Position}|{r.Rotation}|{r.Scale}|{entries}");
         }
         bool Same(FormKey k) => Of(a, k) is { } x && x == Of(b, k);
@@ -1181,7 +1182,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return new(null, unread, unread with { Failed = null });
         }
         if (ground is null || targetRef < 0) return new(NoPreviousUseKind.MissingTarget, null, null);
-        var seat = ground.Scene.Seats.FirstOrDefault(s => s.Ref == targetRef);
+        var seat = ground.Scene.Seats.FirstOrDefault(s => s.Ref == targetRef)?.ForAction(c.Use.Action);
         NpcPoint? point = null;
         if (c.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.LoadDoor or AccessTargetKind.NamedReference)
             point = PointOf(ground, c.TargetKind, targetRef, target, view.Arrivals(cell!).FirstOrDefault(a => a.Door == target)?.Point);
@@ -1217,7 +1218,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         NotAssessedReason? offGround = null, neverCameIn = null;
         // why no way from a start is shown to lead to the use: where it is used from is not known, or no walk from there gets to it
         string? unplaced = point is null
-            ? offLevel ? NotAssessedReason.LinkOffNavmesh : stands.Count > 0 ? null : IsBed(seat!) ? senseOpen ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkBedNoSide : senseOpen ? NotAssessedReason.LinkSideUnknown : NotAssessedReason.LinkNoSide
+            ? offLevel ? NotAssessedReason.LinkOffNavmesh : stands.Count > 0 ? null
+              : senseOpen ? IsBed(seat!) ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkSideUnknown
+              : NotAssessedReason.NoEntry(seat!) ?? NotAssessedReason.LinkNoSide
             // for a place that has no navmesh the generous walk counts any at its height, wherever in the room; that is no way to the place itself
             : !point.OnNavmesh ? NotAssessedReason.LinkOffNavmesh : point.Of(AccessPass.Generous).Any() ? null : NotAssessedReason.LinkNoRoom;
         string? LinkFrom(IReadOnlyList<int> from) => followStopped.Values.Any(s => s.Code == NotAssessedCode.OutdoorLegUnmeasured) ? NotAssessedReason.LinkOutdoors : unplaced
@@ -1950,7 +1953,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                               .DistinctBy(u => u.Use.Target).OrderBy(u => u.Use.Target, StringComparer.Ordinal))
         {
             if (!FormKey.TryFactory(u.Use.Target, out var t) || g.Scene.Refs.FirstOrDefault(r => r.Key == t) is not { } placed) continue;
-            var seat = g.Scene.Seats.FirstOrDefault(s => s.Ref == placed.Index);
+            var seat = g.Scene.Seats.FirstOrDefault(s => s.Ref == placed.Index)?.ForAction(u.Use.Action);
             IEnumerable<int> at = u.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.NamedReference ? PointOf(g, u.TargetKind, placed.Index, t).Strict
                 : seat is null ? [] : Stands(g, seat, out _) is var stands && stands.All(a => a.Level) ? UsePoint(g, stands, AccessPass.Strict) ?? (IEnumerable<int>)[] : [];
             var here = at.Where(reached.Contains).ToList();
@@ -1997,7 +2000,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <summary>One way into a seat from one side: the side's word, whether a marker allows it, the point at the seat's own
     /// edge, where a strict body stands clear of the seat, and the marker it sweeps to; and whether the navmesh those two were
     /// put on is at the marker's height (<see cref="Approach"/>).</summary>
-    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker, bool Level = true);
+    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker, bool Level = true, AccessSeatMarker? Entry = null);
 
     /// <summary>From <paramref name="from"/> out along <paramref name="dir"/>: the first point clear of the seat's own collision
     /// (its edge), and the first where the strict body is clear of it (plan 2.5 step 4).</summary>
@@ -2032,14 +2035,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     List<SeatApproach> Stands(AccessNpcGround g, AccessSeatFacts seat, out bool senseOpen)
     {
         if (!Table) return StandsOf(g, seat, out senseOpen);
-        if (!_stands.TryGetValue((g, seat.Ref), out var s)) { var l = StandsOf(g, seat, out var open); _stands[(g, seat.Ref)] = s = (l, open); }
+        if (!_stands.TryGetValue((g, seat.Ref, seat.Action), out var s)) { var l = StandsOf(g, seat, out var open); _stands[(g, seat.Ref, seat.Action)] = s = (l, open); }
         senseOpen = s.Open;
         return s.Stands;
     }
 
-    // a seat's sides are found once per setup and body (a ground is one setup, room and body)
-    readonly Dictionary<(AccessNpcGround, int), (List<SeatApproach> Stands, bool Open)> _stands = new();
-    readonly Dictionary<(AccessNpcGround, int), List<SeatApproach>?> _sides = new();
+    // a seat's sides are found once per action, setup and body (a ground is one setup, room and body)
+    readonly Dictionary<(AccessNpcGround, int, string), (List<SeatApproach> Stands, bool Open)> _stands = new();
+    readonly Dictionary<(AccessNpcGround, int, string), List<SeatApproach>?> _sides = new();
 
     List<SeatApproach> StandsOf(AccessNpcGround g, AccessSeatFacts seat, out bool senseOpen)
     {
@@ -2055,7 +2058,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 Vector2? d = flag == AccessEntrySides.Front && MathF.Abs(relative) < 1e-4f ? FurnitureEntrySides.Front(r.Rotation.Z)
                            : FurnitureEntrySides.ApproachFrom(sense, r.Rotation.Z, relative, flag.ToString());
                 if (d is not { } dir) { senseOpen = true; continue; }
-                list.Add(Approach(g, seat.Ref, e.Point, dir, word, e.Point, true));
+                list.Add(Approach(g, seat.Ref, e.Point, dir, word, e.Point, true) with { Entry = seat.Markers.Single(m => m.Index == e.Index) });
             }
         return list;
     }
@@ -2063,7 +2066,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <summary>The seat's four physical sides (plan 11.7), from its own place, whatever its markers allow; null while the
     /// entry sense is open (a side other than the front cannot be placed).</summary>
     List<SeatApproach>? Sides(AccessNpcGround g, AccessSeatFacts seat) =>
-        !Table ? SidesFound(g, seat) : _sides.TryGetValue((g, seat.Ref), out var s) ? s : _sides[(g, seat.Ref)] = SidesFound(g, seat);
+        !Table ? SidesFound(g, seat) : _sides.TryGetValue((g, seat.Ref, seat.Action), out var s) ? s : _sides[(g, seat.Ref, seat.Action)] = SidesFound(g, seat);
 
     List<SeatApproach>? SidesFound(AccessNpcGround g, AccessSeatFacts seat)
     {
@@ -2144,9 +2147,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return across.Count > 0 ? Closed(g, view, across[0], targetName, actor) : null;
         }
 
-        NotAssessedReason SideSense() => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, [("target", targetName), ("sides", SidesOf(g, seatRef)), .. NotAssessedReason.ForABed(IsBed(seat))]).HoldsWhereverDoorsStand();
+        NotAssessedReason SideSense() => NotAssessedReason.EntrySides(targetName, seat).HoldsWhereverDoorsStand();
         NotAssessedReason SidesOpen() => senseOpen ? SideSense()
-            : NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, [("target", targetName), .. NotAssessedReason.ForABed(IsBed(seat))]).HoldsWhereverDoorsStand();
+            : NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, [("target", targetName),
+                .. NotAssessedReason.NoEntry(seat) is { } entry ? [("entry", entry)] : NotAssessedReason.ForABed(IsBed(seat))]).HoldsWhereverDoorsStand();
 
         var from = new List<AccessStart>();
         int best = 0; // 1 walking ground, 2 body room, 3 swept in
@@ -2431,7 +2435,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (seat && _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null
             && g.PlanDistance(new(stands[0].Edge.X, stands[0].Edge.Y), stands[0].Marker.Z, g.Body(AccessPass.Generous).StepUp) is { } away)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName), .. away >= 0.01f ? [("distance", Wide(away))] : Array.Empty<(string, string)>(),
-                                        .. Held(AccessBehaviours.SeatEntryOffWalkingGround), .. NotAssessedReason.ForABed(g.Scene.Seats.FirstOrDefault(x => x.Ref == seatRef) is { } lies && IsBed(lies))]).HoldsWhereverDoorsStand();
+                                        .. Held(AccessBehaviours.SeatEntryOffWalkingGround),
+                                        .. stands[0].Entry is { } m && NotAssessedReason.ModelEntry(m) is { } entry ? [("entry", entry)]
+                                            : NotAssessedReason.ForABed(AccessActions.For(AccessTargetKind.Furniture, stands[0].Entry?.Animation) == AccessActions.Lay)]).HoldsWhereverDoorsStand();
         // the wider body gets there once the way over small triangles is followed on the navmesh itself: this check's looked-at spots stop it there, and not its width
         if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, null, true, true), AccessPass.Strict))
             return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, [("target", targetName),
@@ -2529,10 +2535,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     (string Name, string Value)[] Held(string row) => NotAssessedReason.HeldOpen(_cal.ForVerdict(row));
 
     /// <summary>Whether an NPC lies on it, by the animation of its first allowed entry, as the use's own action is read.</summary>
-    static bool IsBed(AccessSeatFacts seat) => seat.Entries.Count > 0 && AccessActions.For(AccessTargetKind.Furniture, seat.Entries[0].Animation) == AccessActions.Lay;
+    static bool IsBed(AccessSeatFacts seat) => seat.Action == AccessActions.Lay;
 
-    static string SidesOf(AccessNpcGround g, int seatRef) =>
-        string.Join(", ", g.Scene.Seats.First(s => s.Ref == seatRef).Entries.Select(e => e.Allowed.ToString()).Distinct());
 
     static string Width(AccessNpcGround g, int owner, Vector3 marker)
     {

@@ -28,16 +28,16 @@ public enum AccessTargetKind { Furniture, IdleMarker, LoadDoor, NamedReference, 
 /// <summary>The action word of a use's identity (AccessIdentity.Use).</summary>
 public static class AccessActions
 {
-    public const string Sit = "sit", Lean = "lean", Lay = "lay", Open = "open", Idle = "idle", Reach = "reach",
+    public const string Use = "use", Sit = "sit", Lean = "lean", Lay = "lay", Open = "open", Idle = "idle", Reach = "reach",
                         Activate = "activate", Harvest = "harvest", Take = "take";
 
     /// <summary>Whether a use is an NPC's walk to a load door: the one thing NPCs open that this check follows.</summary>
     public static bool IsLoadDoor(AccessUse use) => use.Kind == AccessCheckKind.NpcAccess && use.Action == Open;
 
-    /// <summary>The action for a target kind; furniture by the animation of its first allowed entry (Sit when unknown).</summary>
+    /// <summary>The action for a target kind; furniture by the animation of its first allowed entry (use when unknown).</summary>
     public static string For(AccessTargetKind kind, string? animation = null) => kind switch
     {
-        AccessTargetKind.Furniture => animation?.ToLowerInvariant() switch { "lean" => Lean, "lay" => Lay, _ => Sit },
+        AccessTargetKind.Furniture => animation?.ToLowerInvariant() switch { "lean" => Lean, "lay" or "sleep" => Lay, "sit" => Sit, _ => Use },
         AccessTargetKind.IdleMarker => Idle,
         AccessTargetKind.LoadDoor or AccessTargetKind.Door or AccessTargetKind.Container => Open,
         AccessTargetKind.NamedReference => Reach,
@@ -89,6 +89,9 @@ public sealed record AccessObjectUsers(AccessUsersKind Kind, IReadOnlyList<Acces
 public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTargetKind TargetKind, string Inclusion, AccessEvidenceClass Evidence,
                                         string? ActorPlace = null)
 {
+    /// <summary>The record and model used to name the action, before any walks are attempted.</summary>
+    public AccessSeatRead? Furniture { get; init; }
+
     /// <summary>Whether the records place the NPC of a named use outdoors, where this check reads no ground; false for one in a room and for one no plugin places.</summary>
     public bool ActorOutdoors { get; init; }
 
