@@ -2449,6 +2449,8 @@ public sealed partial class AccessNpcGround
     int[] OutOf(int node, AccessNpcMoveRules rules, Footing ok, Func<int, bool>? wanted = null)
     {
         var pass = rules.Body.Pass;
+        // no box stands in the generous body's way, whoever asks: its moves are those of the room without them
+        if (_bare is not null && pass == AccessPass.Generous) { _bare.Strips(); return _bare.OutOf(node, rules, _bare.Passable(pass, rules.Unread), wanted); }
         if (wanted is null && SameMoves(node)) return _asStored!.MovesFrom(node, rules);
         if (node >= _samples.Count) return [.. ExitsOf(node - _samples.Count, pass, rules.Unread, ok)];
         // a place no box is near, nor any place it leads to over a gap, keeps the moves it has in the room without boxes

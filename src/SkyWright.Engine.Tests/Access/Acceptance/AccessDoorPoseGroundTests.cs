@@ -53,7 +53,7 @@ public class AccessDoorPoseGroundTests
     }
 
     /// <summary>How many ways had something across them.</summary>
-    static int Same(AccessNpcGround built, AccessNpcGround taken, string where)
+    internal static int Same(AccessNpcGround built, AccessNpcGround taken, string where)
     {
         Assert.Equal(built.Samples.Count, taken.Samples.Count);
         foreach (var r in built.Scene.Refs) Assert.True(built.WallFor(r.Index) == taken.WallFor(r.Index), $"{where}: solid {r.Key} stops an NPC in one of the two");

@@ -13,7 +13,7 @@ public class AccessDoorPoseTests(Xunit.Abstractions.ITestOutputHelper output)
     // a leaf across a gap 128 units wide in a wall at x 512 (box space: x along the way, y along the wall), and the same leaf lifted far over every head
     static readonly (Vector3 Min, Vector3 Max) Across = (new(-6, -72, 0), new(6, 72, 160)), Away = (new(-6, -72, 600), new(6, 72, 760)), Deep = (new(-50, -72, 0), new(50, 72, 160));
 
-    static List<AccessTriangle> Box((Vector3 Min, Vector3 Max) b)
+    internal static List<AccessTriangle> Box((Vector3 Min, Vector3 Max) b)
     {
         Vector3 V(int i) => new((i & 1) == 0 ? b.Min.X : b.Max.X, (i & 2) == 0 ? b.Min.Y : b.Max.Y, (i & 4) == 0 ? b.Min.Z : b.Max.Z);
         int[] q = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5];
