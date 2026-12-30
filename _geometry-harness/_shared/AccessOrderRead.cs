@@ -915,6 +915,7 @@ public sealed partial class AccessOrderRead
     public IReadOnlyList<AccessSceneInputRef> SceneInputs(View v) =>
         v.Refs.Select(r =>
         {
+            // NoBody, UNMEASURED ASSUMPTION: a sound's box or sphere is the range it is heard in and stops nobody. No sound was tried in the game; it is taken from the record type alone
             var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)
             { Switch = r.Presence.Resolved ? null : SwitchUnread(r.Ref.FormKey), NoBody = r.Base is null && r.Ref.Base is { } none && _otherBases.Contains(none),
               Owner = _owners.TryGetValue((r.P, r.Ref.FormKey), out var owned) ? owned.By : null, OwnerRead = true };

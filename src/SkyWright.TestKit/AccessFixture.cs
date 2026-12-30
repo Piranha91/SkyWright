@@ -299,11 +299,11 @@ public sealed partial class FixturePlugin
 
     /// <summary>A box marker: a primitive box (XPRM) on a base whose solidity the marker table settles, with an XTRI layer index
     /// (null: none stated), turned by the record angles <paramref name="rotation"/> about its centre.</summary>
-    public FixtureRef Marker(FixtureRoom room, FormKey markerBase, Vector3 centre, Vector3 size, uint? layerIndex = null, Vector3 rotation = default)
+    public FixtureRef Marker(FixtureRoom room, FormKey markerBase, Vector3 centre, Vector3 size, uint? layerIndex = null, Vector3 rotation = default, float scale = 1, bool sphere = false)
     {
-        var r = Ref(NewKey(), markerBase, centre, rotation.Z, 1);
+        var r = Ref(NewKey(), markerBase, centre, rotation.Z, scale);
         r.Placement!.Rotation = new P3Float(rotation.X, rotation.Y, rotation.Z);
-        r.Primitive = new PlacedPrimitive { Type = PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(size.X, size.Y, size.Z) };
+        r.Primitive = new PlacedPrimitive { Type = sphere ? PlacedPrimitive.TypeEnum.Sphere : PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(size.X, size.Y, size.Z) };
         r.CollisionLayer = layerIndex;
         Cell(room).Temporary.Add(r);
         return new FixtureRef(r.FormKey, markerBase, room, centre, rotation.Z);
@@ -649,6 +649,9 @@ public sealed partial class AccessFixture
             s.ObjectBounds = BoundsOf(b);
         return AddBase(s);
     }
+
+    /// <summary>A static whose record names no model, as the bases of invisible boxes are.</summary>
+    public FormKey BareStatic(string name) => AddBase(new Static(BaseKey(), Rel) { EditorID = _prefix + name });
 
     /// <summary>A static whose model the table holds as given (a bridge, a ledge, a shutter of any shape).</summary>
     public FormKey StaticOf(string name, FixtureMesh mesh, (Vector3 Min, Vector3 Max)? bounds = null)

@@ -67,7 +67,8 @@ public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBas
     public FormKey? Owner { get; init; }
     public bool OwnerRead { get; init; }
 
-    /// <summary>Its base is of a type that has no body and is no use's target (a sound, a decal).</summary>
+    /// <summary>Its base is of a type that has no body and is no use's target (a sound, a decal). UNMEASURED ASSUMPTION for a sound whose reference holds a box or a sphere (the range it is heard in): that it stops
+    /// nobody was never tried in the game. It is taken from the record type alone.</summary>
     public bool NoBody { get; init; }
 }
 
@@ -132,6 +133,42 @@ public sealed record AccessNavcut(int Ref, uint Layer, Aabb World);
 /// not), with the decision (a certified region's box, or none) and its reason.</summary>
 public sealed record AccessBoxMarker(int Ref, bool Settled, string Status, string? Reason, Aabb Box);
 
+/// <summary>What keeps an invisible box from being settled as a body or as none.</summary>
+public enum AccessBoxUnknown
+{
+    /// <summary>No measured rule speaks of a box of this base on this layer (or with none).</summary>
+    NotMeasured,
+    BaseNotFound, BaseDeleted,
+    /// <summary>The base names a model as well, read or not.</summary>
+    BaseHasModel, BaseModelUnread,
+    /// <summary>A sphere, or another shape that is neither: of that one only the box round it is known here.</summary>
+    Shape,
+    /// <summary>The reference states a layer by a number no plugin read explains; a reference that states none is another matter.</summary>
+    LayerUnread,
+    /// <summary>Placed at a scale nothing was measured at, so that whether the game scales the box is open too.</summary>
+    Scale,
+}
+
+/// <summary>An invisible box that is there and that no measured rule settles. <see cref="Faces"/> are those of the largest volume it may have, turned and moved by its reference; <see cref="Sizes"/>
+/// are the faces of each size it may have (its own, and the one its reference's scale gives it).</summary>
+public sealed record AccessUnsettledBox(int Ref, AccessBoxUnknown Why, string Shape, string? Layer, uint? LayerIndex, float Scale,
+                                        IReadOnlyList<AccessWorldTriangle> Faces, IReadOnlyList<IReadOnlyList<AccessWorldTriangle>> Sizes)
+{
+    /// <summary>What the object is called wherever it is spoken of: one word for one object.</summary>
+    public string Word => Shape is "Box" or "PortalBox" ? "box" : Shape == "Sphere" ? "sphere" : "shape";
+    public required Vector3 Middle { get; init; }
+    public required Vector3 Half { get; init; }
+    public required Matrix4x4 Turn { get; init; }
+
+    /// <summary>Whether a point is inside the largest volume.</summary>
+    public bool Holds(Vector3 p)
+    {
+        if (Shape == "Sphere") return Vector3.Distance(p, Middle) < Half.X;
+        var v = Vector3.Abs(Vector3.TransformNormal(p - Middle, Matrix4x4.Transpose(Turn)));
+        return v.X < Half.X && v.Y < Half.Y && v.Z < Half.Z;
+    }
+}
+
 public sealed record AccessLoadDoorFacts(int Ref, FormKey OtherDoor, Vec3 Arrival, Vec3 ArrivalRotation, AccessLockRecord? Lock)
 {
     /// <summary>What its record says that every door's does (null: not handed on).</summary>
@@ -186,6 +223,20 @@ public sealed class AccessScene
     public required IReadOnlyList<AccessUnreadShape> Unread { get; init; }
     /// <summary>The objects whose presence the records do not decide and that could change what an NPC can do here, those the scene holds and those it leaves out.</summary>
     public IReadOnlyList<AccessUndecidedRef> Undecided { get; init; } = [];
+    /// <summary>The invisible boxes no measured rule settles. <see cref="Collision"/> leaves them out.</summary>
+    public IReadOnlyList<AccessUnsettledBox> UnsettledBoxes { get; init; } = [];
+    /// <summary>The unsettled boxes that are in <see cref="Collision"/>, by reference: none but in <see cref="WithBoxesStanding"/>. They stop the strict body alone and are never floor.</summary>
+    public IReadOnlySet<int> BoxesStanding { get; init; } = new HashSet<int>();
+
+    /// <summary>The same room with every unsettled box standing in it, but those of <paramref name="without"/>.</summary>
+    public AccessScene WithBoxesStanding(IReadOnlySet<FormKey>? without = null) => UnsettledBoxes.Where(b => without?.Contains(Refs[b.Ref].Key) != true).ToList() is { Count: > 0 } standing ? With(standing) : this;
+
+    AccessScene With(IReadOnlyList<AccessUnsettledBox> standing) => new()
+    {
+        Cell = Cell, View = View, Refs = Refs, Collision = new AccessCollisionIndex(Collision, [.. standing.SelectMany(b => b.Faces)]), Floors = Floors, Navmeshes = Navmeshes,
+        NavmeshBorderMismatch = NavmeshBorderMismatch, Navcuts = Navcuts, Markers = Markers, LoadDoors = LoadDoors, Doors = Doors, Seats = Seats, Idles = Idles, Actors = Actors, Unread = Unread,
+        Undecided = Undecided, UnsettledBoxes = standing, BoxesStanding = standing.Select(b => b.Ref).ToHashSet(),
+    };
     /// <summary>Every shape read for this scene: path, provider, content hash (the configuration identity's inputs).</summary>
     public IEnumerable<(string Path, string? Provider, string? Sha256)> ShapesRead =>
         Refs.Where(r => r.Shape == AccessShapeState.Read).Select(r => (r.ModelPath!, r.Provider, r.ContentSha256)).Distinct();
@@ -217,7 +268,7 @@ public static class AccessSceneBuilder
         var unread = new List<AccessUnreadShape>();
         var cache = new Dictionary<string, AccessShapeRead>(StringComparer.OrdinalIgnoreCase);
 
-        var undecided = new List<AccessUndecidedRef>();
+        var undecided = new List<AccessUndecidedRef>(); var boxes = new List<AccessUnsettledBox>();
         AccessShapeRead Shape(string model) => cache.TryGetValue(model, out var known) ? known : cache[model] = shapes(model);
         ReachRegion Region(PlacedRef r, AccessBaseRecord? b)
         {
@@ -237,6 +288,27 @@ public static class AccessSceneBuilder
             _ => true,
         };
         bool Cuts(PlacedRef r) => r.CollisionLayerIndex is { } l && (!o.Layers.TryGet(l, out var row) || row.NavmeshObstacle);
+
+        // what is not known of a box is read from its records alone. Its reference's scale is taken once: the corners are those of its own size, the scaled ones are those times the scale
+        AccessUnsettledBox Unsettled(int idx, PlacedRef r, AccessBaseRecord? b, Matrix4x4 rot, Vector3 pos)
+        {
+            var p = r.Primitive!.Value; var half = Vector3.Abs(V(p.Bounds)) / 2; string? layer = null; bool sphere = p.Type == "Sphere";
+            if (sphere) half = new Vector3(MathF.Max(half.X, MathF.Max(half.Y, half.Z)));
+            if (r.CollisionLayerIndex is { } l && o.Layers.TryGet(l, out var row) && !string.IsNullOrWhiteSpace(row.EditorId)) layer = row.EditorId;
+            var why = b is null ? AccessBoxUnknown.BaseNotFound : b.Deleted ? AccessBoxUnknown.BaseDeleted
+                : b.Model is { } model ? Shape(model).UnreadWhy is null ? AccessBoxUnknown.BaseHasModel : AccessBoxUnknown.BaseModelUnread
+                : !PrimitiveSolidity.MeasuredShapes.Contains(p.Type) ? AccessBoxUnknown.Shape
+                : r.CollisionLayerIndex is not null && layer is null ? AccessBoxUnknown.LayerUnread
+                : !(MathF.Abs(r.Scale - 1) <= 1e-4f) ? AccessBoxUnknown.Scale : AccessBoxUnknown.NotMeasured;
+            IReadOnlyList<AccessWorldTriangle> Sized(float by)
+            {
+                var t = new List<AccessWorldTriangle>();
+                if (sphere) AddSphere(t, idx, pos, half.X * by); else AddBox(t, idx, new AccessBox(-half * by, half * by, "unsettled box"), m => Vector3.Transform(m, rot) + pos);
+                return t;
+            }
+            float scale = r.Scale > 0 ? r.Scale : 1, most = MathF.Max(1, scale);
+            return new(idx, why, p.Type, layer, r.CollisionLayerIndex, r.Scale, Sized(most), scale == 1 ? [Sized(1)] : [Sized(1), Sized(scale)]) { Middle = pos, Half = half * most, Turn = rot };
+        }
 
         foreach (var input in refs)
         {
@@ -261,6 +333,7 @@ public static class AccessSceneBuilder
                 var region = Region(r, b);
                 bool settled = region.Status != "refused";
                 markers.Add(new AccessBoxMarker(idx, settled, region.Status, region.Reason, region.Box));
+                if (!settled && !input.NoBody) boxes.Add(Unsettled(idx, r, b, rot, pos));
                 // a box the table certifies as an obstacle is a solid in the index: its own size, turned and moved by its reference as a model's box is
                 // (the region's box is the upright one round it, for those who ask only where it may reach)
                 if (region.Status == "certified" && !region.Box.IsEmpty)
@@ -323,6 +396,7 @@ public static class AccessSceneBuilder
             Cell = cell, View = view, Refs = outRefs, Collision = new AccessCollisionIndex(tris), Floors = floors, Navmeshes = navmeshes,
             NavmeshBorderMismatch = borderMismatch, Navcuts = navcuts, Markers = markers, LoadDoors = loadDoors, Doors = doors, Seats = seats,
             Idles = idles, Actors = actors, Unread = unread, Undecided = undecided,
+            UnsettledBoxes = boxes,
         };
     }
 
@@ -334,6 +408,20 @@ public static class AccessSceneBuilder
         foreach (var t in tris) if (t.Owner == idx) box = box.Add(t.A).Add(t.B).Add(t.C);
         if (box.IsEmpty && b?.Bounds is { } x) box = SpatialOverlap.ToWorld(Aabb.Empty.Add(x.Min).Add(x.Max), r.Position, r.Rotation, r.Scale);
         return box;
+    }
+
+    /// <summary>A sphere as flat faces that all lie on or outside it, by less than 3 % of its radius.</summary>
+    static void AddSphere(List<AccessWorldTriangle> into, int owner, Vector3 middle, float radius)
+    {
+        const int Round = 24, Down = 12;
+        float r = radius / (MathF.Cos(MathF.PI / Round) * MathF.Cos(MathF.PI / (2 * Down)));
+        Vector3 At(int i, int j) { float a = i % Round * MathF.Tau / Round, b = j * MathF.PI / Down; return middle + r * new Vector3(MathF.Sin(b) * MathF.Cos(a), MathF.Sin(b) * MathF.Sin(a), MathF.Cos(b)); }
+        for (int j = 0; j < Down; j++)
+            for (int i = 0; i < Round; i++)
+            {
+                if (j > 0) into.Add(new AccessWorldTriangle(At(i, j), At(i, j + 1), At(i + 1, j), owner, "unsettled sphere"));
+                if (j < Down - 1) into.Add(new AccessWorldTriangle(At(i + 1, j), At(i, j + 1), At(i + 1, j + 1), owner, "unsettled sphere"));
+            }
     }
 
     static void AddBox(List<AccessWorldTriangle> tris, int owner, AccessBox box, Func<Vector3, Vector3> w)

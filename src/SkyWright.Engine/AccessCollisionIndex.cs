@@ -55,6 +55,13 @@ public sealed class AccessCollisionIndex
         _large = large.ToArray();
     }
 
+    /// <summary>The triangles of <paramref name="of"/> and some more after them, each under the index it would have in one list. The filing of the first is used as it is; the few more are looked at in every query.</summary>
+    public AccessCollisionIndex(AccessCollisionIndex of, IReadOnlyList<AccessWorldTriangle> more)
+    {
+        _t = [.. of._t, .. more]; _cell = of._cell; _grid = of._grid;
+        _large = [.. of._large, .. Enumerable.Range(of._t.Length, more.Count)];
+    }
+
     static Vector3 Min(in AccessWorldTriangle t) => Vector3.Min(t.A, Vector3.Min(t.B, t.C));
     static Vector3 Max(in AccessWorldTriangle t) => Vector3.Max(t.A, Vector3.Max(t.B, t.C));
 

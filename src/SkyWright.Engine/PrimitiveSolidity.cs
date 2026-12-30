@@ -114,6 +114,11 @@ public static class PrimitiveSolidity
         return list;
     }
 
+    /// <summary>The marker forms the Creation Kit draws its boxes and planes with, by the game's own records: the base forms of <see cref="FileName"/> that are no acoustic space. The evidence is in the table's own rows (Part 3b
+    /// station Q, a player dropped on to a lab copy of each). Collision marker 000021: solid with no layer, on L_STATIC and on L_TRANSPARENT_SMALL, not solid on L_NAVCUT. Plane marker 000017, room marker 00001F and
+    /// portal marker 000020: not solid with no layer. No other layer of any of the four was measured, and no other base is taken to be like them. The table alone decides; this set says whose rows it holds.</summary>
+    public static readonly IReadOnlySet<string> ReservedMarkers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "000021:Skyrim.esm", "000017:Skyrim.esm", "00001F:Skyrim.esm", "000020:Skyrim.esm" };
+
     /// <summary>The shapes station Q measured (both per base, and they agreed); any other shape is outside the table.</summary>
     public static readonly IReadOnlySet<string> MeasuredShapes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Box", "PortalBox" };
 

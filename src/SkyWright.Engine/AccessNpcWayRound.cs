@@ -196,6 +196,15 @@ public sealed partial class AccessNpcGround
     /// compare with.</summary>
     internal IReadOnlyList<IReadOnlyList<Vector3>> ShortWays(Vector3 a, Vector3 b, int? except, bool every = false)
     {
+        // the short ways are those of the navmesh, whatever stands on it: a room with unsettled boxes is asked for them again with the boxes standing
+        if (_bare is not null && !every) return _bare.ShortWays(a, b, except);
+        if (Scene.UnsettledBoxes.Count > 0 && RememberWays && !every) return _shortWays.TryGetValue((a, b), out var known) ? known : _shortWays[(a, b)] = Found(a, b, false);
+        return Found(a, b, every);
+    }
+
+    readonly Dictionary<(Vector3, Vector3), IReadOnlyList<IReadOnlyList<Vector3>>> _shortWays = new();
+    IReadOnlyList<IReadOnlyList<Vector3>> Found(Vector3 a, Vector3 b, bool every)
+    {
         WaysSought++; int settled = WayPlaces; WayWork = WayWork with { Sought = WayWork.Sought + 1 };
         if (Underfoot(a).Tris.Count == 0 || Underfoot(b).Tris is not { Count: > 0 } goal) { WaysOffNavmesh++; return []; }
         if (Line(a, b) is not null) return [[a, b]];
@@ -291,7 +300,9 @@ public sealed partial class AccessNpcGround
         }
         WayWork = WayWork with { RoundReadings = WayWork.RoundReadings + 1 };
         SpaceSearches++; _work[AccessPass.Strict].BodyTests++;
-        return Runs(Scene.Collision.Sheet(a2 - u * Round, b2 + u * Round, Round, feet, High(feet, Body(AccessPass.Strict))), Strip(Round), Strip(w), feet, AccessPass.Strict, except, [a with { Z = feet }, b with { Z = feet }]);
+        List<AccessHit> UpTo(float z) => Scene.Collision.Sheet(a2 - u * Round, b2 + u * Round, Round, feet, z);
+        var hits = UpTo(High(feet, Body(AccessPass.Strict))); var (all, own) = (Strip(Round), Strip(w)); Vector3[] stands = [a with { Z = feet }, b with { Z = feet }];
+        return FromLowBoxes(Runs(hits, all, own, feet, AccessPass.Strict, except, stands), hits, UpTo, all, own, feet, AccessPass.Strict, except, stands);
     }
 
     /// <summary>What stands across a way: the objects that stop the strict body on the bare line itself and on the lines one unit to either side of it, each with the stretch of the way it stands on, in the
@@ -317,6 +328,7 @@ public sealed partial class AccessNpcGround
     /// <summary>What stands across one straight piece of a way, by the distance from its beginning.</summary>
     IReadOnlyList<(int Object, float From, float To)> AcrossPiece(Vector3 a, Vector3 b, int except)
     {
+        if (Bare(AccessPass.Strict, a, b) is { } bare) return bare.AcrossPiece(a, b, except);
         WayWork = WayWork with { Pieces = WayWork.Pieces + 1 };
         if (RememberWays && _pieces.TryGetValue((a, b, except), out var known)) return known;
         WayWork = WayWork with { PiecesMade = WayWork.PiecesMade + 1 };
@@ -326,14 +338,20 @@ public sealed partial class AccessNpcGround
         {
             var side = new Vector3(-(b.Y - a.Y), b.X - a.X, 0) / length;
             var near = RememberWays ? Near(a, b, on, except) : null; var at = new Dictionary<float, Vector3>();
-            for (float s = 0; s < length - 1e-3f && near is not { Count: 0 }; s += Step / 2)
+            var plain = _bare?.AcrossPiece(a, b, except);
+            for (float s = 0; s < length - 1e-3f && (near is not { Count: 0 } || Scene.BoxesStanding.Count > 0); s += Step / 2)
             {
                 float to = MathF.Min(s + Step, length);
                 // a stretch no such face reaches has nothing on its line
-                if (near is not null && !near.Any(f => f.From <= to && f.To >= s)) continue;
+                bool boxes = Scene.BoxesStanding.Count > 0;
+                if (!boxes && near is not null && !near.Any(f => f.From <= to && f.To >= s)) continue;
                 if (!at.TryGetValue(s, out var p)) p = OnLine(on, a, b, s / length);
                 if (!at.TryGetValue(to, out var q)) at[to] = q = OnLine(on, a, b, to / length);
-                IReadOnlyList<int> Stop(float off) => [.. RunsAlongLine(p + side * off, q + side * off, except, near, s, to).Where(r => r.Stops).SelectMany(r => r.Named)];
+                // beside a box every face is read: a face too low to stop the body may still be the top of a box with too little room over it
+                if (boxes) boxes = BoxNear(p, q, Round + 4);
+                // no box near this stretch: what the room without boxes has on it
+                if (plain is not null && Bare(AccessPass.Strict, p, q) is not null) { met.AddRange(plain.Where(x => x.From == s)); continue; }
+                IReadOnlyList<int> Stop(float off) => [.. RunsAlongLine(p + side * off, q + side * off, except, boxes ? null : near, s, to).Where(r => r.Stops).SelectMany(r => r.Named)];
                 if (Stop(0) is { Count: > 0 } && Stop(1) is { Count: > 0 } left && Stop(-1) is { Count: > 0 } right)
                     foreach (var o in left.Concat(right).Distinct()) met.Add((o, s, to));
             }

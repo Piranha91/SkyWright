@@ -107,6 +107,9 @@ public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, doubl
     public double SecondWalkWholeSeconds { get; init; }
     /// <summary>How many uses were walked once more with the head room set aside (AccessCheckInput.PastHeadRoom).</summary>
     public int SecondWalks { get; init; }
+    /// <summary>Uses of the room judged once more with the invisible boxes standing that no measured rule settles, and what that took. No part of <see cref="PhaseSeconds"/>.</summary>
+    public int UsesJudgedWithBoxes { get; init; }
+    public double BoxSeconds { get; init; }
 
     /// <summary>Reading, tables, naming and the second walk: every second is counted in one of them, so together they never pass
     /// <see cref="Seconds"/>.</summary>

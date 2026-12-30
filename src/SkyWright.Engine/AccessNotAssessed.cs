@@ -169,6 +169,10 @@ public enum NotAssessedCode
     UndoLeavesObjects,
     /// <summary>A room the use's verdict rests on holds an object of which the records do not decide whether it is there when the room loads: the chain of enable parents it hangs on cannot be read to its end.</summary>
     ObjectPresenceUnread,
+    /// <summary>The use's verdict is not shown to be the same with an invisible box solid as with it absent, and no measured rule says which it is.</summary>
+    NpcBoxUnsettled,
+    /// <summary>A loss that stands whatever an invisible box is, of which what gives the use back is not shown to be the same with the box solid as with it absent.</summary>
+    RepairBoxUnsettled,
     BaselineNotMeasured,
     OutdoorTarget,
     EntrySideSenseUnmeasured,
@@ -811,6 +815,8 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NavmeshBorderMismatch] = ("a gap at the border of the navmesh of {mod}", "distance", "how far apart the two navmeshes end"),
         [NotAssessedCode.UndoNotPerformed] = ("that undoing {unit} failed", "name of the use", "which use it would have brought back"),
         [NotAssessedCode.UndoLeavesObjects] = ("that undoing {unit} would {left}", "name of the use", "which use it might have brought back"),
+        [NotAssessedCode.NpcBoxUnsettled] = ("that an invisible box in {place} bears on {target}", "name of the box", "which box it was"),
+        [NotAssessedCode.RepairBoxUnsettled] = ("that an invisible box in {place} bears on which change would give NPCs {target} back", "name of the box", "which box it was"),
         [NotAssessedCode.ObjectPresenceUnread] = ("that the switch of {object} could not be read", "name of the switch", "which switch it was"),
         [NotAssessedCode.BaselineNotMeasured] = ("that a setup listed under {mod} could not be built: {why}", "description of that setup", "whether {target} was within reach before"),
         [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
@@ -974,6 +980,8 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NavmeshBorderMismatch] = ["mod", "place", "distance"],
         [NotAssessedCode.UndoNotPerformed] = ["unit", "target", "why"],
         [NotAssessedCode.UndoLeavesObjects] = ["unit", "mod", "left", "target"],
+        [NotAssessedCode.NpcBoxUnsettled] = ["boxes", "place", "target"],
+        [NotAssessedCode.RepairBoxUnsettled] = ["boxes", "place", "target"],
         [NotAssessedCode.ObjectPresenceUnread] = ["object", "mod", "place", "switch", "setup", "target"],
         [NotAssessedCode.BaselineNotMeasured] = ["setup", "why"],
         [NotAssessedCode.OutdoorTarget] = ["target", "place"],
@@ -1233,6 +1241,12 @@ public sealed record NotAssessedReason
         [NotAssessedCode.UndoLeavesObjects] = (
             "For {target}, not tried: undoing {unit} ({mod}) would {left}.",
             "Whether that would bring {target} back depends on what the game does with an object whose switch is gone or hangs on itself, which this scan does not know."),
+        [NotAssessedCode.NpcBoxUnsettled] = (
+            "Whether an NPC can use {target} depends on {boxes} in {place}.",
+            "{why}."),
+        [NotAssessedCode.RepairBoxUnsettled] = (
+            "Which change would let NPCs use {target} again depends on {boxes} in {place}.",
+            "{why}."),
         [NotAssessedCode.ObjectPresenceUnread] = (
             "The way to {target} rests on {place}, where {setup} {object} ({mod}) is switched on and off by {switch}.",
             "Whether {object} is there when that room loads is not known, so whether {target} can be used is not known either."),
@@ -1268,7 +1282,7 @@ public static class NotAssessedOrder
 {
     public static readonly IReadOnlyList<NotAssessedCode> Fixed =
     [
-        NotAssessedCode.ObjectPresenceUnread, NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
+        NotAssessedCode.ObjectPresenceUnread, NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.NpcBoxUnsettled, NotAssessedCode.RepairBoxUnsettled, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.UndoLeavesObjects, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.ReasonNotNamed, NotAssessedCode.BlameSearchLimit, NotAssessedCode.RepairSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
@@ -1403,6 +1417,19 @@ public static class AccessSeatSides
 /// established, then what is open or what the lab saw), made only here.</summary>
 public static class AccessSentences
 {
+    /// <summary>Why it is not known whether an invisible box stops an NPC, said after a sentence that has named the box.</summary>
+    public static string BoxUnknown(AccessUnsettledBox b) => b.Why switch
+    {
+        AccessBoxUnknown.BaseNotFound => "Its base object is in no plugin of this load order, and n",
+        AccessBoxUnknown.BaseDeleted => "The record of its base object is deleted, and n",
+        AccessBoxUnknown.BaseHasModel => "Its base object has a model as well, and n",
+        AccessBoxUnknown.BaseModelUnread => "The model its base object names could not be read, and n",
+        AccessBoxUnknown.Shape => b.Word == "sphere" ? "N" : "Only the box round this shape is known here, and n",
+        AccessBoxUnknown.LayerUnread => $"No plugin of this load order explains its collision layer (number {b.LayerIndex?.ToString(CultureInfo.InvariantCulture)}), and n",
+        AccessBoxUnknown.Scale => $"It is placed at {b.Scale.ToString("0.##", CultureInfo.InvariantCulture)} times its size, and n",
+        _ => $"It is {(b.Layer is { } l ? $"on the collision layer {l}" : "on no collision layer")}, and n",
+    } + "othing measured shows whether it stops NPCs or carries them";
+
     /// <summary>The pace an NPC access result speaks for, said once per result (plan 13.111 ruling 4).</summary>
     public const string NpcPace = "These results are for NPCs at a walk; nothing is said here for an NPC that runs.";
     /// <summary>Whom head room was asked for where a faction owns the object, said once per result.</summary>
