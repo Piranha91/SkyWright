@@ -291,7 +291,19 @@ public static class AccessStanding
     {
         if (u.Use.Kind != AccessCheckKind.NpcAccess) return false;
         bool furniture = u.Use.Action is AccessActions.Sit or AccessActions.Lean or AccessActions.Lay or AccessActions.Use;
-        if (u.Furniture is { } seat) return !furniture || !seat.Holds(u.Use.Action);
+        if (u.Furniture is { } seat)
+        {
+            if (!furniture || !seat.Holds(u.Use.Action)) return true;
+            string? flags = AccessSeatRead.UnreadFlags(seat.Markers);
+            // An unrecognised input must not turn into a clearance on reopening.
+            // Exclusions and interrupted reads claim no walk for these markers.
+            var outcome = u.Outcome;
+            if (outcome.Kind == AccessOutcomeKind.OnlyCreatures || outcome is { Kind: AccessOutcomeKind.NotAssessed,
+                Reason.Code: NotAssessedCode.RunBudgetReached or NotAssessedCode.ReasonNotNamed }) return false;
+            static bool Input(NotAssessedReason? r) => r is { Code: NotAssessedCode.EntrySideSenseUnmeasured } && r.Parts.ContainsKey("flags") && !r.Parts.ContainsKey("setup");
+            var reported = Input(outcome.Reason) ? outcome.Reason : outcome.AlsoWithheldBy.FirstOrDefault(x => Input(x.Reason))?.Reason;
+            return flags is null ? reported is not null : outcome.Kind != AccessOutcomeKind.NotAssessed || reported?.Parts["flags"] != flags;
+        }
         return furniture && u.EvidenceClass is nameof(AccessEvidenceClass.FurnitureInCellWithActors)
             or nameof(AccessEvidenceClass.FurnitureNpcsCouldUse) or nameof(AccessEvidenceClass.NamedByPackageOrAlias);
     }

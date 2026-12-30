@@ -71,8 +71,9 @@ public static class AccessJoinFile
     /// 12: entry reasons keep the animation. Earlier results could identify a bed from a lying-down marker alone.
     /// 13: reaching a furniture entry can be proved on continuous walking ground between the sampled points.
     /// 14: an NPC's movement takes account of the winning collision layers of individual mesh bodies.
-    /// 15: the short way to a seat ends at the same stand as the measured approach.</summary>
-    public const int SchemaVersion = 15;
+    /// 15: the short way to a seat ends at the same stand as the measured approach.
+    /// 16: unknown furniture flags keep only the affected uses open.</summary>
+    public const int SchemaVersion = 16;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";

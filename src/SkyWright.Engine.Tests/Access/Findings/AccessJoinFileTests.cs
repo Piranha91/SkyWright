@@ -322,6 +322,8 @@ public class AccessJoinFileTests
     }
 
     [Theory]
+    [InlineData("access-model-33")] [InlineData("access-model-34")] [InlineData("access-model-35")]
+    [InlineData("access-model-36")] [InlineData("access-model-37")] [InlineData("access-model-38")]
     [InlineData("access-model-32")]
     [InlineData("another-model")]
     [InlineData(null)]

@@ -635,6 +635,10 @@ public sealed record NotAssessedReason
             "Whether the player fits along it depends on the size of the player's body in the game.")],
         // A marker for lying down also occurs on other objects. Its animation identifies the action alone.
         [NotAssessedCode.EntrySideSenseUnmeasured] = [(
+            "For {target}, {flags}.",
+            "The check could not tell which sides an NPC can approach from."), (
+            "In {setup}, {flags} for {target}.",
+            "The check could not tell which sides an NPC could approach from in that setup."), (
             "For {target}, {entry} and the model names {sides}.",
             "Whether an NPC approaches from there depends on whether the game uses the model's flags and which way it reads them."), (
             "For {target}, {mixed} ({sides}).",

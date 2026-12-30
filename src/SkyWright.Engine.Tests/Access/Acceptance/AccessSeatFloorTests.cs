@@ -13,6 +13,91 @@ public class AccessSeatFloorTests
     const float Upper = 512;
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_loss_needs_readable_entry_flags_in_the_earlier_setup(bool unread)
+    {
+        using var s = new Scene("Prior" + unread);
+        var hall = s.BuildHall(outsideDoor: false);
+        var m = s.F.Master;
+        var marker = new FixtureRecordMarker(true, Furniture.AnimationType.Sit, Furniture.Entry.Front);
+        var seat = s.F.ChairWithRecordMarkers("Armchair", [new(new Vector3(0, 0, 34), 0, "Sit", "Front")],
+            [unread ? marker with { Sides = (Furniture.Entry)33 } : marker]);
+        var at = new Vector3(720, 256, 0);
+        var target = s.L(m.Place(hall, seat, at, MathF.PI), "chair");
+        s.L(m.Actor(hall, s.F.Npc("Visitor").Npc, new Vector3(176, 256, 0)), "visitor");
+        var mod = s.F.Plugin("Enclose");
+        s.F.OverrideChairMarkers(mod, seat, s.F.Meshes.Keys.Single(k => k.EndsWith("armchair.nif", StringComparison.Ordinal)), [marker]);
+        s.L(mod.Solid(hall, at, new Vector3(370, 370, 256)), "enclosure");
+        var scan = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]));
+        var row = Assert.Single(scan.Uses, u => u.Use.Target == target.Key.ToString());
+        Assert.Null(AccessStanding.Contradiction(scan));
+        Assert.Equal(unread ? AccessOutcomeKind.NotAssessed : AccessOutcomeKind.Lost, row.Outcome.Kind);
+        if (!unread) return;
+        Assert.Contains("0x20", row.Outcome.Reason!.Sentence);
+        Assert.Contains("setup", row.Outcome.Reason.Parts.Keys);
+        Assert.Empty(row.Repairs);
+        Assert.Null(AccessEarlierResult.Of(AccessJson.Write(scan)).Why);
+    }
+
+    [Theory]
+    [InlineData("record", "entry field in the record", "0x20")]
+    [InlineData("model", "entry field in the model", "0x40")]
+    [InlineData("mask", "disabled sides in the record", "0x80")]
+    public void An_unread_entry_flag_affects_only_the_chair_that_has_it(string source, string field, string bit)
+    {
+        using var s = new Scene("Flag" + source);
+        var hall = s.BuildHall(outsideDoor: false);
+        var m = s.F.Master;
+        var marker = new FixtureRecordMarker(true, Furniture.AnimationType.Sit,
+            source == "record" ? (Furniture.Entry)33 : Furniture.Entry.Front, source == "mask" ? (Furniture.Entry)128 : 0);
+        var model = s.F.ChairWithRecordMarkers("Chair", [new(new Vector3(0, 0, 34), 0, "Sit", source == "model" ? "Front, 64" : "Front")], [marker]);
+        var bad = s.L(m.Place(hall, model, new Vector3(672, 192, 0), MathF.PI), "odd");
+        var good = s.L(m.Place(hall, s.F.Chair("Ordinary"), new Vector3(352, 320, 0), MathF.PI), "ordinary");
+        s.L(m.Actor(hall, s.F.Npc("Guest", bad).Npc, new Vector3(160, 192, 0)), "guest");
+        var mod = s.F.Plugin("Rug");
+        mod.Solid(hall, new Vector3(928, 48, 0), new Vector3(8, 8, 16));
+        var scan = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]));
+        Assert.Null(AccessStanding.Contradiction(scan));
+        var text = AccessJson.Write(scan);
+        var earlier = AccessEarlierResult.Of(text);
+        Assert.Null(earlier.Why);
+        var read = Assert.IsType<AccessCheckResult>(earlier.Result);
+        var clear = Assert.Single(read.Uses, u => u.Use.Target == good.Key.ToString());
+        Assert.Equal(AccessOutcomeKind.Accessible, clear.Outcome.Kind);
+        var rows = read.Uses.Where(u => u.Use.Target == bad.Key.ToString()).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, u =>
+        {
+            Assert.Equal(AccessOutcomeKind.NotAssessed, u.Outcome.Kind);
+            Assert.Equal(AccessActions.Sit, u.Use.Action);
+            var reason = Assert.IsType<NotAssessedReason>(u.Outcome.Reason);
+            Assert.Contains(field, reason.Established);
+            Assert.Contains(bit, reason.Established);
+            Assert.Contains("marker 1", reason.Established);
+            Assert.Contains("approach", reason.StillOpen);
+            Assert.Empty(u.Repairs);
+        });
+        var npc = new AccessCheckFile(AccessCheckKind.NpcAccess, AccessProgramState.Ran, AccessArms.Combined, "inputs")
+        {
+            ReceiptId = "npc", Program = "npcaccessprobe", ProgramSha256 = "11", ResultPath = "npc-access.json", ResultSha256 = "aa", ResultText = text
+        };
+        var player = new AccessCheckFile(AccessCheckKind.PlayerAccess, AccessProgramState.Absent, AccessArms.Combined, "inputs")
+            { Why = "The player check left no result." };
+        var joined = AccessJoinStep.Make(npc, player, []);
+        var saved = Assert.IsType<AccessJoinSaved>(AccessJoinFile.Read(AccessJoinFile.Write(joined)).Saved);
+        Assert.Equal(AccessProgramState.Ran, saved.Receipts.Single(r => r.Kind == AccessCheckKind.NpcAccess).State);
+        Assert.Equal(2, saved.Join.NotSettled.Count(u => u.Use.Target == bad.Key.ToString()));
+        Assert.Contains(saved.Join.NotSettledGroups, g => g.Words.Text.Contains(bit, StringComparison.Ordinal));
+        // The input is unusual. Replacing its conclusion with a clearance is still damage.
+        var wrong = rows[0] with { Outcome = clear.Outcome };
+        Assert.True(AccessStanding.WrongEntry(wrong));
+        var seat = rows[0].Furniture!;
+        var mark = Assert.Single(seat.Markers);
+        Assert.True(AccessStanding.WrongEntry(rows[0] with { Furniture = seat with { Markers = [mark with { Disabled = (AccessEntrySides)256 }] } }));
+    }
+
+    [Theory]
     [InlineData("zero", "the record explicitly lists no sides, while the model names Left")]
     [InlineData("both", "the record explicitly lists no sides and the model names none")]
     [InlineData("up", "the only entry the flags allow is Up")]

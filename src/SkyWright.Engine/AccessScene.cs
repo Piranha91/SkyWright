@@ -57,6 +57,26 @@ public sealed record AccessSeatRead(
         return AccessActions.For(AccessTargetKind.Furniture, FirstAnimation) == action;
     }
 
+    /// <summary>Unknown bits in the original fields are input evidence. Keep them separate
+    /// from a disagreement between a saved marker and the fields it was built from.</summary>
+    internal static string? UnreadFlags(IReadOnlyList<AccessSeatMarker> markers)
+    {
+        const AccessEntrySides known = AccessEntrySides.Front | AccessEntrySides.Behind | AccessEntrySides.Right | AccessEntrySides.Left | AccessEntrySides.Up;
+        List<string>? issues = null;
+        foreach (var m in markers)
+        {
+            void Check(AccessEntrySides? value, string field)
+            {
+                var bits = (value ?? 0) & ~known;
+                if (bits != 0) (issues ??= []).Add(FormattableString.Invariant($"marker {m.Index + 1} has unknown flags 0x{(uint)bits:X} in the {field}"));
+            }
+            Check(m.Record, "entry field in the record");
+            Check(m.Model, "entry field in the model");
+            Check(m.Disabled, "disabled sides in the record");
+        }
+        return issues is null ? null : string.Join(", and ", issues);
+    }
+
     [JsonIgnore]
     public string? FirstAnimation => Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation;
 }
@@ -91,8 +111,6 @@ public sealed record AccessSeatMarker(
     {
         if (!InRecord && (!Enabled || Record is not null || Disabled != AccessEntrySides.None)) return false;
         if (Record.HasValue != (RecordAnimation is not null) || Model.HasValue != (ModelAnimation is not null)) return false;
-        const AccessEntrySides known = AccessEntrySides.Front | AccessEntrySides.Behind | AccessEntrySides.Right | AccessEntrySides.Left | AccessEntrySides.Up;
-        if ((((Record ?? 0) | (Model ?? 0) | Disabled) & ~known) != 0) return false;
         return From == Source(Record, Model) && Allowed == Sides(Enabled, Record, Model, Disabled);
     }
 

@@ -786,6 +786,17 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         _restsOn.Clear();
         if (ForCreatures(c) is { } theirs) return theirs;
+        if (c.Furniture is { } furniture && AccessSeatRead.UnreadFlags(furniture.Markers) is { } flags)
+        {
+            // This use cannot be measured even in a different door position. Read
+            // the room for reuse and keep any separate question about presence.
+            Ground(AccessArms.Combined, c.Cell);
+            _restsOn.Add((AccessArms.Combined, c.Cell));
+            var name = Arm(AccessArms.Combined).View!.Name(FormKey.Factory(c.Use.Target));
+            var held = NotJudgedFor(c, NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", name), ("flags", flags)));
+            Options.RestsOn?.Invoke(c.Use, [.. _restsOn.Order()]);
+            return Undecided(c, held);
+        }
         var done = WithBoxes(c, AsRead(c));
         _restsOn.Add((AccessArms.Combined, c.Cell));
         done = InEveryPosition(c, done);
@@ -1186,6 +1197,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
         if (ground is null || targetRef < 0) return new(NoPreviousUseKind.MissingTarget, null, null);
         var seat = ground.Scene.Seats.FirstOrDefault(s => s.Ref == targetRef)?.ForAction(c.Use.Action);
+        // Earlier setups and proposed repairs have their own marker records.
+        if (seat is not null && AccessSeatRead.UnreadFlags(seat.Markers) is { } flags)
+            return new(null, null, null) { Unread = setup => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured,
+                ("target", view.Name(target)), ("flags", flags), ("setup", setup)) };
         NpcPoint? point = null;
         if (c.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.LoadDoor or AccessTargetKind.NamedReference)
             point = PointOf(ground, c.TargetKind, targetRef, target, view.Arrivals(cell!).FirstOrDefault(a => a.Door == target)?.Point);
