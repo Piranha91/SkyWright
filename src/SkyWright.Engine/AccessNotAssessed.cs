@@ -501,7 +501,7 @@ public sealed record NotAssessedReason
             "Whether {holder} can get under {object} if {holder} comes to use {target} depends on how tall {holder} is; nothing is said here for an NPC that runs there.", withLinked: true),
             .. Unlinked(" The height of {actor} could not be read from the load order." + Belongs(HolderPart),
             "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and the same goes for {holder} if {holder} comes to use {target}; nothing is said here for an NPC that runs there.", withLinked: true)],
-        [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" No NPC is tied to {target} in the records read.",
+        [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" This check starts from no NPC for {target}.",
             "Head room was judged for no one, so whether an NPC walks under {object} depends on which NPCs come to use {target}."),
         [NotAssessedCode.NpcDefaultHeightMissing] = Unlinked(" How tall an adult NPC may be is not known, because {unread}.",
             "Whether NPCs walk under {object} depends on that height."),
@@ -1085,7 +1085,7 @@ public sealed record NotAssessedReason
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}, and the height of {actor} could not be read from the load order.",
             "Whether {actor}, walking there, gets under it depends on how tall {actor} is; nothing is said here for an NPC that runs there."),
         [NotAssessedCode.NpcNoneTiedToUse] = (
-            "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}, and no NPC is tied to {target} in the records read.",
+            "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}, and this check starts from no NPC for {target}.",
             "Head room was judged for no one, so whether an NPC walks under it depends on which NPCs come to use {target}."),
         [NotAssessedCode.NpcDefaultHeightMissing] = (
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on the way to {target}. How tall an adult NPC may be is not known, because {unread}.",
@@ -1419,7 +1419,28 @@ public static class AccessSentences
     public static AccessSentence PlayerOwns(string target, bool headRoom) => new($"The player owns {target}.",
         headRoom ? "This check judges NPCs only; head room was checked for the tallest playable adult of default height." : "This check judges NPCs only.");
 
-    /// <summary>What is said beside an outcome for something no NPC placed in the room, no owner and no package is tied to.</summary>
+    /// <summary>What is said beside an outcome for something this check starts from no NPC for: whom the records send there, as far as they were read. No way was measured for a person among them, whatever the outcome is.</summary>
+    public static string WhomTheRecordsSend(AccessObjectUsers? users, string target)
+    {
+        if (users is { Kind: AccessUsersKind.NotNamed }) return NoNpcTied(target).Text;
+        if (users is { Kind: AccessUsersKind.People, People: var people })
+            return people.Select(p => p.Actor).Distinct(StringComparer.Ordinal).Count() is var n && n <= 1
+                ? $"The records identify a person as a user of {target}, and no way to it was checked for that person."
+                : $"The records identify {n.ToString(System.Globalization.CultureInfo.InvariantCulture)} people as users of {target}, and no way to it was checked for any of them.";
+        return $"Whether a person comes to {target} is not known: " + (users is { NotRead: { Count: > 0 } gaps } ? $"for it, or a marker that leads to it, {string.Join("; ", gaps.Select(Gap))}." : "whom the records send there was not read.");
+        static string Gap(AccessUsersGap g) => g switch
+        {
+            AccessUsersGap.NamedOtherwise => "another record names it in a way that was not followed to an NPC, such as a quest, a condition or a script",
+            AccessUsersGap.LinkNotTargeted => "an actor is linked to it, and none of that actor's packages goes to that link",
+            AccessUsersGap.LinkFromObject => "another object is linked to it, and what that link is for was not read",
+            AccessUsersGap.HolderNotKnown => "a package leads to it, and which actors have that package is not known",
+            AccessUsersGap.KindNotRead => "someone who owns it or is sent there could not be told to be a person, an animal or a monster",
+            AccessUsersGap.FactionOwner => "a faction owns it, and which of its members come there is not said",
+            _ => "it has an owner of its own",
+        };
+    }
+
+    /// <summary>What is said beside an outcome for something whose users were read and are none.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",
         $"Whether any NPC comes to {target} is not known, because no record of this load order says who does.");

@@ -81,6 +81,29 @@ public sealed class AccessNamedWalkLinesTests
         with.RemoveAt(at); Assert.Equal(without.Select(l => (l.Kind, l.Text)), with.Select(l => (l.Kind, l.Text)));
     }
 
+    /// <summary>A way that is clear for whoever comes in by a door says nothing of a person the records send there from elsewhere, nor of users that were not read. That limit stands beside the count and with the object, in the whole list,
+    /// in its room's and after the file is opened again; an object whose users were read and are none has no such line.</summary>
+    [Theory]
+    [InlineData(AccessUsersKind.People, false)] [InlineData(AccessUsersKind.People, true)] [InlineData(AccessUsersKind.NotRead, false)] [InlineData(AccessUsersKind.NotRead, true)] [InlineData(AccessUsersKind.NotNamed, true)]
+    public void A_clear_way_is_shown_with_the_users_it_was_not_checked_for(AccessUsersKind kind, bool reopened)
+    {
+        string name = $"SweepIdleMarker ({Alone})"; bool limited = kind != AccessUsersKind.NotNamed;
+        AccessPersonUser Guard(string key) => new(key, "Guard (0558F9:Skyrim.esm)", AccessUserTie.Package, AccessUserWay.Link, AccessAtLoad.On, false, "036F9F:Skyrim.esm", AccessAtLoad.On, "016E02:Skyrim.esm");
+        var users = new AccessObjectUsers(kind, []) { People = kind == AccessUsersKind.People ? [Guard("0558FA:Skyrim.esm"), Guard("0558FC:Skyrim.esm")] : [], NotRead = kind == AccessUsersKind.NotRead ? [AccessUsersGap.LinkFromObject] : [] };
+        string said = AccessSentences.WhomTheRecordsSend(users, name); var clear = InRoom(Alone);
+        var u = clear with { SpeaksFor = 0, ReachedFrom = [new(AccessStartKind.DoorArrival, "013DD2:Skyrim.esm")], Users = users, Outcome = limited ? clear.Outcome with { UsersNotJudged = said } : clear.Outcome with { TiedToNobody = said } };
+        var saved = Saved(Of(InRoom(Clear), u)); if (reopened) saved = AccessJoinFile.Read(AccessJoinFile.Write(saved)).Saved!;
+        List<AccessLine> Shown(AccessFilter f) => [.. AccessLines.Of(AccessRows.Of(saved) with { Names = Names }, new HashSet<string>(), null, f)];
+        string row = "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm): Accessible from the door of this room; no NPC starts in it. " + (kind == AccessUsersKind.People
+            ? "The records identify 2 people as users of SweepIdleMarker, and no way to it was checked for any of them." : "Whether a person comes to SweepIdleMarker is not known: for it, or a marker that leads to it, another object is linked to it, and what that link is for was not read.");
+        string count = limited ? "The approach was measured clear for 1 NPC interaction; the player check did not run. 1 other NPC interaction was measured clear from the starts in its room, while a person the records identify as a user was not checked or whom they send there was not read in full; it is listed with that limit."
+            : "The approach was measured clear for 2 NPC interactions; the player check did not run.";
+        Assert.Equal([count], Shown(AccessFilter.None).Select(l => l.Text).Where(t => t.Contains("measured clear", StringComparison.Ordinal)));
+        foreach (var f in new[] { AccessFilter.None, new AccessFilter(Inn, null) })
+            Assert.Equal(limited ? [(AccessLineKind.NotSettled, row, Alone)] : [], InRoomOnly(Shown(f)).Select(l => (l.Kind, l.Text, l.Target!)));
+        Assert.Empty(InRoomOnly(Shown(new("0AAAAA:Skyrim.esm", null))));
+    }
+
     [Fact]
     public void A_room_shows_its_own_and_another_room_none()
     {

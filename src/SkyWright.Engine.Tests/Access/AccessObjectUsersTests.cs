@@ -383,8 +383,6 @@ public class AccessObjectUsersTests
     [InlineData("the template of its package", true)]
     [InlineData("the race", true)]
     [InlineData("an owner", true)]
-    [InlineData("another creature's link", false)]
-    [InlineData("a name", false)]
     public void ARoomIsJudgedAgainWhereWhomTheRecordsSendToItsObjectChanges(string what, bool differs)
     {
         using var o = new Order(); var c = o.Creature("Skeever"); var template = o.ToLinks("Template", null, (0, null)); Order.Holds(c, o.ToLinks("Act", template)); var actor = o.Put(c); Order.Link(actor, o.Target.Key);
@@ -397,12 +395,114 @@ public class AccessObjectUsersTests
             case "the template of its package": var t = template.DeepCopy(); t.Data.Clear(); mod.Mod.Packages.Add(t); break;
             case "the race": var r = o.RaceOf(o.Skeevers).DeepCopy(); r.Keywords!.Clear(); mod.Mod.Races.Add(r); break;
             case "an owner": var held = (PlacedObject)o.Obj(o.Target).DeepCopy(); held.Owner.SetTo(p.FormKey); mod.Cell(o.Hall).Persistent.Add(held); break;
-            case "another creature's link": Placed(second, x => Order.Link(x, o.Target.Key)); break;
-            default: var named = c.DeepCopy(); named.Name = "Rat"; mod.Mod.Npcs.Add(named); break;
+            default: throw new ArgumentOutOfRangeException(nameof(what));
         }
         AccessOrderRead before = o.Read(), after = o.Read(mod);
         Assert.Equal(AccessUsersKind.CreaturesOnly, before.UsersOf(o.Target.Key).Kind); Assert.Equal(!differs, after.UsersOf(o.Target.Key).Kind == AccessUsersKind.CreaturesOnly);
         Assert.Equal(differs ? [o.Hall.Cell] : [], after.RoomsWhereUsersDiffer(before)); Assert.Equal(differs ? [o.Hall.Cell] : [], before.RoomsWhereUsersDiffer(after));
+    }
+
+    // the kind of its users, which of them they are, or the way they are sent: each is saved with the object's uses, and the sentence about it rests on it
+    [Theory]
+    [InlineData("a package for the person linked to it", AccessUsersKind.NotRead, AccessUsersKind.People, true)]
+    [InlineData("a second person", AccessUsersKind.People, AccessUsersKind.People, true)]
+    [InlineData("the person starts disabled", AccessUsersKind.People, AccessUsersKind.People, true)]
+    [InlineData("a condition that names it", AccessUsersKind.NotNamed, AccessUsersKind.NotRead, true)]
+    [InlineData("a second creature", AccessUsersKind.CreaturesOnly, AccessUsersKind.CreaturesOnly, true)]
+    [InlineData("the creature's name", AccessUsersKind.CreaturesOnly, AccessUsersKind.CreaturesOnly, false)]
+    [InlineData("the creature by another marker", AccessUsersKind.CreaturesOnly, AccessUsersKind.CreaturesOnly, true)]
+    [InlineData("the switch the person hangs on", AccessUsersKind.People, AccessUsersKind.People, true)]
+    [InlineData("a person not sent to it is moved", AccessUsersKind.CreaturesOnly, AccessUsersKind.CreaturesOnly, false)]
+    public void ARoomIsJudgedAgainWhereAnythingSavedOfTheUsersOfItsObjectDiffers(string what, AccessUsersKind was, AccessUsersKind now, bool differs)
+    {
+        using var o = new Order(); var c = o.Creature("Skeever"); Order.Holds(c, o.Patrol()); var p = o.Person("Farmer"); var walk = o.Patrol("Walk"); if (what != "a package for the person linked to it") Order.Holds(p, walk);
+        PlacedNpc actor = o.Put(c), other = o.Put(c), farmer = o.Put(p), guest = o.Put(p); var elsewhere = o.F.Room("Other"); var via = o.M.Place(elsewhere, o.MarkerBase, new Vector3(30, 60, 0), persistent: true);
+        Order.Link(o.M.Cell(elsewhere).Persistent.Concat(o.M.Cell(elsewhere).Temporary).OfType<PlacedObject>().Single(x => x.FormKey == via.Key), o.Target.Key);
+        if (was == AccessUsersKind.CreaturesOnly) Order.Link(actor, o.Target.Key); else if (was != AccessUsersKind.NotNamed) Order.Link(farmer, o.Target.Key);
+        var lever = o.M.Place(elsewhere, o.MarkerBase, new Vector3(90, 60, 0), persistent: true); if (what == "the switch the person hangs on") { farmer.EnableParent = new EnableParent(); farmer.EnableParent.Reference.SetTo(lever.Key); }
+        var mod = o.F.Plugin("Mod", o.M); void Placed(PlacedNpc of, Action<PlacedNpc> change) { var x = (PlacedNpc)of.DeepCopy(); change(x); mod.Cell(o.Hall).Persistent.Add(x); }
+        switch (what)
+        {
+            case "a package for the person linked to it": var n = p.DeepCopy(); Order.Holds(n, walk); mod.Mod.Npcs.Add(n); break;
+            case "a second person": Placed(guest, x => Order.Link(x, o.Target.Key)); break;
+            case "the person starts disabled": Placed(farmer, x => x.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled); break;
+            case "a condition that names it": var t = walk.DeepCopy(); var d = new GetDisabledConditionData { RunOnType = Condition.RunOnType.Reference }; d.Reference.SetTo(o.Target.Key); t.Conditions.Add(new ConditionFloat { Data = d, ComparisonValue = 0 }); mod.Mod.Packages.Add(t); break;
+            case "a second creature": Placed(other, x => Order.Link(x, o.Target.Key)); break;
+            case "the creature's name": var named = c.DeepCopy(); named.Name = "Rat"; mod.Mod.Npcs.Add(named); break;
+            case "the creature by another marker": Placed(actor, x => { x.LinkedReferences.Clear(); Order.Link(x, via.Key); }); break;
+            case "the switch the person hangs on": var l = (PlacedObject)o.M.Cell(elsewhere).Persistent.Concat(o.M.Cell(elsewhere).Temporary).Single(x => x.FormKey == lever.Key).DeepCopy(); l.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled; mod.Cell(elsewhere).Persistent.Add(l); break;
+            case "a person not sent to it is moved": Placed(guest, x => x.Placement!.Position = new(100, 100, 0)); break;
+            default: throw new ArgumentOutOfRangeException(nameof(what));
+        }
+        AccessOrderRead before = o.Read(), after = o.Read(mod);
+        Assert.Equal((was, now), (before.UsersOf(o.Target.Key).Kind, after.UsersOf(o.Target.Key).Kind));
+        // the marker that leads on to it stands in another room, which is that one's own matter
+        Assert.Equal((differs, differs), (after.RoomsWhereUsersDiffer(before).Contains(o.Hall.Cell), before.RoomsWhereUsersDiffer(after).Contains(o.Hall.Cell)));
+    }
+
+    // a switch is an object of its own room, and what hangs on it says nothing of who uses it: a mod that hangs a person on it changes that person's object, in the hall, and not the switch's room
+    [Fact]
+    public void ASwitchThatAPersonIsHungOnIsNoReasonToJudgeItsOwnRoomAgain()
+    {
+        using var o = new Order(); var p = o.Person("Farmer"); Order.Holds(p, o.Patrol()); var farmer = o.Put(p); Order.Link(farmer, o.Target.Key);
+        var room = o.F.Room("Other"); var lever = o.M.Place(room, o.MarkerBase, new Vector3(90, 60, 0), persistent: true);
+        var mod = o.F.Plugin("Mod", o.M); var hung = (PlacedNpc)farmer.DeepCopy(); hung.EnableParent = new EnableParent(); hung.EnableParent.Reference.SetTo(lever.Key); mod.Cell(o.Hall).Persistent.Add(hung);
+        AccessOrderRead before = o.Read(), after = o.Read(mod);
+        Assert.Equal((AccessUsersKind.NotNamed, AccessUsersKind.NotNamed), (before.UsersOf(lever.Key).Kind, after.UsersOf(lever.Key).Kind));
+        Assert.Equal([o.Hall.Cell], after.RoomsWhereUsersDiffer(before)); Assert.Equal([o.Hall.Cell], before.RoomsWhereUsersDiffer(after));
+    }
+
+    // a mod's quest names the object, and nobody is sent to it in either order: its users were none and are not read now, so its own room, and no other, is judged again
+    [Fact]
+    public void AQuestThatComesToNameAnObjectIsAReasonToJudgeItsRoomAgain()
+    {
+        using var o = new Order(); var mod = o.F.Plugin("Mod", o.M); var q = new Quest(mod.NewKey(), AccessFixture.Rel) { EditorID = "Quest" }; var alias = new QuestAlias { ID = 1, Name = "Chair" }; alias.ForcedReference.SetTo(o.Target.Key); q.Aliases.Add(alias); mod.Mod.Quests.Add(q);
+        AccessOrderRead before = o.Read(), after = o.Read(mod);
+        Assert.Equal((AccessUsersKind.NotNamed, AccessUsersKind.NotRead), (before.UsersOf(o.Target.Key).Kind, after.UsersOf(o.Target.Key).Kind));
+        Assert.Equal([o.Hall.Cell], after.RoomsWhereUsersDiffer(before)); Assert.Equal([o.Hall.Cell], before.RoomsWhereUsersDiffer(after));
+    }
+
+    // a load door is the other end of another door, and a switch has things hung on it: nobody is sent to either by that; a quest that names it as well leaves its users not read
+    [Theory] [InlineData("other door", false, AccessUsersKind.NotNamed)] [InlineData("other door", true, AccessUsersKind.NotRead)] [InlineData("hung on it", false, AccessUsersKind.NotNamed)] [InlineData("hung on it", true, AccessUsersKind.NotRead)]
+    public void TheOtherDoorAndWhatHangsOnAnObjectNameNoUserOfIt(string by, bool quest, AccessUsersKind kind)
+    {
+        using var o = new Order(); var room = o.F.Room("Other"); var other = o.M.Place(room, o.MarkerBase, new Vector3(90, 60, 0), persistent: true);
+        var it = o.M.Cell(room).Persistent.Concat(o.M.Cell(room).Temporary).OfType<PlacedObject>().Single(x => x.FormKey == other.Key);
+        if (by == "other door") { it.TeleportDestination = new TeleportDestination(); it.TeleportDestination.Door.SetTo(o.Target.Key); } else { it.EnableParent = new EnableParent(); it.EnableParent.Reference.SetTo(o.Target.Key); }
+        if (quest) { var q = new Quest(o.M.NewKey(), AccessFixture.Rel) { EditorID = "Quest" }; var alias = new QuestAlias { ID = 1, Name = "Door" }; alias.ForcedReference.SetTo(o.Target.Key); q.Aliases.Add(alias); o.M.Mod.Quests.Add(q); }
+        Assert.Equal(kind, o.Users().Kind);
+    }
+
+    // that a person is a user, whether that person is there at load, and where, are three things
+    [Theory]
+    [InlineData("here", AccessAtLoad.On, false, null)]
+    [InlineData("starts disabled", AccessAtLoad.Off, true, null)]
+    [InlineData("switch off", AccessAtLoad.Off, false, AccessAtLoad.Off)]
+    [InlineData("opposite of a switch that is off", AccessAtLoad.On, false, AccessAtLoad.Off)]
+    [InlineData("switch not placed", AccessAtLoad.NotDecided, false, AccessAtLoad.NotDecided)]
+    [InlineData("another room", AccessAtLoad.On, false, null)]
+    [InlineData("nowhere", null, false, null)]
+    public void WhatTheRecordsSayOfAPersonsPresenceIsSavedApart(string how, AccessAtLoad? load, bool disabled, AccessAtLoad? switched)
+    {
+        using var o = new Order(); var p = o.Person("Farmer"); var other = o.F.Room("Other"); string? on = null, room = null, who;
+        if (how == "nowhere") { var act = new Package(o.M.NewKey(), AccessFixture.Rel) { EditorID = "Act", ScheduleHour = -1 }; var t = new PackageTargetSpecificReference(); t.Reference.SetTo(o.Target.Key); act.Data[0] = new PackageDataTarget { Name = "T", Target = t }; o.M.Mod.Packages.Add(act); Order.Holds(p, act); who = p.FormKey.ToString(); }
+        else
+        {
+            Order.Holds(p, o.Patrol()); PlacedNpc r;
+            if (how == "another room") { var k = o.M.Actor(other, p.FormKey, new Vector3(60, 60, 0)).Key; r = o.M.Cell(other).Persistent.Concat(o.M.Cell(other).Temporary).OfType<PlacedNpc>().Single(x => x.FormKey == k); room = other.Cell.ToString(); }
+            else r = o.Put(p);
+            Order.Link(r, o.Target.Key); who = r.FormKey.ToString();
+            if (disabled) r.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+            if (how.Contains("switch", StringComparison.Ordinal))
+            {
+                var lever = o.Marker(); o.Obj(lever).SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+                var at = how == "switch not placed" ? FormKey.Factory("0ABCDE:" + o.M.FileName) : lever.Key; on = at.ToString();
+                r.EnableParent = new EnableParent { Flags = how.StartsWith("opposite", StringComparison.Ordinal) ? EnableParent.Flag.SetEnableStateToOppositeOfParent : 0 }; r.EnableParent.Reference.SetTo(at);
+            }
+        }
+        var u = o.Users(); bool nowhere = how == "nowhere"; Assert.Equal(AccessUsersKind.People, u.Kind);
+        Assert.Equal(new AccessPersonUser(who, $"{p.EditorID} ({p.FormKey})", AccessUserTie.Package, nowhere ? AccessUserWay.Object : AccessUserWay.Link, load, disabled, on, switched, room), Assert.Single(u.People));
+        Assert.Equal(u, AccessJson.Read<AccessObjectUsers>(AccessJson.Write(u)));
     }
 
     // a later plugin renames the keyword: the races that carry it are no longer persons by it
@@ -487,16 +587,5 @@ public class AccessObjectUsersTests
         var before = o.Users(); CreaturesOnly(before, (AccessUserTie.Package, AccessUserWay.Link));
         Assert.Equal(AccessUsersKind.People, o.Users(null, adds).Kind);
         Assert.Equal(before, o.Users(null, adds, removes));
-    }
-
-    // a load door is the other end of another door, and a switch has things hung on it: nobody is sent to either by that; a quest that names it as well leaves its users not read
-    [Theory] [InlineData("other door", false, AccessUsersKind.NotNamed)] [InlineData("other door", true, AccessUsersKind.NotRead)] [InlineData("hung on it", false, AccessUsersKind.NotNamed)] [InlineData("hung on it", true, AccessUsersKind.NotRead)]
-    public void TheOtherDoorAndWhatHangsOnAnObjectNameNoUserOfIt(string by, bool quest, AccessUsersKind kind)
-    {
-        using var o = new Order(); var room = o.F.Room("Other"); var other = o.M.Place(room, o.MarkerBase, new Vector3(90, 60, 0), persistent: true);
-        var it = o.M.Cell(room).Persistent.Concat(o.M.Cell(room).Temporary).OfType<PlacedObject>().Single(x => x.FormKey == other.Key);
-        if (by == "other door") { it.TeleportDestination = new TeleportDestination(); it.TeleportDestination.Door.SetTo(o.Target.Key); } else { it.EnableParent = new EnableParent(); it.EnableParent.Reference.SetTo(o.Target.Key); }
-        if (quest) { var q = new Quest(o.M.NewKey(), AccessFixture.Rel) { EditorID = "Quest" }; var alias = new QuestAlias { ID = 1, Name = "Door" }; alias.ForcedReference.SetTo(o.Target.Key); q.Aliases.Add(alias); o.M.Mod.Quests.Add(q); }
-        Assert.Equal(kind, o.Users().Kind);
     }
 }

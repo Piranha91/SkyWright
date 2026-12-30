@@ -427,6 +427,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         for (int i = 0; i < uses.Count; i++)
             if (NamedElsewhere(all[i], own, i) is { Count: > 0 } named)
                 uses[i] = uses[i] with { Covers = [.. uses[i].Covers, .. LeftOut(all[i], own, named, uses[i])], NamedElsewhere = named };
+        for (int i = 0; i < uses.Count; i++) uses[i] = WithPeopleNotJudged(uses[i], all[i], own);
         var coverage = AccessStanding.Coverage(uses);
         var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements(), SwitchesNotRead = Arm(AccessArms.Combined).View?.SwitchesNotRead };
         return input.Base is { } earlier ? answered with { BaseAnswers = Answers(earlier, answered) } : answered;
@@ -562,7 +563,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var elsewhere = Elsewhere(c);
         var named = Arm(AccessArms.Combined).View;
         var here = Judged(c);
-        return r with { TargetName = PlainName(named), PlaceName = named?.Place(c.Cell) is { } place && place != c.Cell ? place : null,
+        return r with { Users = c.Users, TargetName = PlainName(named), PlaceName = named?.Place(c.Cell) is { } place && place != c.Cell ? place : null,
                         SpeaksFor = here?.Count(a => a.KnownNpc && !Unjudged(a)), SpeaksForNotRead = here?.Count(a => !a.KnownNpc && a.Possible is null && a.Members is not { Gap: null } && !Unjudged(a)), FactionMembersRead = here?.Any(a => a.Members is { Gap: null }) == true ? true : null, SpeaksForPossible = here?.Count(a => a.Possible is not null) is > 0 and var listed ? listed : null, NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged + Apart(AccessSpokenForKind.Creature),
                         MannequinsNotJudged = c.MannequinsNotJudged + Apart(AccessSpokenForKind.Mannequin), DeadNotJudged = c.DeadNotJudged + (here?.Count(a => a.StartsDead) ?? 0) };
 
@@ -641,6 +642,18 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var (outcome, why) = AccessStanding.Of(own.Count > 0 ? own.Select(u => u.Outcome) : walk.Outcome is { } o ? [o] : []);
             return new AccessNamedElsewhere(a.Actor.ToString(), a.Name, c.Use.Action, c.Use.Target, a.StartsIn, a.Owner, a.NamedBy, outcome, why) { Rooms = own.Count > 0 ? [] : walk.Rooms ?? [], OwnRow = own.Count > 0 };
         })];
+
+    /// <summary>A use by the room's NPCs with the persons the records send to its object whose way there was not judged, whoever else it is judged for. Judged are the NPCs the use starts from, those named for it who start in
+    /// another room, and those with a row of their own for it. Where NPCs were judged, only a person who is there at load is said: that others may be sent, or that the users were not all read, takes nothing from what the result says of the
+    /// NPCs it speaks for. Where the check starts from nobody, every person is.</summary>
+    AccessUseResult WithPeopleNotJudged(AccessUseResult r, AccessCandidateUse c, ILookup<(string Target, string Action, string Actor), AccessUseResult> rows)
+    {
+        if (!AccessActors.IsToken(c.Use.ActorOrClass) || r.Outcome.Kind == AccessOutcomeKind.OnlyCreatures || c.Users is not { People.Count: > 0 } users || !FormKey.TryFactory(c.Use.Target, out var t) || Arm(AccessArms.Combined).View is not { } view) return r;
+        bool fromNobody = c.Actors is { Count: 0 } && c.CreaturesNotJudged == 0;
+        var judged = (Judged(c) ?? []).Concat(Elsewhere(c)).Select(a => a.Actor.ToString()).ToHashSet(StringComparer.Ordinal);
+        var left = users.People.Where(p => (fromNobody || p.AtLoad == AccessAtLoad.On) && !judged.Contains(p.Actor) && !rows[(c.Use.Target, c.Use.Action, p.Actor)].Any()).ToList();
+        return r with { Outcome = r.Outcome with { UsersNotJudged = left.Count == 0 ? null : AccessSentences.WhomTheRecordsSend(users with { Kind = AccessUsersKind.People, People = left }, view.Name(t)) } };
+    }
 
     /// <summary>What a use's result covers and leaves out, in words (<see cref="AccessUseResult.Covers"/>).</summary>
     IReadOnlyList<string> CoverOf(AccessCandidateUse c, IReadOnlyList<AccessStart> from)
@@ -772,7 +785,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var outcome = was is { Kind: AccessOutcomeKind.NotAssessed, Reason: { } reason } && reason.Code is not (NotAssessedCode.NotImplemented or NotAssessedCode.NpcNotThereAtLoad or NotAssessedCode.ObjectPresenceUnread)
             ? NotAssessedOrder.Outcome(ActorClass.Npc, [(AccessStep.Start, why), (was.Step, reason), .. was.AlsoWithheldBy.Select(x => (x.Step, x.Reason))])
             : new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why);
-        return done with { Outcome = outcome with { TiedToNobody = was.TiedToNobody }, Assessment = AccessAssessment.Unassessed, Repairs = [], Needed = [], Search = null, WorkedTogether = [], Notes = [], WayNotProved = null };
+        return done with { Outcome = outcome with { TiedToNobody = was.TiedToNobody, UsersNotJudged = was.UsersNotJudged }, Assessment = AccessAssessment.Unassessed, Repairs = [], Needed = [], Search = null, WorkedTogether = [], Notes = [], WayNotProved = null };
     }
 
     /// <summary>That the records do not decide whether <paramref name="there"/> is in its room, with the switch it hangs on and why that cannot be read.</summary>
@@ -800,9 +813,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var proof = Proved(AccessArms.Combined, c, comb).Strict;
         if (NobodyToJudge(c) is { } apart) return NotJudgedFor(c, apart);
         var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
-        // a use no record ties an NPC to says so, whatever its outcome
-        string? nobody = AccessActors.IsToken(c.Use.ActorOrClass) && c.Actors is { Count: 0 } && c.CreaturesNotJudged == 0 && FormKey.TryFactory(c.Use.Target, out var its) && Arm(AccessArms.Combined).View is { } all
-            ? AccessSentences.NoNpcTied(all.Name(its)).Text : null;
+        // a use this check starts from no NPC for says whom the records send there, whatever its outcome: nobody, only where the users were read and are none
+        string? whose = AccessActors.IsToken(c.Use.ActorOrClass) && c.Actors is { Count: 0 } && c.CreaturesNotJudged == 0 && FormKey.TryFactory(c.Use.Target, out var its) && Arm(AccessArms.Combined).View is { } all
+            ? AccessSentences.WhomTheRecordsSend(c.Users, all.Name(its)) : null;
         // a walk that fails late says first what its way there is not settled for: the outcome's reason is the one at the earliest step. Where the outcome's own step
         // still says more of the way than the strict walk shows, the result says so, for whoever reads the step as passed
         AccessUseResult Done(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp)
@@ -818,7 +831,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
         AccessUseResult Told(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
-            Outcome = nobody is { } said ? AtTarget(o, comb.Strict) with { TiedToNobody = said } : AtTarget(o, comb.Strict), PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
+            Outcome = whose is not { } said ? AtTarget(o, comb.Strict) : c.Users is { Kind: AccessUsersKind.NotNamed } ? AtTarget(o, comb.Strict) with { TiedToNobody = said } : AtTarget(o, comb.Strict) with { UsersNotJudged = said }, PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
             Covers = CoverOf(c, comb.Strict?.ReachedFrom ?? []), HeadRoom = judgedFor,
             Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : o.Kind == AccessOutcomeKind.Lost ? owners is null ? BlockedLandings(c) : [.. BlockedLandings(c), owners] : [],
             Assessment = o.Kind switch

@@ -115,7 +115,7 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NotAssessedReason? WayNotProved { get; init; }
 
-    /// <summary>For a use of an object only animals or monsters are sent to: each of them, with the record that sends it. Null for any other use.</summary>
+    /// <summary>For a use by a room's NPCs: whom the records send to the object itself, which is neither whom the use was judged for nor who is there at load. Null for any other use, or where the reader did not ask.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AccessObjectUsers? Users { get; init; }
 
@@ -248,11 +248,15 @@ public static class AccessStanding
         uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count()),
         new[] { (Name: Open, N: uses.Count(IsOpen)), (Name: Creatures, N: uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures)) }.Where(x => x.N > 0).ToDictionary(x => x.Name, x => x.N));
 
+    /// <summary>Whether a use says that no NPC is tied to its object although its users are saved as others than none.</summary>
+    internal static bool WronglyNobodys(AccessUseResult u) => u.Outcome.TiedToNobody is not null && u.Users is { Kind: not AccessUsersKind.NotNamed };
+
     /// <summary>What the counted line of this version's own NPC result says of more uses than the result holds, or null. The line counts the uses beside it: one that counts fewer, each of them truly, is a part's; a count above what
     /// the uses give is of no use there is. So a line that adds up to all of them agrees in each count.</summary>
     public static string? Contradiction(AccessCheckResult r)
     {
         if (r.Kind != AccessCheckKind.NpcAccess || r.Configuration?.ModelVersion != AccessConfigurationIdentity.CurrentModelVersion) return null;
+        if (r.Uses.FirstOrDefault(WronglyNobodys) is { } u) return $"says that no NPC is tied to {u.TargetName ?? u.Use.Target}, and also whom the records send to it";
         var are = Coverage(r.Uses);
         foreach (var line in r.Coverage.Where(c => c.Population == are.Population))
             foreach (var (what, said, gives) in line.SetAside.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => (p.Key, p.Value, are.SetAside.GetValueOrDefault(p.Key))).Prepend(("settled", line.Judged, are.Judged)))
@@ -269,12 +273,12 @@ public static class AccessStanding
 
     public static string? Headline(AccessUseResult u) => Said(u) is { Count: > 0 } said ? string.Join(" ", said.Select(s => s.Text)) : null;
 
-    /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it. Empty where the use is a full clearance, or none.</summary>
+    /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it, then whom the records send there where that was not judged. Empty where the use is a full clearance, or none.</summary>
     public static IReadOnlyList<(string Text, AccessNamedElsewhere? About)> Said(AccessUseResult u)
     {
-        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => n.IsSaid).ToList() is not { Count: > 0 } left) return [];
+        var left = u.NamedElsewhere.Where(n => n.IsSaid).ToList(); if (u.Outcome.Kind != AccessOutcomeKind.Accessible || left.Count == 0 && u.Outcome.UsersNotJudged is null) return [];
         string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
-        return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n))];
+        return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n)), .. u.Outcome.UsersNotJudged is { } whose ? [(whose, null)] : Array.Empty<(string, AccessNamedElsewhere?)>()];
     }
 
     static string For(AccessUseResult u)
@@ -313,6 +317,7 @@ public static class AccessStanding
         {
             Part("and not shown to work for an owner or another named NPC", all.Where(IsOpen)),
             Part("while the walk of an owner or another named NPC was measured and is blocked", all.Where(u => IsBlocked(u) && u.NamedElsewhere.Any(n => n.IsBlocked && !n.OwnRow))),
+            Part("while a person the records identify as a user was not checked, or whom they send there was not read in full", all.Where(u => !IsOpen(u) && !IsBlocked(u) && Said(u).Count > 0)),
         }.Where(p => p.Length > 0));
 
         static string Part(string which, IEnumerable<AccessUseResult> its) => its.ToList() is not { Count: > 0 } said ? ""
@@ -721,7 +726,7 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
     /// and <see cref="AccessTotals.PlayerAccessible"/> count, so a reader of the saved file alone can check them.</summary>
     public IReadOnlyList<string> KeepsAccess { get; init; } = [];
 
-    /// <summary>Those of <see cref="KeepsAccess"/> that are no full clearance: a named NPC who starts elsewhere has a walk there that is open or blocked. Null: the file does not record it, which is never the same as none.</summary>
+    /// <summary>Those of <see cref="KeepsAccess"/> that are no full clearance: a named NPC who starts elsewhere has a walk there that is open or blocked, or whom the records send there was not judged. Null: the file does not record it, which is never the same as none.</summary>
     public IReadOnlyList<AccessClearInRoom>? ClearInRoom { get; init; }
 
     /// <summary><see cref="NotSettled"/> grouped by what the uses share, each group with its one reason.</summary>

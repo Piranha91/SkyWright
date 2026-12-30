@@ -136,14 +136,14 @@ public sealed partial class AccessOrderRead
         return _playableBody.Count > 0 && body is { Graph: { } graph, Skeleton: { } skeleton } && !_playableBody.Contains(graph) && !_playableBody.Contains(skeleton);
     }
 
-    /// <summary>The rooms with an object that only animals or monsters are sent to here and not in <paramref name="other"/>, or the other way round: its uses are judged in one of the two only, though nothing in the room itself
-    /// differs (an actor's link, a package or its template, an owner, a race).</summary>
+    /// <summary>The rooms with an object whose users differ here from those in <paramref name="other"/> in anything a result saves of them (their kind, who they are and whether they are there at load, by which record and what way, what was
+    /// not read), though nothing in the room itself differs. An object that no link, package, owner or other record names has no user in either.</summary>
     public IReadOnlySet<FormKey> RoomsWhereUsersDiffer(AccessOrderRead other)
     {
-        static IEnumerable<FormKey> Sent(AccessOrderRead o) { var ix = o.Users(); return ix.Into.Keys.Concat(ix.TargetedBy.Keys).Concat(o._owners.Keys.Select(k => k.Item2)); }
+        static IEnumerable<FormKey> Sent(AccessOrderRead o) { var ix = o.Users(); return ix.Into.Keys.Concat(ix.TargetedBy.Keys).Concat(o._namedBy.Keys).Concat(o._owners.Keys.Select(k => k.Item2)); }
         var res = new HashSet<FormKey>();
         foreach (var key in Sent(this).Concat(Sent(other)).ToHashSet())
-            if (LastOf(key) is { Interior: true } l && !res.Contains(l.Cell) && (UsersOf(key).Kind == AccessUsersKind.CreaturesOnly) != (other.UsersOf(key).Kind == AccessUsersKind.CreaturesOnly)) res.Add(l.Cell);
+            if (LastOf(key) is { Interior: true } l && !res.Contains(l.Cell) && !UsersOf(key).Equals(other.UsersOf(key))) res.Add(l.Cell);
         return res;
     }
 
@@ -151,30 +151,31 @@ public sealed partial class AccessOrderRead
     public AccessObjectUsers UsersOf(FormKey target)
     {
         var set = Combined; var ix = Users();
-        bool person = false, unread = false; var creatures = new HashSet<AccessObjectUser>();
+        var people = new HashSet<AccessPersonUser>(); var unread = new SortedSet<AccessUsersGap>(); var creatures = new HashSet<AccessObjectUser>(); var home = LastOf(target)?.Cell;
         var seen = new HashSet<FormKey> { target }; var next = new Queue<FormKey>([target]);
         while (next.TryDequeue(out var at))
         {
             var way = at == target ? AccessUserWay.Object : AccessUserWay.Path;
             if (LastOf(at) is { } last && _owners.TryGetValue((last.P, at), out var owned))
                 // who owns a marker on the way is not sent on from it, and says nothing certain of the object
-                if (at == target && _npcTraits.ContainsKey(owned.By)) User(Unplaced(owned.By), false, AccessUserTie.Owner, way); else unread = true;
+                if (at == target && _npcTraits.ContainsKey(owned.By)) User(Unplaced(owned.By), false, AccessUserTie.Owner, way); else unread.Add(at == target ? AccessUsersGap.FactionOwner : AccessUsersGap.PathOwner);
             var targeting = ix.TargetedBy.GetValueOrDefault(at) ?? [];
             foreach (var (p, by, package) in _namedBy.GetValueOrDefault(at) ?? [])
-                if (_naming[by][^1] == p && !(package && targeting.Contains(by))) unread = true;   // the winning version names it, and in no target: in a condition, a place to stay near, a script's property
+                if (_naming[by][^1] == p && !(package && targeting.Contains(by))) unread.Add(AccessUsersGap.NamedOtherwise);   // the winning version names it, and in no target: in a condition, a place to stay near, a script's property
             foreach (var pack in targeting) Runs(pack, way);
             foreach (var (from, keyword) in ix.Into.GetValueOrDefault(at) ?? [])
                 if (PlacedActors(set).TryGetValue(from, out var actor))
                 {
                     var ties = TiesBy(ix, actor, keyword).ToList();
-                    if (ties.Count == 0) unread = true;      // no package of this actor targets that link
+                    if (ties.Count == 0) unread.Add(AccessUsersGap.LinkNotTargeted);      // no package of this actor targets that link
                     foreach (var tie in ties) User(actor, true, tie, at == target ? AccessUserWay.Link : AccessUserWay.Path);
                 }
-                else if (keyword is not null) unread = true;
-                else if (seen.Add(from)) if (OnPath(_links[from][^1].Base)) next.Enqueue(from); else unread = true;
+                else if (keyword is not null) unread.Add(AccessUsersGap.LinkFromObject);
+                else if (seen.Add(from)) if (OnPath(_links[from][^1].Base)) next.Enqueue(from); else unread.Add(AccessUsersGap.LinkFromObject);
         }
-        var kind = person ? AccessUsersKind.People : unread ? AccessUsersKind.NotRead : creatures.Count > 0 ? AccessUsersKind.CreaturesOnly : AccessUsersKind.NotNamed;
-        return new(kind, [.. creatures.OrderBy(c => c.Actor, StringComparer.Ordinal).ThenBy(c => c.Tie).ThenBy(c => c.Way)]);
+        var kind = people.Count > 0 ? AccessUsersKind.People : unread.Count > 0 ? AccessUsersKind.NotRead : creatures.Count > 0 ? AccessUsersKind.CreaturesOnly : AccessUsersKind.NotNamed;
+        return new(kind, [.. creatures.OrderBy(c => c.Actor, StringComparer.Ordinal).ThenBy(c => c.Tie).ThenBy(c => c.Way)])
+            { People = [.. people.OrderBy(c => c.Actor, StringComparer.Ordinal).ThenBy(c => c.Tie).ThenBy(c => c.Way)], NotRead = [.. unread] };
 
         // an actor is sent from one marker or seat to the next
         bool OnPath(FormKey? b) => b is { } k && _bases.TryGetValue(k, out var v) && v[^1].B is var rec && (rec.MarkerFlag || rec.RecordType is "IdleMarker" or "Furniture");
@@ -182,9 +183,20 @@ public sealed partial class AccessOrderRead
         {
             switch (BodyOf(r))
             {
-                case AccessSpokenForKind.Npc: person = true; break;
+                case AccessSpokenForKind.Npc:
+                    // one named by its NPC record is each of the references that place it
+                    var name = r.Base is { } its ? NpcName(its, set) : r.FormKey.ToString(); var at = placed ? [r] : ix.Placed[r.Base!.Value].ToList();
+                    if (at.Count == 0) people.Add(new(r.Base!.Value.ToString(), name, tie, way));
+                    foreach (var x in at)
+                    {
+                        AccessAtLoad Load(FormKey k) => PresenceOf(k) is var e && !e.Resolved ? AccessAtLoad.NotDecided : e.Enabled ? AccessAtLoad.On : AccessAtLoad.Off;
+                        var own = EnableFactsOf(x.FormKey); var stands = LastOf(x.FormKey);
+                        people.Add(new(x.FormKey.ToString(), name, tie, way, Load(x.FormKey), own?.InitiallyDisabled == true, own?.Parent?.ToString(), own?.Parent is { } on ? Load(on) : null,
+                                       stands is not { } l || l.Cell == home ? null : l.Interior ? l.Cell.ToString() : $"outdoors ({l.Cell})"));
+                    }
+                    break;
                 case AccessSpokenForKind.Creature: creatures.Add(new(placed ? r.FormKey.ToString() : r.Base!.Value.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, way)); break;
-                default: unread = true; break;
+                default: unread.Add(AccessUsersGap.KindNotRead); break;
             }
         }
         void Runs(FormKey pack, AccessUserWay way)
@@ -192,7 +204,7 @@ public sealed partial class AccessOrderRead
             bool any = false;
             foreach (var (npc, tie, always) in ix.Holders.GetValueOrDefault(pack) ?? [])
             {
-                if (!always) { any = unread = true; continue; }   // only some of the NPCs a levelled list can place hold it
+                if (!always) { any = true; unread.Add(AccessUsersGap.HolderNotKnown); continue; }   // only some of the NPCs a levelled list can place hold it
                 foreach (var r in ix.Placed[npc]) { any = true; User(r, true, tie, way); }
                 if (!ix.Placed.Contains(npc)) { any = true; User(Unplaced(npc), false, tie, way); }
             }
@@ -201,10 +213,10 @@ public sealed partial class AccessOrderRead
                 any = true;
                 if (forced is { } f && PlacedActors(set).TryGetValue(f, out var r)) User(r, true, AccessUserTie.AliasPackage, way);
                 else if (forced is null && unique is { } u) User(Unplaced(u), false, AccessUserTie.AliasPackage, way);
-                else unread = true;
+                else unread.Add(AccessUsersGap.HolderNotKnown);
             }
             // a scene or another record that runs it, or nobody known to: whom it sends is not read
-            if (!any || (_namedBy.GetValueOrDefault(pack) ?? []).Any(n => _naming[n.By][^1] == n.P)) unread = true;
+            if (!any || (_namedBy.GetValueOrDefault(pack) ?? []).Any(n => _naming[n.By][^1] == n.P)) unread.Add(AccessUsersGap.HolderNotKnown);
         }
     }
 }

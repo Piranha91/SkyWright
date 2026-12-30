@@ -18,12 +18,18 @@ public sealed record AccessClearInRoom(AccessUse Use, string Cell, IReadOnlyList
     /// <summary>The object's name as the check saved it, for a scan whose own names lack the object; null: the check saved none.</summary>
     public string? TargetName { get; init; }
 
+    /// <summary>That the records identify a person as a user whose way there was not judged, or, where the check started from no NPC for it, that whom they send there was not read in full; null for any other.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessUsersKind? Users { get; init; }
+
+    /// <summary>Whether an NPC's walk there is not known: one named for it, a person the records send, or whoever that is.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => Open.Count > 0 || Users is not null;
+
     /// <summary>The interaction as it stands, or null where it is a full clearance or none.</summary>
     internal static AccessClearInRoom? Of(AccessUseResult u, AccessWords words)
     {
         var said = AccessStanding.Said(u with { NamedElsewhere = [.. u.NamedElsewhere.Select(words.FromItsRoom)] }); if (said.Count == 0) return null;
         IReadOnlyList<string> Who(Func<AccessNamedElsewhere, bool> which) => [.. said.Select(s => s.About).OfType<AccessNamedElsewhere>().Where(which).Select(n => AccessIdentity.Key(n.Actor, "named NPC"))];
-        return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said)) { TargetName = u.TargetName };
+        return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said)) { TargetName = u.TargetName, Users = u.Outcome.UsersNotJudged is null ? null : u.Users?.Kind ?? AccessUsersKind.NotRead };
     }
 }
 
@@ -228,7 +234,7 @@ public sealed class AccessWords
         foreach (var s in bySetup.Where(s => s.Kind == AccessOutcomeKind.Accessible))
             foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
                 notes.Add(s.Move == AccessMove.Jump ? $"With {c.Label ?? c.Subject} the player gets there by a jump." : $"With {c.Label ?? c.Subject} the approach is clear.");
-        if (o.TiedToNobody is { Length: > 0 } nobody) notes.Add(_names.Plain(nobody));
+        if ((o.TiedToNobody ?? o.UsersNotJudged) is { Length: > 0 } whose) notes.Add(_names.Plain(whose));
         foreach (var b in beside ?? []) notes.Add(_names.Plain(b));
         if (listedUnder > 1) notes.Add($"Listed under {listedUnder} changes and counted once.");
         return notes.Distinct(StringComparer.Ordinal).ToList();
@@ -396,8 +402,8 @@ public sealed class AccessWords
     {
         var parts = new List<string>();
         // an interaction with a named NPC's walk open or blocked is counted apart, once: with the open ones where it has both
-        var openWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count > 0).ToList(); var blockedWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count == 0).ToList();
-        int inRoom = openWalk.Count + blockedWalk.Count;
+        var openWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count > 0).ToList(); var blockedWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count == 0 && c.Blocked.Count > 0).ToList();
+        int users = (j.ClearInRoom ?? []).Count(c => c.Open.Count + c.Blocked.Count == 0), inRoom = openWalk.Count + blockedWalk.Count + users;
         if (j.Totals.NpcAccessible is { } npc && (npc > inRoom || inRoom == 0)) parts.Add(N(npc - inRoom, "NPC interaction"));
         if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
@@ -416,8 +422,8 @@ public sealed class AccessWords
         {
             string clear = parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}{string.Concat(j.WithoutNumber.Select(w => "; " + w))}.";
             bool other = j.Totals.NpcAccessible > inRoom;
-            string first = InRoomOnly(openWalk, true, other);
-            return string.Join(" ", new[] { clear, first, InRoomOnly(blockedWalk, false, other || first.Length > 0) }.Concat(parts.Count == 0 && inRoom > 0 ? j.WithoutNumber.Select(w => Cap(w) + ".") : []).Where(x => x.Length > 0));
+            string first = InRoomOnly(openWalk, true, other), second = InRoomOnly(blockedWalk, false, other || first.Length > 0);
+            return string.Join(" ", new[] { clear, first, second, UsersNotJudged(users, other || first.Length + second.Length > 0) }.Concat(parts.Count == 0 && inRoom > 0 ? j.WithoutNumber.Select(w => Cap(w) + ".") : []).Where(x => x.Length > 0));
         }
     }
 
@@ -438,6 +444,10 @@ public sealed class AccessWords
             + $"{(n == 1 ? "it" : "each")} is listed with that NPC{(open ? " and the reason" : "")}.";
     }
 
+    /// <summary>How many are clear for those who come in by a door, while whom the records send there was not judged; empty for none.</summary>
+    static string UsersNotJudged(int n, bool other) => n == 0 ? "" :
+        $"{n} {(other ? "other " : "")}NPC interaction{(n == 1 ? " was" : "s were")} measured clear from the starts in {(n == 1 ? "its" : "their")} room, while a person the records identify as a user was not checked or whom they send there was not read in full; {(n == 1 ? "it" : "each")} is listed with that limit.";
+
     internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) => _names.FromItsRoom(walk);
 
     /// <summary>For whom an interaction is clear and what is known of each named NPC's walk, as a modder reads it.</summary>
@@ -447,9 +457,9 @@ public sealed class AccessWords
     internal string AlsoInRoomOnly(AccessUseResult? now, AccessMemberState state) =>
         now is not null && state is (AccessMemberState.ClearAgain or AccessMemberState.NotMeasured) && AccessClearInRoom.Of(now, this) is { } only ? " " + only.Words : "";
 
-    /// <summary>The limit of a warning's interactions that are clear again, of which <paramref name="inRoom"/> of <paramref name="all"/> are clear inside their room only.</summary>
-    public static string AgainInRoomOnly(int inRoom, int all) => inRoom == 0 ? ""
-        : $" {(all == 1 ? "It is" : $"{inRoom} of them {(inRoom == 1 ? "is" : "are")}")} clear inside {(inRoom == 1 ? "its" : "their")} room only: {TheNamedWalk} could not be judged or is blocked, as said with {(inRoom == 1 ? "the interaction" : "each")}.";
+    /// <summary>The limit of a warning's interactions that are clear again, of which <paramref name="inRoom"/> of <paramref name="all"/> are clear inside their room only, <paramref name="users"/> of those because whom the records send there was not judged.</summary>
+    public static string AgainInRoomOnly(int inRoom, int all, int users = 0) => inRoom == 0 ? ""
+        : $" {(all == 1 ? "It is" : $"{inRoom} of them {(inRoom == 1 ? "is" : "are")}")} clear inside {(inRoom == 1 ? "its" : "their")} room only: {(users == inRoom ? "" : $"{TheNamedWalk} could not be judged or is blocked, ")}{(users == 0 ? "" : $"{(users == inRoom ? "" : "or ")}a person the records identify as a user was not checked or whom they send there was not read in full, ")}as said with {(inRoom == 1 ? "the interaction" : "each")}.";
 
     // ---- not settled -------------------------------------------------------------------------------------------------------
 

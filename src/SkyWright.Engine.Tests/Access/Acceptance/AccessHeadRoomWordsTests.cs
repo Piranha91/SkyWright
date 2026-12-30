@@ -64,7 +64,7 @@ public class AccessHeadRoomWordsTests
         string who = belong + " to the faction Guild, and SkyWright didn't read any of its members.", comes = $" can get under Beam depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.";
         Assert.Equal($"{low}{target}. {who} Whether an NPC who comes to use {target}{comes}", Plain(Made(NotAssessedCode.NpcHeightUnread, ("actor", Guild), NotAssessedReason.MembersNotListed)));
         Assert.Contains($". {who} Whether ", Plain(Made(NotAssessedCode.NpcHeightUnread, ("actor", "Guest (000803:A.esp)"), ("faction", Guild), NotAssessedReason.MembersNotListed)), StringComparison.Ordinal);
-        Assert.Contains($", and no NPC is tied to {target} in the records read.", Plain(Made(NotAssessedCode.NpcNoneTiedToUse)), StringComparison.Ordinal);
+        Assert.Contains($", and this check starts from no NPC for {target}.", Plain(Made(NotAssessedCode.NpcNoneTiedToUse)), StringComparison.Ordinal);
         // the one NPC who owns them and starts elsewhere, alone and beside an NPC of the use, with a height not read and with a need not measured
         (string, string) holder = (NotAssessedReason.HolderPart, "Orla (000810:A.esp)"), guest = ("actor", "Guest (000803:A.esp)"), unread = ("members", "SkyWright couldn't read the height of Orla (000810:A.esp): No plugin of this load order defines the race 000900:A.esp");
         foreach (var parts in new[] { new[] { holder }, [guest, holder] })
@@ -166,8 +166,10 @@ public class AccessHeadRoomWordsTests
         var reopened = AccessJson.Read<AccessUseResult>(AccessJson.Write(owned))!; string said = Assert.Single(reopened.Notes); Assert.Empty(alone.Notes); Assert.DoesNotContain("belongs to", AccessJson.Write(alone), StringComparison.Ordinal);
         Assert.Equal(2, AccessJson.Write(owned).Split("belongs to the faction Guild").Length);
         Assert.EndsWith(gap, System.Text.RegularExpressions.Regex.Replace(said, @" \([0-9A-F]{6}:[^)]+\)", ""), StringComparison.Ordinal);
+        // whom the records send to it: nobody, and with the owner a faction, whose members are not read as users
+        Assert.Equal((AccessUsersKind.NotNamed, AccessUsersKind.NotRead), (alone.Users!.Kind, owned.Users!.Kind)); Assert.Equal([AccessUsersGap.FactionOwner], owned.Users.NotRead);
         // everything else, field by field
-        Assert.Equal(AccessJson.Write(alone), AccessJson.Write(owned with { SpeaksForNotRead = alone.SpeaksForNotRead, HeadRoom = alone.HeadRoom, Notes = alone.Notes }));
+        Assert.Equal(AccessJson.Write(alone), AccessJson.Write(owned with { SpeaksForNotRead = alone.SpeaksForNotRead, Users = alone.Users, HeadRoom = alone.HeadRoom, Notes = alone.Notes }));
     }
 
     /// <summary>One line of the whole result says whose bodies an answer for a faction's object was checked for, and only where there is such an answer.</summary>

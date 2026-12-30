@@ -28,7 +28,7 @@ public class AccessOnlyCreaturesTests
     }
 
     static AccessUseResult Of(AccessCheckResult r, FixtureRef chair) => r.Uses.Single(u => u.Use.Target == chair.Key.ToString());
-    static AccessJoinSaved Saved(AccessCheckResult r) => AccessJoinStep.Make(
+    internal static AccessJoinSaved Saved(AccessCheckResult r) => AccessJoinStep.Make(
         new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ReceiptId = "receipt", Program = "probe", ProgramSha256 = "11", ResultPath = "evidence/access.json", ResultSha256 = "aa", ResultText = AccessJson.Write(r) },
         new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "The player check was not run in this run, so its uses are not in this view." }, []);
 
@@ -53,7 +53,7 @@ public class AccessOnlyCreaturesTests
     {
         var (s, chair, mod) = Hall("Oc2"); using var _s = s;
         var u = Of(Check(s, chair, Skeevers with { Kind = kind }, mod), chair);
-        Assert.Equal((AccessOutcomeKind.Lost, null), (u.Outcome.Kind, u.Users)); Assert.Single(u.Repairs);
+        Assert.Equal((AccessOutcomeKind.Lost, kind), (u.Outcome.Kind, u.Users!.Kind)); Assert.Single(u.Repairs);
         var j = AccessJson.Read<AccessJoinResult>(AccessJson.Write(Saved(Check(s, chair, Skeevers with { Kind = kind }, mod)).Join));
         Assert.Empty(j.OnlyCreatures); Assert.Null(j.Words!.OnlyCreatures); Assert.Single(j.Warnings); Assert.Equal(0, j.Totals.NpcOnlyCreatures);
     }

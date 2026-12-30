@@ -138,6 +138,42 @@ public class AccessNamedWalkJoinTests
         Assert.Equal([$"{Alone} 1/0/0: {JulienneOpen}", $"{Blocked} 0/1/1: {FaidaBlocked}"], Listed(Saved(now)));
     }
 
+    static AccessUseResult ForUsersNotJudged(string target, AccessUsersKind kind = AccessUsersKind.People)
+    {
+        var users = new AccessObjectUsers(kind, []) { People = kind == AccessUsersKind.People ? [new("0558FA:Skyrim.esm", "Guard (0558F9:Skyrim.esm)", AccessUserTie.Package, AccessUserWay.Link)] : [] }; var its = InRoom(target);
+        return its with { SpeaksFor = 0, ReachedFrom = [new(AccessStartKind.DoorArrival, "013DD2:Skyrim.esm")], Users = users, Outcome = its.Outcome with { UsersNotJudged = AccessSentences.WhomTheRecordsSend(users, $"SweepIdleMarker ({target})") } };
+    }
+
+    /// <summary>A way that is open again for whoever comes in by a door keeps the limit that a person the records send there was not checked, with the interaction and with the warning, which says of no named NPC's walk what is not so.</summary>
+    [Fact]
+    public void A_way_open_again_keeps_the_limit_of_users_that_were_not_judged()
+    {
+        const string Limit = "a person the records identify as a user was not checked or whom they send there was not read in full, as said with", Walk = "the walk of an NPC who owns the object or is named for it could not be judged or is blocked";
+        var wall = Ref("000B01", "Wall.esp"); ResultBuilder.Rep By() => new([wall], Restores: [Blocks(wall)]);
+        AccessRecheckResult Answer(ResultBuilder was, params AccessUseResult[] now) => AccessJoinStep.Recheck(AccessJoinFile.Write(Saved(There(was))), File(Of(now)), NoPlayer, names: Names).Saved!.Recheck;
+        var one = Answer(ResultBuilder.Npcs().Lost(Use(Alone), By()), ForUsersNotJudged(Alone));
+        Assert.Equal("NPCs can walk to SweepIdleMarker in Four Shields Tavern again. Accessible from the door of this room; no NPC starts in it. The records identify a person as a user of SweepIdleMarker, and no way to it was checked for that person.", Assert.Single(one.Members).Words);
+        Assert.EndsWith($" It is clear inside its room only: {Limit} the interaction.", Assert.Single(one.Warnings).Words, StringComparison.Ordinal);
+        var both = Answer(ResultBuilder.Npcs().Lost(Use(Alone), By()).Lost(Use(Clear), By()), ForUsersNotJudged(Alone), InRoom(Clear, Julienne(Clear)));
+        Assert.EndsWith($" 2 of them are clear inside their room only: {Walk}, or {Limit} each.", Assert.Single(both.Warnings).Words, StringComparison.Ordinal);
+        var likely = Answer(ResultBuilder.Npcs().Lost(Use(Alone), new Rep([wall], Likely: true)), ForUsersNotJudged(Alone));
+        Assert.EndsWith($" It is clear inside its room only: {Limit} the interaction.", Assert.Single(likely.Warnings).Words, StringComparison.Ordinal);
+    }
+
+    /// <summary>A result that says nobody is tied to an object, and beside it whom the records send there, is taken into no joined file; nor is a file accepted that lists a clear way for users of a kind that has no such limit, or an interaction with both.</summary>
+    [Theory] [InlineData(AccessUsersKind.People, false)] [InlineData(AccessUsersKind.NotRead, false)] [InlineData(AccessUsersKind.NotNamed, true)]
+    public void Nobody_is_said_only_where_the_users_were_read_and_are_none(AccessUsersKind kind, bool taken)
+    {
+        var u = ForUsersNotJudged(Alone, kind); u = u with { Outcome = u.Outcome with { UsersNotJudged = null, TiedToNobody = "No NPC is tied to it." } };
+        var npc = Saved(Of(u)).Receipts.Single(r => r.Kind == AccessCheckKind.NpcAccess); Assert.Equal(taken ? AccessProgramState.Ran : AccessProgramState.Failed, npc.State);
+        if (!taken) Assert.Contains("says that no NPC is tied to SweepIdleMarker, and also whom the records send to it", npc.Why);
+        var open = u with { Outcome = new(AccessOutcomeKind.NotAssessed, AccessStep.Start, NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", "SweepIdleMarker"), ("place", "Four Shields Tavern"))) }; var s = Saved(Of(open));
+        s = s with { Join = s.Join with { NotSettled = [.. s.Join.NotSettled.Select(x => x with { Outcome = x.Outcome with { TiedToNobody = "No NPC is tied to it." } })] } };
+        Assert.Equal(taken ? null : "The saved result lists SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as tied to nobody, and also whom the records send to it. It was changed or is damaged; scan the same mods again.", AccessJoinFile.TotalsDisagreement(s, Names));
+        var clear = Saved(Of(ForUsersNotJudged(Alone))); clear = clear with { Join = clear.Join with { ClearInRoom = [Assert.Single(clear.Join.ClearInRoom!) with { Users = kind }] } };
+        Assert.Equal(!taken ? null : "The saved result lists SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but does not say what of its users was not judged. It was changed or is damaged; scan the same mods again.", AccessJoinFile.TotalsDisagreement(clear, Names));
+    }
+
     /// <summary>A file of another version has no such list: its data still matches, and what is shown is made again from the check's own result. One this version wrote that lacks it was changed.</summary>
     [Theory]
     [InlineData(AccessWriter.Another, null)] [InlineData(AccessWriter.Unknown, null)] [InlineData(AccessWriter.Same, "the joined file, join lacks the property clearInRoom")]

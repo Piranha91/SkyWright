@@ -60,14 +60,28 @@ public enum AccessUserWay { Object, Link, Path }
 /// <summary>An animal or monster the records send to an object: its placed reference (its NPC record where none is placed), its name, by which record and by what way.</summary>
 public sealed record AccessObjectUser(string Actor, string Name, AccessUserTie Tie, AccessUserWay Way);
 
-/// <summary>Whom the records send to an object (<see cref="AccessUsersKind"/>), with the animals and monsters among them. That no record names a user does not say that nobody uses it: an owner of its room and a script
+/// <summary>A person the records send to an object: the placed reference (the NPC record where none is placed), its name, by which record and by what way, and what the records say of whether it is there at load. That it is a user
+/// says neither that it is there nor that a way was measured for it.</summary>
+/// <param name="AtLoad">Whether it is there when its place loads, as its own flag and the switches it hangs on give it; null: no plugin places it.</param>
+/// <param name="StartsDisabled">Its own flag, which counts for nothing where it hangs on a switch.</param>
+/// <param name="Switch">The enable parent, or null; <paramref name="SwitchAtLoad"/>: whether that is on (<c>NotDecided</c>: not read).</param>
+/// <param name="Elsewhere">Its room, or its cell outdoors, where that is not the object's; null: the same room, or not placed.</param>
+public sealed record AccessPersonUser(string Actor, string Name, AccessUserTie Tie, AccessUserWay Way, AccessAtLoad? AtLoad = null, bool StartsDisabled = false, string? Switch = null, AccessAtLoad? SwitchAtLoad = null, string? Elsewhere = null);
+
+/// <summary>What of an object's users was not read, for the object or for a marker that leads on to it: a record that names it in no package target, an actor's link that no package of its own goes to, another object's link, a
+/// package whose holder is not known, an actor whose kind was not read, a faction that owns it, or the owner of a marker on the way.</summary>
+public enum AccessUsersGap { NamedOtherwise, LinkNotTargeted, LinkFromObject, HolderNotKnown, KindNotRead, FactionOwner, PathOwner }
+
+/// <summary>Whom the records send to an object (<see cref="AccessUsersKind"/>), with the animals and monsters among them, the persons, and what was not read. That no record names a user does not say that nobody uses it: an owner of its room and a script
 /// that picks a user while the game runs are not read.</summary>
 public sealed record AccessObjectUsers(AccessUsersKind Kind, IReadOnlyList<AccessObjectUser> Creatures)
 {
     /// <summary>Whether an actor among them is sent by its default package list alone.</summary>
     public bool ByDefaultListAlone => Creatures.GroupBy(c => c.Actor, StringComparer.Ordinal).Any(g => g.All(c => c.Tie == AccessUserTie.DefaultPackageList));
-    public bool Equals(AccessObjectUsers? o) => o is not null && Kind == o.Kind && Creatures.SequenceEqual(o.Creatures);
-    public override int GetHashCode() => HashCode.Combine(Kind, Creatures.Count);
+    public IReadOnlyList<AccessPersonUser> People { get; init; } = [];
+    public IReadOnlyList<AccessUsersGap> NotRead { get; init; } = [];
+    public bool Equals(AccessObjectUsers? o) => o is not null && Kind == o.Kind && Creatures.SequenceEqual(o.Creatures) && People.SequenceEqual(o.People) && NotRead.SequenceEqual(o.NotRead);
+    public override int GetHashCode() => HashCode.Combine(Kind, Creatures.Count, People.Count, NotRead.Count);
 }
 
 /// <summary>One use in the population: its identity (actor or class and, for a package or alias, its origin), what the target

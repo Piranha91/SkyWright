@@ -124,7 +124,7 @@ public static class AccessJoinBundle
                 Say(found, $"{w.Words?.Title ?? w.FindingId} {w.Words?.Repair} {string.Join(" ", w.Impacts.Select(i => i.Words?.Now).OfType<string>().Distinct(StringComparer.Ordinal))}".TrimEnd());
             foreach (var r in j.Rows) Say(found, r.FindingId is null ? r.Words?.Now : null);
             foreach (var text in AccessObjects.NotLost(j, names).OrderBy(x => x.Key, StringComparer.Ordinal)) Say(found, text.Value);
-            foreach (var c in j.ClearInRoom ?? []) Say(c.Open.Count > 0 ? open : found, AccessObjects.InRoomOnly(c, names));
+            foreach (var c in j.ClearInRoom ?? []) Say(c.IsOpen ? open : found, AccessObjects.InRoomOnly(c, names));
             foreach (var g in j.NotSettledGroups) { Say(open, g.Words.Text); foreach (var under in AccessObjects.Under(j, g, names)) Say(open, under); }
         }
         var said = new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["limits"] = limits, ["found"] = found, ["open"] = open, ["animals"] = apart };

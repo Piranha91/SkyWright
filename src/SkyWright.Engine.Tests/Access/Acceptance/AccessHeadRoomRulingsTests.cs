@@ -97,7 +97,7 @@ public class AccessHeadRoomRulingsTests
         // a head-room question for no NPC, and the reason says so, apart from "this body was not measured".
         var (line, u) = Ridged("Rn1", 130, 150, named: false, hook: c => c.Use.OriginOrPackage is null ? c with { Actors = [] } : c);
         Assert.Equal("NotAssessed at OnTheWay: NpcNoneTiedToUse height=130 mod=Rn1Bar.esp object=beam target=chair01", line);
-        Assert.Equal("The lowest part of beam from Rn1Bar.esp over an NPC's width is 130 units above the navmesh on the way to chair01, and no NPC is tied to chair01 in the records read. "
+        Assert.Equal("The lowest part of beam from Rn1Bar.esp over an NPC's width is 130 units above the navmesh on the way to chair01, and this check starts from no NPC for chair01. "
                      + "Head room was judged for no one, so whether an NPC walks under it depends on which NPCs come to use chair01.",
                      u);
     }

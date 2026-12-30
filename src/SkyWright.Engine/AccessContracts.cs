@@ -376,9 +376,12 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
     public IReadOnlyList<AccessWithheld> AlsoWithheldBy { get; init; } = [];
 
-    /// <summary>For an NPC use no NPC is tied to in the records read: the sentence that says so, whatever the outcome; null for any
-    /// other use.</summary>
+    /// <summary>For an NPC use of an object whose users were read and are none: the sentence that says so, whatever the outcome; null for any other use.</summary>
     public string? TiedToNobody { get; init; }
+
+    /// <summary>For an NPC use of an object to which the records send a person whose way there was not judged, or, where this check starts from no NPC for it, whose users were not all read: the sentence that says so, whatever the outcome; null for any other use.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? UsersNotJudged { get; init; }
 
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
@@ -1365,7 +1368,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
               .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant())).ToList();
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-28";
+    public const string CurrentModelVersion = "access-model-29";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is
