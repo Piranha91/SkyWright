@@ -222,6 +222,12 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
         var (bytes, err) = _archives.Read(src);
         var r = bytes is null ? new AccessShapeRead(model, provider, null, null, $"the file could not be read ({err})")
               : AccessOrderRead.ReadShape(model, bytes, provider);
+        // the bytes are not kept: a door that starts open has them read once more, and all placed doors of the model share the poses, which say nothing of any one of them
+        if (r.Facts is { } facts)
+        {
+            var poses = new Lazy<AccessDoorPoses>(() => _archives.Read(src).Item1 is { } again ? AccessDoorPoses.Of(again, facts.Triangles) : AccessDoorPoses.None(AccessDoorPoseWords.Unread));
+            r = r with { Facts = facts with { DoorPoses = () => poses.Value } };
+        }
         lock (_shapes)
         {
             ShapesRead++; ShapeSeconds += sw.Elapsed.TotalSeconds;

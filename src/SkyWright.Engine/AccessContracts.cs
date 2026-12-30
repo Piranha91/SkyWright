@@ -484,8 +484,15 @@ public enum UndoKind
 /// <summary>One repair unit and its undo. <paramref name="FormKey"/> is the record's FormKey, or for a
 /// <see cref="RepairUnitKind.MeshFile"/> the file's path under Data; <paramref name="Plugin"/> the plugin whose change it is, or
 /// for a mesh file the mod whose folder replaces it (a mesh mod need have no plugin).</summary>
+/// <summary>What a mod changed of a door that starts open now or did before: whether it starts open, alone or with a move of it. The position in the record is changed by a move only.</summary>
+public enum AccessDoorChange { StartsOpen, StartsClosed, MovedAndStartsOpen, MovedAndStartsClosed }
+
 public sealed record RepairUnit(RepairUnitKind Kind, string FormKey, string Plugin, UndoKind Undo, string? Label = null)
 {
+    /// <summary>Of a door put back whose change is, or includes, whether it starts open. It words the change and is no part of what identifies it: the undo is the same, the reference as it was.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AccessDoorChange? Door { get; init; }
+
     /// <summary>Plan 10R.6: "&lt;mod&gt;'s replacement of &lt;file&gt;", undone by reading the file from the previous arm's folders.</summary>
     public static RepairUnit MeshFile(string mod, string file) =>
         new(RepairUnitKind.MeshFile, MeshPath(file), mod, UndoKind.MeshFileFromPreviousArm, $"{mod}'s replacement of {MeshPath(file)}");
@@ -517,6 +524,7 @@ public sealed record RepairUnit(RepairUnitKind Kind, string FormKey, string Plug
         : !Enum.IsDefined(Undo) ? $"The unit {FormKey} names an undo ({(int)Undo}) that does not exist."
         : string.IsNullOrWhiteSpace(FormKey) || string.IsNullOrWhiteSpace(Plugin) ? "A unit names no record or no plugin."
         : !UndoFits(Kind, Undo) ? $"The unit {FormKey} is a {Kind}, which cannot be undone by {Undo}."
+        : Door is { } door && (!Enum.IsDefined(door) || Undo != UndoKind.ReferencePutBack) ? $"The unit {FormKey} says of a door what no scan writes."
         : Kind == RepairUnitKind.MeshFile && (FormKey.Contains('|') || MeshPath(FormKey).Length == 0) ? $"The mesh file '{FormKey}' is not a path under Data."
         : null;
 }
@@ -1362,7 +1370,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
               .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant())).ToList();
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-27";
+    public const string CurrentModelVersion = "access-model-28";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is

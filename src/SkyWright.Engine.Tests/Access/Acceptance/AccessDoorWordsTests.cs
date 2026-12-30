@@ -147,7 +147,6 @@ public class AccessDoorWordsTests
 
     [Theory]
     [InlineData("closed", "closed", "none", "none")]
-    [InlineData("open", "open", "none", "none")]
     [InlineData("locked", "closed", "recorded", "none")]
     [InlineData("owned", "closed", "none", "owner")]
     public void The_check_records_what_the_winning_record_says_of_the_door_across_the_way(string what, string starts, string lockSays, string owner)
@@ -156,7 +155,7 @@ public class AccessDoorWordsTests
         var x = Hall("Dw" + what[..2], (s, hall) =>
         {
             if (what == "owned") by = s.F.Npc("Owner").Npc;
-            return s.F.Master.DoorOf(hall, s.F.InteriorDoorBase, Gap, MathF.PI / 2, startsOpen: what == "open", level: what == "locked" ? LockLevel.RequiresKey : null, owner: by, scale: 2);   // as wide as the one link of navmesh, and more
+            return s.F.Master.DoorOf(hall, s.F.InteriorDoorBase, Gap, MathF.PI / 2, level: what == "locked" ? LockLevel.RequiresKey : null, owner: by, scale: 2);   // as wide as the one link of navmesh, and more
         });
         Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcWayClosedUnmeasured, x.Name), (x.Kind, x.Why.Code, x.Why.Parts["object"]));
         string? P(string n) => x.Why.Parts.GetValueOrDefault(n);

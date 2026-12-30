@@ -35,6 +35,9 @@ internal sealed class AccessNpcRoomTable(int samples, int strips)
         return _reaches.TryGetValue(name, out var hit) ? hit : _reaches[name] = new AccessNpcReach(this, has);
     }
 
+    /// <summary>The moves out of one node, worked out by <paramref name="movesOf"/> where they are not known yet; the node is grouped by no one for it.</summary>
+    internal int[] MovesFrom(int node, Func<int, int[]> movesOf) => _out[node] ??= movesOf(node);
+
     public int Samples => samples;
     /// <summary>The pieces that hold a sample (a strip's own node is counted by none).</summary>
     public int Pieces { get; private set; }

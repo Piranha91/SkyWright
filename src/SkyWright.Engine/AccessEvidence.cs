@@ -107,10 +107,15 @@ public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, doubl
     public double SecondWalkWholeSeconds { get; init; }
     /// <summary>How many uses were walked once more with the head room set aside (AccessCheckInput.PastHeadRoom).</summary>
     public int SecondWalks { get; init; }
+    /// <summary>Judging uses again with a door that starts open in another of its positions, everything done during it included.</summary>
+    public double DoorPositionSeconds { get; init; }
+    /// <summary>How many such judgings were made, and how many uses were asked for more than one other position or combination.</summary>
+    public int DoorPositionJudgings { get; init; }
+    public int UsesWithDoorCombinations { get; init; }
 
     /// <summary>Reading, tables, naming and the second walk: every second is counted in one of them, so together they never pass
     /// <see cref="Seconds"/>.</summary>
-    public double PhaseSeconds => ReadingSeconds + TableSeconds + NamingSeconds + SecondWalkSeconds;
+    public double PhaseSeconds => ReadingSeconds + TableSeconds + NamingSeconds + SecondWalkSeconds + DoorPositionSeconds;
     /// <summary>Seconds per use beside those phases. Below zero would mean that time was counted twice, and is not hidden.</summary>
     public double SecondsPerUse => Uses == 0 ? 0 : (Seconds - PhaseSeconds) / Uses;
 }

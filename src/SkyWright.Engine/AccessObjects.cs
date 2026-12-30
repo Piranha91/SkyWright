@@ -48,18 +48,21 @@ public static class AccessObjects
         return (said.Count == 1 ? "Object: " : $"{said.Count} objects: ") + string.Join("; ", said.Take(NamedAtMost)) + (said.Count > NamedAtMost ? $"; and {said.Count - NamedAtMost} more." : ".");
     }
 
-    /// <summary>Each further reason with the object it belongs to, said as the engine says it where it is the first (<see cref="AccessWords.Said"/>). It is said once for an object that has it in all its interactions here, else once for each that has it, with what tells that one from the others (<see cref="AccessWords.Apart"/>); one that reads as the first does is left out.</summary>
+    /// <summary>Each further reason with the object it belongs to, said as the engine says it where it is the first (<see cref="AccessWords.Said"/>). It is said once for an object that has it in all its interactions here, else once for each that has it, with what tells that one from the others (<see cref="AccessWords.Apart"/>); one that reads as the first does is left out. The door positions the reasons were found in follow, as a note.</summary>
     static IEnumerable<string> Further(IReadOnlyList<AccessUseResult> its, AccessNames names)
     {
         var words = AccessWords.Of(names, []);
-        foreach (var one in its.Where(u => u.Outcome.AlsoWithheldBy.Count > 0).Select(u => u.Use.Target.Trim()).Distinct(AccessIdentity.SameSlot))
+        foreach (var one in its.Where(u => AccessReasons.Of(u.Outcome).Count > 1).Select(u => u.Use.Target.Trim()).Distinct(AccessIdentity.SameSlot))
         {
             var uses = its.Where(u => AccessIdentity.SameSlot.Equals(u.Use.Target.Trim(), one)).ToList();
-            var said = uses.SelectMany(u => u.Outcome.AlsoWithheldBy.Select(w => (Use: u, AccessWords.Said(w.Reason, u, names).Text)).Distinct().Where(x => u.Outcome.Reason is not { } first || AccessWords.Said(first, u, names).Text != x.Text)).ToList();
+            var said = uses.SelectMany(u => AccessReasons.Of(u.Outcome).Skip(1).Select(w => (Use: u, AccessWords.Said(w.Reason, u, names).Text)).Distinct().Where(x => u.Outcome.Reason is not { } first || AccessWords.Said(first, u, names).Text != x.Text)).ToList();
             foreach (var same in said.GroupBy(x => x.Text, StringComparer.Ordinal))
                 foreach (string of in same.Count() == uses.Count ? [Named(uses[0], names)] : same.Select(x => Named(x.Use, names, words.Who(x.Use.Use), words.Apart(x.Use.Use, uses.Select(u => u.Use).ToList()))))
                     yield return $"Also not settled for {of}: {same.Key}";
         }
+        // the door positions the reasons were found in are a note on them, said once for all objects it is the same for
+        foreach (var same in its.Where(u => AccessReasons.Limit(u.Outcome) is not null).GroupBy(u => AccessWords.Said(AccessReasons.Limit(u.Outcome)!, u, names).Text, StringComparer.Ordinal))
+            yield return same.Count() == its.Count ? same.Key : $"For {string.Join("; ", AccessIdentity.PerObject(same, u => u.Use).Select(u => Named(u, names)).Take(NamedAtMost))}{(AccessIdentity.PerObject(same, u => u.Use).Count is > NamedAtMost and var n ? $"; and {n - NamedAtMost} more" : "")}: {same.Key}";
     }
 
     /// <summary>One interaction of a recheck: its sentence, and after it what tells it from another that reads the same.</summary>

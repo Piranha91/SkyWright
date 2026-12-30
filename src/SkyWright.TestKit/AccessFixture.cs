@@ -40,6 +40,8 @@ public sealed record FixtureMesh(IReadOnlyList<FixtureBox> Collision, IReadOnlyL
                                  string Provider = "AxMeshes.bsa")
 {
     public IReadOnlyList<FixtureTriangle> Triangles { get; init; } = [];
+    /// <summary>For a door: where its solid parts stand at the ends of its animations (null: not told).</summary>
+    public Func<SkyWright.Engine.AccessDoorPoses>? DoorPoses { get; init; }
 }
 
 /// <summary>A navmesh's triangles before writing: three vertices each, a deleted flag, and which shared edges keep no stored

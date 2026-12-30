@@ -1694,6 +1694,24 @@ public static partial class NifMotion
         rs.Bones is not null && (rs.Weights is not null || rs.WeightsAlt is not null) ? rs.Bones.Any(b => b is not null && Moves(rig, nodes, b))
                                                                                       : Moves(rig, nodes, (NiAVObject)rs.Shape);
 
+    /// <summary>Whether the solid bodies of a mesh are attached to the parts its animations move: every visible part an animation carries has a solid body carried by one of the same nodes. Null: nothing visible moves.
+    /// It is read from the file's node tree; whether the game moves such a body is not.</summary>
+    internal static bool? SolidFollows(byte[] nif, MotionModel model, Func<string, byte[]?>? read = null)
+    {
+        var rig = RigOf(nif, model, read);
+        rig.Collision ??= HavokCollision.Decode(rig.Nif, includeTriangles: true);
+        var driven = rig.Sources.Values.SelectMany(s => s.Nodes).ToHashSet(StringComparer.Ordinal);
+        List<string> On(NiAVObject n) { var chain = rig.Chain(n); return [.. chain.Take(Math.Max(0, chain.Count - 1)).Select(x => x.Name?.String).OfType<string>().Where(driven.Contains)]; }
+        var solid = rig.Collision.Bodies.Where(b => b.Solid && b.Node is not null).SelectMany(b => On(b.Node!)).ToHashSet(StringComparer.Ordinal);
+        bool any = false;
+        foreach (var rs in rig.Shapes.Where(s => !s.Hidden && !s.Particle && s.Triangles.Count > 0))
+        {
+            var by = On((NiAVObject)rs.Shape); if (by.Count == 0) continue;
+            any = true; if (!by.Any(solid.Contains)) return false;
+        }
+        return any ? true : null;
+    }
+
     /// <summary>Whether two sources move the same part (<see cref="PoseWith"/>'s partOf): the same shapes, or in the collision
     /// geometry the same solid bodies. Two sources that move nothing move the same part.</summary>
     internal static bool SamePart(MotionRig rig, MotionSource a, MotionSource b, VolumeGeometry geometry)

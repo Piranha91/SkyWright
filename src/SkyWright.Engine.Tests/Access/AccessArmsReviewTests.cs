@@ -258,10 +258,12 @@ public class AccessArmsReviewTests
         var o = w.Write(f);
         var a = w.Walk(f, o, f.Master); var b = w.Walk(f, o, f.Master, mod);
         AccessOrderRead.ViewRef Of(AccessOrderRead r, FixtureRef x) => r.ViewOf(room.Cell, r.Combined).Of(x.Key)!;
-        var u = Assert.Single(Diff(a, b, room.Cell));
-        Assert.Equal((AccessUnitKind.Solid, shut.Key.ToString()), (u.Kind, u.Key));
+        // each comparison by itself, so that none can lean on another
         Assert.Equal(["starts open"], AccessArmCompare.PlacementChanges(Of(a, shut).Ref, null, Of(b, shut).Ref, null));
         Assert.NotEqual(AccessArmCompare.RefToken(Of(a, shut).Ref, null), AccessArmCompare.RefToken(Of(b, shut).Ref, null));
+        (AccessUnitKind, string)[] changed = [(AccessUnitKind.Solid, shut.Key.ToString())];
+        Assert.Equal(changed, AccessCellRule.Differing(AccessOrderRead.Units(a.ViewOf(room.Cell, a.Combined)), AccessOrderRead.Units(b.ViewOf(room.Cell, b.Combined))).Where(x => x.Kind == AccessUnitKind.Solid).Select(x => (x.Kind, x.Key)));
+        Assert.Equal(changed, Diff(a, b, room.Cell).Select(x => (x.Kind, x.Key)));
         Assert.Equal(AccessArmCompare.RefToken(Of(a, twin).Ref, null), AccessArmCompare.RefToken(Of(b, twin).Ref, null));
         Assert.Equal(["what opens it"], AccessArmCompare.PlacementChanges(Of(a, twin).Ref, null, Of(a, twin).Ref with { Scripts = ["Other"] }, null));
         var its = Of(a, shut).Base!;

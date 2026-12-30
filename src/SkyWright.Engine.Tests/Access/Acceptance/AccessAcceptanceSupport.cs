@@ -93,14 +93,15 @@ public sealed partial class Scene : IDisposable
     public FixtureRoom BuildChairHall(string name = "Hall", Func<float, float, bool>? omitNav = null) =>
         BuildHall(name, omitNav, width: ChairHallX, depth: ChairHallY);
 
-    /// <summary>The standard hall; with <paramref name="pitX"/> its floor leaves out that band of x (a pit with nothing below).</summary>
+    /// <summary>The standard hall; with <paramref name="pitX"/> or <paramref name="pitY"/> its floor leaves out that band (a pit with nothing below).</summary>
     public FixtureRoom BuildHall(string name = "Hall", Func<float, float, bool>? omitNav = null, (float From, float To)? pitX = null, bool outsideDoor = true,
-                                 float width = HallX, float depth = HallY, Action<NavShape>? addNav = null)
+                                 float width = HallX, float depth = HallY, Action<NavShape>? addNav = null, (float From, float To)? pitY = null)
     {
         Width = width; Depth = depth;
         var hall = L(F.Room(name));
         var m = F.Master;
         if (pitX is { } pit) { m.Floor(hall, 0, 0, pit.From, depth); m.Floor(hall, pit.To, 0, width, depth); }
+        else if (pitY is { } cut) { m.Floor(hall, 0, 0, width, cut.From); m.Floor(hall, 0, cut.To, width, depth); }
         else m.Floor(hall, 0, 0, width, depth);
         m.Wall(hall, new Vector2(0, 0), new Vector2(width, 0));
         m.Wall(hall, new Vector2(width, 0), new Vector2(width, depth));
@@ -265,7 +266,7 @@ public sealed partial class Scene : IDisposable
         ? new AccessMeshFacts(m.Collision.Select(b => new AccessBox(b.Min, b.Max, b.Layer) { Filter = b.Filter }).ToList(),
                               m.Triangles.Select(t => new AccessTriangle(t.A, t.B, t.C, t.Layer)).ToList(),
                               m.Entries.Select(e => new FurnitureEntry(e.Offset, e.Heading, e.Animation, e.EntryPoints)).ToList(),
-                              m.Complete, m.Provider)
+                              m.Complete, m.Provider) { DoorPoses = m.DoorPoses }
         : null;
 
     public static AccessReceipt Receipt(AccessCheckResult r, AccessProgramState state = AccessProgramState.Ran, string setup = MovementSetup.OrdinaryName,

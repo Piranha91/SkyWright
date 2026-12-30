@@ -100,6 +100,7 @@ public sealed partial class AccessNpcGround
     IReadOnlyList<(NavGraph.TriRef Tri, float From, float To)>? Line(Vector3 a, Vector3 b)
     {
         WayWork = WayWork with { Lines = WayWork.Lines + 1 };
+        if (RememberWays && _asStored is { } room) return room.Line(a, b);
         if (RememberWays && _lines.TryGetValue((a, b), out var known)) return known;
         WayWork = WayWork with { LinesMade = WayWork.LinesMade + 1 };
         var to = Underfoot(b).Tris; var made = Line(a, Underfoot(a).Tris, b, to.Contains);
@@ -195,6 +196,15 @@ public sealed partial class AccessNpcGround
     /// The search is not exact: a way less long than all of them may exist. None where the navmesh does not join the two. <paramref name="every"/>: no way is left out before the last, for a test to
     /// compare with.</summary>
     internal IReadOnlyList<IReadOnlyList<Vector3>> ShortWays(Vector3 a, Vector3 b, int? except, bool every = false)
+    {
+        if (every || !RememberWays) return ShortWaysSought(a, b, every);
+        // the navmesh alone answers, and it is the same whatever position the room's doors are in: the room's own ground keeps the answer for all of them
+        if (_asStored is { } room) return room.ShortWays(a, b, except);
+        return _shortWays.TryGetValue((a, b), out var known) ? known : _shortWays[(a, b)] = ShortWaysSought(a, b, every);
+    }
+    readonly Dictionary<(Vector3, Vector3), IReadOnlyList<IReadOnlyList<Vector3>>> _shortWays = new();
+
+    IReadOnlyList<IReadOnlyList<Vector3>> ShortWaysSought(Vector3 a, Vector3 b, bool every)
     {
         WaysSought++; int settled = WayPlaces; WayWork = WayWork with { Sought = WayWork.Sought + 1 };
         if (Underfoot(a).Tris.Count == 0 || Underfoot(b).Tris is not { Count: > 0 } goal) { WaysOffNavmesh++; return []; }
@@ -319,6 +329,8 @@ public sealed partial class AccessNpcGround
     {
         WayWork = WayWork with { Pieces = WayWork.Pieces + 1 };
         if (RememberWays && _pieces.TryGetValue((a, b, except), out var known)) return known;
+        // what stands on it is the same in the room's own ground where no moved solid comes near it
+        if (RememberWays && SameLine(a, b)) return _pieces[(a, b, except)] = _asStored!.AcrossPiece(a, b, except);
         WayWork = WayWork with { PiecesMade = WayWork.PiecesMade + 1 };
         var met = new List<(int, float, float)>(); float length = Vector2.Distance(new(a.X, a.Y), new(b.X, b.Y));
         var on = Line(a, b);

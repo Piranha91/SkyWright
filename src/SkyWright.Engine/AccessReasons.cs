@@ -4,9 +4,12 @@ namespace SkyWright.Engine;
 /// it has; a count by reason says whether it goes by the use's first reason or by all of them.</summary>
 public static class AccessReasons
 {
-    /// <summary>The outcome's own reason and then those that would also withhold it, in the order a walk meets them; empty for a settled outcome.</summary>
+    /// <summary>The outcome's own reason and then those that would also withhold it, in the order a walk meets them; empty for a settled outcome. The door positions they were found in are no reason (<see cref="Limit"/>).</summary>
     public static IReadOnlyList<AccessWithheld> Of(AccessOutcome outcome) =>
-        outcome.Reason is { } first ? [new AccessWithheld(outcome.Step, first), .. outcome.AlsoWithheldBy] : [];
+        outcome.Reason is { } first ? [new AccessWithheld(outcome.Step, first), .. outcome.AlsoWithheldBy.Where(w => !AccessDoorPoseWords.IsLimit(w.Reason))] : [];
+
+    /// <summary>What the outcome says of the door positions its reasons were found in (<see cref="AccessDoorPoseWords.IsLimit"/>): a note on them and no further reason, so it is in no count; null where it says nothing.</summary>
+    public static NotAssessedReason? Limit(AccessOutcome outcome) => outcome.AlsoWithheldBy.Select(w => w.Reason).FirstOrDefault(AccessDoorPoseWords.IsLimit);
 
     /// <summary>Per kind of reason, how many uses name it first and how many name it at all, most common first.</summary>
     public static IReadOnlyList<(NotAssessedCode Code, int First, int All)> Counts(IEnumerable<AccessUseResult> uses)
@@ -52,13 +55,13 @@ public static class AccessReasons
         if (NotLookedPast(uses, made) is { } past) page.Append(FormattableString.Invariant($"\nNot settled: {uses.Count(u => Of(u.Outcome).Count > 0):N0} uses. {past}\n"));
         page.Append("\n| room | use | reason | step | said |\n|---|---|---|---|---|\n");
         // one actor's packages for one place are one thing to mend: where they are answered alike they are said once, with every package's name
-        foreach (var same in uses.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, u.WalkedPastHeadRoom, Said: string.Join("\n", Of(u.Outcome).Select(r => $"{r.Reason.Code} {r.Step} {r.Reason.Sentence}")))))
+        foreach (var same in uses.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, u.WalkedPastHeadRoom, Said: string.Join("\n", Of(u.Outcome).Select(r => $"{r.Reason.Code} {r.Step} {r.Reason.Sentence}").Append(Limit(u.Outcome)?.Sentence)))))
         {
             var u = same.First();
             string by = By(same);
             var all = Of(u.Outcome);
             for (int i = 0; i < all.Count; i++)
-                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {by} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)}{(i == all.Count - 1 && u.WalkedPastHeadRoom == false ? " " + SkippedPast : "")} |\n"));
+                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {by} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)}{(i == all.Count - 1 && Limit(u.Outcome) is { } limit ? " " + Cell(limit.Sentence) : "")}{(i == all.Count - 1 && u.WalkedPastHeadRoom == false ? " " + SkippedPast : "")} |\n"));
         }
         return page.ToString();
     }

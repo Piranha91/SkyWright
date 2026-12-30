@@ -418,8 +418,12 @@ sealed partial class NpcAccessRun
                 }
                 bool before = Touch(gb, rb.Index, prevReach, AccessPass.Strict) || Touch(ga, ra.Index, prevReach, AccessPass.Strict);
                 bool now = Touch(ga, ra.Index, combReach, AccessPass.Generous) || Touch(gb, rb.Index, combReach, AccessPass.Generous);
-                if (ra.Position != rb.Position || ra.Rotation != rb.Rotation || ra.Scale != rb.Scale || ra.Base != rb.Base || opensNow.Contains(ra.Index) != openedThen.Contains(rb.Index))
-                    Add(new RepairUnit(RepairUnitKind.PlacedReference, k.ToString(), ra.Plugin, UndoKind.ReferencePutBack, comb.Name(k)), before, now);
+                bool elsewhere = ra.Position != rb.Position || ra.Rotation != rb.Rotation || ra.Scale != rb.Scale || ra.Base != rb.Base, opens = opensNow.Contains(ra.Index), other = opens != openedThen.Contains(rb.Index);
+                if (elsewhere || other)
+                    Add(new RepairUnit(RepairUnitKind.PlacedReference, k.ToString(), ra.Plugin, UndoKind.ReferencePutBack, comb.Name(k))
+                    {
+                        Door = !other || ra.Base != rb.Base ? null : elsewhere ? opens ? AccessDoorChange.MovedAndStartsOpen : AccessDoorChange.MovedAndStartsClosed : opens ? AccessDoorChange.StartsOpen : AccessDoorChange.StartsClosed,
+                    }, before, now);
                 if (ra.Base != rb.Base) continue;   // another object in its place: the placement is the change
                 if (ra.Base is { } bk && ra.BasePlugin != rb.BasePlugin && ra.BasePlugin is { } bp)
                     Add(new RepairUnit(RepairUnitKind.BaseRecord, bk.ToString(), bp, UndoKind.BaseRecordBackToBaseline, "the base record of " + comb.Name(k)), before, now);

@@ -38,10 +38,10 @@ public sealed partial class FixturePlugin
         return new FixtureRef(r.FormKey, doorBase, room, at, yaw);
     }
 
-    /// <summary>Say in this plugin whether an existing placed door starts open (an override of it with nothing else changed).</summary>
-    public void StartsOpen(FixtureRef door, bool open)
+    /// <summary>Say in this plugin whether an existing placed door starts open (an override of it with nothing else changed, or with a move <paramref name="to"/> another place).</summary>
+    public void StartsOpen(FixtureRef door, bool open, Vector3? to = null)
     {
-        var r = Ref(door.Key, door.Base, door.Position, door.Yaw, 1);
+        var r = Ref(door.Key, door.Base, to ?? door.Position, door.Yaw, 1);
         r.IsOpenByDefault = open;
         Cell(door.Room!).Persistent.Add(r);
     }

@@ -147,6 +147,9 @@ public sealed record AccessDoorFacts(int Ref, bool OpenByDefault, AccessLockReco
     /// <summary>Whom the reference's own record names as its owner; null where it names nobody, and where <see cref="OwnerRead"/> says it was not read.</summary>
     public FormKey? Owner { get; init; }
     public bool OwnerRead { get; init; }
+
+    /// <summary>The door was put where its record says it stands open after a load, or in one of the positions in question; false: it stands as its model stores it.</summary>
+    public bool Moved { get; init; }
 }
 
 /// <summary>One allowed entry of a seat in the world: the marker's index, world point, world heading (compass radians), the
@@ -189,6 +192,12 @@ public sealed class AccessScene
     public required IReadOnlyList<AccessUnreadShape> Unread { get; init; }
     /// <summary>The objects whose presence the records do not decide and that could change what an NPC can do here, those the scene holds and those it leaves out.</summary>
     public IReadOnlyList<AccessUndecidedRef> Undecided { get; init; } = [];
+    /// <summary>The doors that start open and whose position is not settled. This scene has each in its first.</summary>
+    public IReadOnlyList<AccessDoorQuestion> DoorsInQuestion { get; init; } = [];
+    /// <summary>The doors that stand in all their positions at once here (<see cref="AccessDoorWorld.Every"/>): solids, and never a step or a floor.</summary>
+    public IReadOnlySet<int> InEveryPosition { get; init; } = new HashSet<int>();
+    /// <summary>The same room with those doors standing as a world has them.</summary>
+    internal Func<AccessDoorWorld, AccessScene>? Standing { get; init; }
     /// <summary>Every shape read for this scene: path, provider, content hash (the configuration identity's inputs).</summary>
     public IEnumerable<(string Path, string? Provider, string? Sha256)> ShapesRead =>
         Refs.Where(r => r.Shape == AccessShapeState.Read).Select(r => (r.ModelPath!, r.Provider, r.ContentSha256)).Distinct();
@@ -209,8 +218,12 @@ public static class AccessSceneBuilder
                                  string MarkerRefusal = "no measurement");
 
     public static AccessScene Build(FormKey cell, string view, IReadOnlyList<AccessSceneInputRef> refs, IReadOnlyList<AccessViewNavmesh> navmeshes,
-                                    IReadOnlyList<string> borderMismatch, AccessShapeSource shapes, Options o)
+                                    IReadOnlyList<string> borderMismatch, AccessShapeSource shapes, Options o) => Build(cell, view, refs, navmeshes, borderMismatch, shapes, o, null);
+
+    static AccessScene Build(FormKey cell, string view, IReadOnlyList<AccessSceneInputRef> refs, IReadOnlyList<AccessViewNavmesh> navmeshes,
+                             IReadOnlyList<string> borderMismatch, AccessShapeSource shapes, Options o, AccessDoorWorld? world)
     {
+        var questions = new List<AccessDoorQuestion>();
         var outRefs = new List<AccessSceneRef>();
         var tris = new List<AccessWorldTriangle>();
         var floors = new FloorField();
@@ -250,7 +263,7 @@ public static class AccessSceneBuilder
             if (!input.Present) continue;
             int idx = outRefs.Count;
             var state = AccessShapeState.NotAShape; string? path = null, provider = null, sha = null; var layers = new List<string>();
-            AccessMeshFacts? facts = null;
+            AccessMeshFacts? facts = null; bool moved = false;
             var rot = SpatialOverlap.RefrRotation(r.Rotation);
             var pos = new Vector3(r.Position.X, r.Position.Y, r.Position.Z);
             Vector3 W(Vector3 m) => Vector3.Transform(m * r.Scale, rot) + pos;
@@ -281,8 +294,19 @@ public static class AccessSceneBuilder
                     if (read.Facts is { } f && read.UnreadWhy is null)
                     {
                         state = AccessShapeState.Read; facts = f;
-                        foreach (var box in f.Collision) { layers.Add(box.Layer); AddBox(tris, idx, box, W); }
-                        foreach (var t in f.Triangles) { layers.Add(t.Layer); tris.Add(new AccessWorldTriangle(W(t.A), W(t.B), W(t.C), idx, t.Layer)); }
+                        IReadOnlyList<IReadOnlyList<AccessTriangle>?> stands = [null];
+                        if (role == AccessRefRole.Door && r.OpenByDefault)
+                        {
+                            var (poses, question) = AccessDoorStand.Of(idx, input, f);
+                            if (question is not null) questions.Add(question);
+                            stands = question is { Bounded: true } && world is { Every: true } ? poses : [poses[world is null ? 0 : Math.Min(world.Pick.GetValueOrDefault(r.FormKey), poses.Count - 1)]];
+                            moved = stands is [not null];
+                        }
+                        foreach (var pose in stands)
+                        {
+                            if (pose is null) foreach (var box in f.Collision) { layers.Add(box.Layer); AddBox(tris, idx, box, W); }
+                            foreach (var t in pose ?? f.Triangles) { layers.Add(t.Layer); tris.Add(new AccessWorldTriangle(W(t.A), W(t.B), W(t.C), idx, t.Layer)); }
+                        }
                         if (!f.CollisionComplete)
                             unread.Add(AccessUnreadShape.Of(idx, read.Path, "part of its collision could not be read", b));
                     }
@@ -296,7 +320,7 @@ public static class AccessSceneBuilder
 
             if (r.CollisionLayerIndex is { } li && o.Layers.TryGet(li, out var layerRow) && layerRow.NavmeshObstacle)
                 navcuts.Add(new AccessNavcut(idx, li, WorldBox(tris, idx, r, b)));
-            var says = new AccessDoorFacts(idx, r.OpenByDefault, input.Lock) { Owner = input.Owner, OwnerRead = input.OwnerRead };
+            var says = new AccessDoorFacts(idx, r.OpenByDefault, input.Lock) { Owner = input.Owner, OwnerRead = input.OwnerRead, Moved = moved };
             if (role == AccessRefRole.LoadDoor && r.Teleport is { } tp)
                 loadDoors.Add(new AccessLoadDoorFacts(idx, tp.Door, tp.Arrival, tp.Rotation, input.Lock) { Record = says });
             if (role == AccessRefRole.Door) doors.Add(says);
@@ -308,7 +332,9 @@ public static class AccessSceneBuilder
         }
 
         // floors: each reference's actor-solid triangles, as one column index per reference (FloorField's own form)
-        foreach (var g in tris.Select((t, i) => (t, i)).Where(x => o.ActorSolidLayer(x.t.Layer)).GroupBy(x => x.t.Owner))
+        // a door that stands in all its positions at once is no floor in any of them: what holds a body up must be there however the door stands
+        var afloat = world is { Every: true } ? questions.Where(q => q.Bounded).Select(q => q.Ref).ToHashSet() : [];
+        foreach (var g in tris.Select((t, i) => (t, i)).Where(x => o.ActorSolidLayer(x.t.Layer) && !afloat.Contains(x.t.Owner)).GroupBy(x => x.t.Owner))
         {
             var v = new List<Vector3>(); var ix = new List<int>(); var box = Aabb.Empty;
             foreach (var (t, _) in g) { foreach (var p in new[] { t.A, t.B, t.C }) { ix.Add(v.Count); v.Add(p); box = box.Add(p); } }
@@ -320,7 +346,8 @@ public static class AccessSceneBuilder
         {
             Cell = cell, View = view, Refs = outRefs, Collision = new AccessCollisionIndex(tris), Floors = floors, Navmeshes = navmeshes,
             NavmeshBorderMismatch = borderMismatch, Navcuts = navcuts, Markers = markers, LoadDoors = loadDoors, Doors = doors, Seats = seats,
-            Idles = idles, Actors = actors, Unread = unread, Undecided = undecided,
+            Idles = idles, Actors = actors, Unread = unread, Undecided = undecided, DoorsInQuestion = questions, InEveryPosition = afloat,
+            Standing = questions.Any(q => q.Bounded) ? w => Build(cell, view, refs, navmeshes, borderMismatch, m => cache.TryGetValue(m, out var known) ? known : shapes(m), o, w) : null,
         };
     }
 

@@ -3,6 +3,7 @@ using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Findings;
 using SkyWright.Engine.Tests.Access.Contracts;
 using SkyWright.TestKit;
 using Xunit;
@@ -49,6 +50,29 @@ public class AccessNamedWalkTests
         Assert.Equal($"{head} {name} owns {h.S.Name(h.Chair)}. The walk of {name} from {place} is not assessed: {one.Why!.Sentence}", u.Headline);
         Assert.Contains(OpenCount + " 1,", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u]))); Assert.StartsWith("NPC uses tried 1, settled 0, ", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u])));
         Assert.Contains(u.Headline!, AccessStanding.Page(r.Uses)); Assert.Equal(r.Uses.Count(x => AccessStanding.Settled(x)), r.Coverage.Single().Judged); Assert.False(AccessStanding.Settled(u));
+    }
+
+    /// <summary>The owner's cellar has no way out, and in it a door whose open position is not settled. The hall's own use is clear; that no way was found for the owner holds for the position the door was judged in, and that is said
+    /// wherever the walk is: beside the use, in what the result does not cover, in the saved result opened again and at a recheck, the same with a row of the owner's own (<paramref name="row"/>).</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void What_was_found_of_a_named_walk_in_one_position_of_a_door_is_said_with_that_position(bool row)
+    {
+        const string position = " The door may stand differently after loading, which could change the route.";
+        using var h = new Hall("Nwl" + (row ? "a" : "b"), float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+        var cellar = Cellar(h, door: false); var npc = h.Person("NordRace o"); var owner = h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); AccessPossibleNpcsTests.Own(h, npc);
+        if (row) h.Record(npc).Packages.Add(new FormLink<IPackageGetter>(h.S.F.Npc("Carrier", h.Chair).Packages[0]));
+        h.M.DoorOf(cellar, h.S.F.DoorWith("Leaf", AccessDoorPoseTests.Door((new(-4, -4, 600), new(4, 4, 700)), (new(-4, -4, 600), new(4, 4, 700)), (new(-4, -4, 800), new(4, 4, 900)))), new(280, 250, 0), 0, true);
+        h.AskAll(); var r = NpcAccessCheck.Run(h.S.Input(Cal.Test, [h.M, h.Bar])); var u = RoomsOwn(h, r); var one = Assert.Single(u.NamedElsewhere);
+        Assert.Equal((AccessOutcomeKind.Accessible, AccessOutcomeKind.NotAssessed, row, "judged open"), (u.Outcome.Kind, one.Outcome, one.OwnRow, one.FoundIn?.Parts["stands"]));
+        Assert.Contains(position, u.Headline, StringComparison.Ordinal);
+        Assert.Contains(position, Assert.Single(u.Covers, c => c.Contains(" owns ", StringComparison.Ordinal)), StringComparison.Ordinal);
+        if (row) Assert.Equal(one.FoundIn, AccessDoorPoseWords.FoundIn(r.Uses.Single(x => x.Use.ActorOrClass == owner.Key.ToString()).Outcome));
+        var read = AccessJoinFile.Read(AccessJoinFile.Write(AccessNamedWalkCase.Saved(AccessNamedWalkCase.Of(u)))); Assert.Null(read.Refusal);
+        Assert.Contains(position, Assert.Single(read.Saved!.Join.ClearInRoom!).Words, StringComparison.Ordinal);
+        Assert.Contains(position, AccessJson.Read<AccessUseResult>(AccessJson.Write(u)).Headline, StringComparison.Ordinal);
+        var before = AccessNamedWalkCase.Saved(r with { BaseAnswers = [], Uses = [u with { Outcome = new(AccessOutcomeKind.Lost, AccessStep.OnTheWay), NamedElsewhere = [], Covers = [] }] }).Join;
+        var again = Assert.Single(AccessRecheck.Of(before, r, null).Members); Assert.True(again.Words.Contains(position, StringComparison.Ordinal), again.Words);
     }
 
     /// <summary>The owner's cellar has a door to the hall, and no package sends the owner anywhere. Scanned, the way is clear and the clearance is full, with no word that the owner takes it. Left out of the scan,

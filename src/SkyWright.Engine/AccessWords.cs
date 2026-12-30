@@ -81,6 +81,8 @@ public sealed class AccessWords
         UndoKind.NavmeshBackToBaseline => $"{Its(_names.Mod(u.Plugin))} navmesh edit",
         UndoKind.NavmeshRemoved => $"the navmesh added by {_names.Mod(u.Plugin)}",
         UndoKind.ReferenceRemoved => _names.NamedByPlugin(u.FormKey, u.Plugin) ? _names.Object(u.FormKey) : $"{_names.Object(u.FormKey)} added by {_names.Mod(u.Plugin)}",
+        UndoKind.ReferencePutBack when u.Door is { } door => $"{Its(_names.Mod(u.Plugin))} " + (door is AccessDoorChange.StartsOpen or AccessDoorChange.StartsClosed ? $"change that makes {_names.Object(u.FormKey)} start " : $"move of {_names.Object(u.FormKey)} and its change that makes the door start ")
+            + (door is AccessDoorChange.StartsOpen or AccessDoorChange.MovedAndStartsOpen ? "open" : "closed"),
         UndoKind.ReferencePutBack => $"{_names.Object(u.FormKey)} moved by {_names.Mod(u.Plugin)}",
         UndoKind.ReferenceRestored => $"{Its(_names.Mod(u.Plugin))} removal of {_names.Object(u.FormKey)}",
         UndoKind.EnableParentRestored => $"{Its(_names.Mod(u.Plugin))} change to when {_names.Object(u.FormKey)} is switched on",
@@ -96,7 +98,7 @@ public sealed class AccessWords
     string Undo(RepairUnit u) => u.Undo switch
     {
         UndoKind.NavmeshRemoved or UndoKind.ReferenceRemoved => $"remove {Change(u)}",
-        UndoKind.ReferencePutBack => $"put back {Change(u)}",
+        UndoKind.ReferencePutBack when u.Door is null => $"put back {Change(u)}",
         _ => $"undo {Change(u)}",
     };
 
@@ -239,6 +241,7 @@ public sealed class AccessWords
     {
         var likely = u.Repairs.Where(r => r.Strength == RepairStrength.Likely && r.Unknown is not null).OrderBy(r => string.Join("\n", r.Units.Select(x => x.Identity)), StringComparer.Ordinal).FirstOrDefault();
         string why = likely is not null ? $"The approach may be clear again once you {Condition([likely.Units])}. {_names.Plain(likely.Unknown!)}"
+            : u.Search?.LeftUntried is { } left ? _names.Plain(left) + (u.Search.StoppedAt is { } at ? " " + _names.Plain(at) : "")
             : u.Search?.StoppedAt is { } stopped ? _names.Plain(stopped)
             : u.Search?.NotIsolatedAmong is { } n ? $"The scan stopped at its limit before it could tell which of {n} changes on the way blocks it."
             : u.Search?.UntestedUndos.FirstOrDefault() is { } untested ? _names.Plain(untested)
@@ -396,7 +399,7 @@ public sealed class AccessWords
         if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
         // the groups are those of each interaction's first reason
-        bool further = j.NotSettled.Any(u => u.Outcome.AlsoWithheldBy.Count > 0);
+        bool further = j.NotSettled.Any(u => AccessReasons.Of(u.Outcome).Count > 1);
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    KeepAccess(),
                    open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, further ? "main reason" : "reason")} listed with {(open == 1 ? "it" : "them")}.{(further ? " Any further reason is listed with its object." : "")}"
@@ -632,7 +635,7 @@ public sealed class AccessWords
 
     /// <summary>"removing A and B together", with the word for what each change was.</summary>
     static string Undoing(IReadOnlyList<RepairUnit> units, Func<RepairUnit, string> name) =>
-        And([.. units.OrderBy(u => u.Identity, StringComparer.Ordinal).GroupBy(u => u.Undo switch { UndoKind.NavmeshRemoved or UndoKind.ReferenceRemoved => "removing", UndoKind.ReferencePutBack => "putting back", _ => "undoing" })
+        And([.. units.OrderBy(u => u.Identity, StringComparer.Ordinal).GroupBy(u => u.Undo switch { UndoKind.NavmeshRemoved or UndoKind.ReferenceRemoved => "removing", UndoKind.ReferencePutBack when u.Door is null => "putting back", _ => "undoing" })
             .Select(g => $"{g.Key} {And([.. g.Select(name)])}")]) + (units.Count > 1 ? " together" : "");
 
     /// <summary>The answer of interactions that read the same, said once: one alone in its own sentence, several with how many there are of what.</summary>
