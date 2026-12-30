@@ -182,6 +182,80 @@ public class AccessNamedWalkJoinTests
         Assert.EndsWith($" It is clear inside its room only: {Limit} the interaction.", Assert.Single(likely.Warnings).Words, StringComparison.Ordinal);
     }
 
+    /// <summary>A door that is open again is not the way of a user who starts in the room and did not get there: the interaction and the warning say so, and a file that names no such user where it says there is one is refused.</summary>
+    [Fact]
+    public void A_way_open_again_from_a_door_is_not_said_to_be_that_of_a_user_who_starts_in_the_room()
+    {
+        const string Limit = "no way was confirmed for a user who starts in the room, as said with", Not = "a person the records identify as a user was not checked or whom they send there was not read in full, or ";
+        var wall = Ref("000B01", "Wall.esp"); ResultBuilder.Rep By() => new([wall], Restores: [Blocks(wall)]); var now = Short(Alone, AccessStartGap.NoWayFound, 1);
+        AccessRecheckResult Answer(ResultBuilder was, params AccessUseResult[] its) => AccessJoinStep.Recheck(AccessJoinFile.Write(Saved(There(was))), File(Of(its)), NoPlayer, names: Names).Saved!.Recheck;
+        var one = Answer(ResultBuilder.Npcs().Lost(Use(Alone), By()), now);
+        Assert.Equal("NPCs can walk to SweepIdleMarker in Four Shields Tavern again. The approach is clear from a door of this room. It was not shown to be clear from the starting point in it that a levelled list may fill. "
+            + "The records send whoever a levelled list may place at reference 0000F001 in Skyrim.esm in this room to SweepIdleMarker, and no way to SweepIdleMarker was found from there.", Assert.Single(one.Members).Words);
+        Assert.EndsWith($" It is clear inside its room only: {Limit} the interaction.", Assert.Single(one.Warnings).Words, StringComparison.Ordinal);
+        Assert.EndsWith($" 2 of them are clear inside their room only: {Not}{Limit} each.", Assert.Single(Answer(ResultBuilder.Npcs().Lost(Use(Alone), By()).Lost(Use(Clear), By()), now, ForUsersNotJudged(Clear)).Warnings).Words, StringComparison.Ordinal);
+        Assert.EndsWith($" It is clear inside its room only: {Limit} the interaction.", Assert.Single(Answer(ResultBuilder.Npcs().Lost(Use(Alone), new Rep([wall], Likely: true)), now).Warnings).Words, StringComparison.Ordinal);
+        var saved = Saved(Of(now)); Assert.Null(AccessJoinFile.TotalsDisagreement(saved, Names));
+        saved = saved with { Join = saved.Join with { ClearInRoom = [Assert.Single(saved.Join.ClearInRoom!) with { NotReaching = [] }] } };
+        Assert.Equal("The saved result lists SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm) as clear inside its room only, but does not say which of its users did not get there. It was changed or is damaged; scan the same mods again.", AccessJoinFile.TotalsDisagreement(saved, Names));
+    }
+
+    /// <summary>A use with a user who was not judged or did not get there is answered in part wherever it is counted: the check's own line, its page and the joined count agree, also where a named NPC's walk is blocked besides.</summary>
+    [Fact]
+    public void A_use_with_a_limit_on_its_users_is_counted_as_settled_nowhere()
+    {
+        var both = Short(Both, AccessStartGap.NoWayFound, 1) with { NamedElsewhere = [Faida(Both)] }; var r = Of(InRoom(Clear), Short(Alone, AccessStartGap.NoWayFound, 1), ForUsersNotJudged(Own), both, InRoom(Blocked, Faida(Blocked)));
+        var line = AccessStanding.Coverage(r.Uses); Assert.Equal((2, 3), (line.Judged, line.SetAside.GetValueOrDefault(AccessStanding.Limited))); Assert.Equal([AccessStanding.Limited], line.SetAside.Keys);
+        Assert.Equal($"NPC uses tried 5, settled 2 ({AccessStanding.Blocked} 1), {AccessStanding.Limited} 3, not settled 0", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes(r.Uses)));
+        var j = Saved(r).Join; Assert.Equal(3, j.ClearInRoom!.Count(c => c.Users is not null || c.NotReaching is not null));
+        Assert.StartsWith("The approach was measured clear for 1 NPC interaction; ", j.Words!.KeepAccess, StringComparison.Ordinal); Assert.Contains(" 3 other NPC interactions were measured clear from the starts in their room, while ", j.Words.KeepAccess, StringComparison.Ordinal);
+        Assert.Contains(" 1 other NPC interaction was measured clear inside its room, while the walk of an NPC who owns the object or is named for it is blocked", j.Words.KeepAccess, StringComparison.Ordinal);
+        string page = AccessStanding.Page(r.Uses); int at = page.IndexOf("## Uses that work for the room's NPCs, while a person the records identify", StringComparison.Ordinal); Assert.True(at > 0); Assert.Contains($" {Both} ", page[at..], StringComparison.Ordinal); Assert.DoesNotContain($" {Both} ", page[..at], StringComparison.Ordinal);
+    }
+
+    /// <summary>A check's own result whose starts say one thing and another of one use gives no words: it is refused in one sentence, by the join, by a recheck and as an earlier result, and nothing it holds is counted clear.</summary>
+    [Theory]
+    [InlineData("no list of what stands at the starts", "does not say of every start for SweepIdleMarker who stands there and whether that start gets there")]
+    [InlineData("no list of the starts that did not get there", "does not say of every start for SweepIdleMarker who stands there and whether that start gets there")]
+    [InlineData("no number of the NPCs", "does not say of every start for SweepIdleMarker who stands there and whether that start gets there")]
+    [InlineData("a start that is not known to be there", "does not say of every start for SweepIdleMarker who stands there and whether that start gets there")]
+    [InlineData("what stands at one twice", "lists the same start for SweepIdleMarker twice")] [InlineData("one that got there twice", "lists the same start for SweepIdleMarker twice")] [InlineData("one that did not twice", "lists the same start for SweepIdleMarker twice")]
+    [InlineData("one on both lists", "says of one start that it gets to SweepIdleMarker, and also that it does not")]
+    [InlineData("a user twice", "does not name exactly the users of SweepIdleMarker who start in its room and did not get there")] [InlineData("no list of users", "does not name exactly the users of SweepIdleMarker who start in its room and did not get there")] [InlineData("another start than the user's", "does not name exactly the users of SweepIdleMarker who start in its room and did not get there")]
+    [InlineData("an empty place among those that did not", "does not say of every start for SweepIdleMarker who stands there and whether that start gets there")] [InlineData("an empty place among the users", "lacks a part of an interaction")]
+    [InlineData("a user on neither", "does not name exactly the users of SweepIdleMarker who start in its room and did not get there")] [InlineData("a user with another reason", "does not name exactly the users of SweepIdleMarker who start in its room and did not get there")] [InlineData("no user", "does not name exactly the users of SweepIdleMarker who start in its room and did not get there")]
+    [InlineData("a result that is not clear", "lists starts that did not get to SweepIdleMarker beside a result that is no clear way for the NPCs of its room")]
+    public void A_result_whose_starts_contradict_each_other_is_refused_before_anything_is_said(string how, string wrong)
+    {
+        var four = From(Alone, 0, 4, 0, 0, 0) with { NamedElsewhere = [] }; var short1 = Short(Alone, AccessStartGap.NoWayFound, 1); var not = short1.NotReachedFrom!; var user = short1.UsersNotReaching!;
+        var two = Short(Alone, AccessStartGap.NoWayFound, 2); two = two with { Users = two.Users! with { People = [two.Users!.People[0]] }, UsersNotReaching = [two.UsersNotReaching![0]] };
+        var u = how switch
+        {
+            "no list of what stands at the starts" => four with { StartsNotOneNpc = null },
+            "no list of the starts that did not get there" => Short(Alone, AccessStartGap.NoWayFound, 0, "Ildene") with { NotReachedFrom = null },
+            "no number of the NPCs" => From(Alone, 2, 0, 0, 0, 0) with { SpeaksFor = null, SpeaksForNotRead = null },
+            "a start that is not known to be there" => four with { StartsNotOneNpc = [.. four.StartsNotOneNpc!, new("00C001:Skyrim.esm", AccessStartFill.Nobody)] },
+            "what stands at one twice" => four with { StartsNotOneNpc = [.. four.StartsNotOneNpc!, four.StartsNotOneNpc![0]] },
+            "one that got there twice" => four with { ReachedFrom = [.. four.ReachedFrom, four.ReachedFrom[0]] },
+            "one that did not twice" => short1 with { NotReachedFrom = [.. not, not[0] with { Gap = AccessStartGap.NoPlace }] },
+            "a user twice" => short1 with { UsersNotReaching = [.. user, user[0]] },
+            "one on both lists" => short1 with { ReachedFrom = [.. short1.ReachedFrom, new(AccessStartKind.PlacedActor, not[0].Subject)] },
+            "a user on neither" => short1 with { UsersNotReaching = [user[0] with { Actor = "00C001:Skyrim.esm" }] },
+            "a user with another reason" => short1 with { UsersNotReaching = [user[0] with { Gap = AccessStartGap.NoPlace }] },
+            "no list of users" => short1 with { UsersNotReaching = null },
+            "another start than the user's" => two with { UsersNotReaching = [two.UsersNotReaching![0] with { Actor = two.NotReachedFrom![1].Subject }] },
+            "an empty place among those that did not" => short1 with { NotReachedFrom = [.. not, null!] },
+            "an empty place among the users" => short1 with { Users = short1.Users! with { People = [null!] } },
+            "no user" => short1 with { UsersNotReaching = [] },
+            _ => short1 with { Outcome = new(AccessOutcomeKind.NotAssessed, AccessStep.Start, NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", "SweepIdleMarker"), ("place", "Four Shields Tavern"))) },
+        };
+        Assert.Null(AccessStanding.Contradiction(Of(four, Short(Clear, AccessStartGap.NoWayFound, 1), two with { Use = Use(Both) }))); var saved = Saved(Of(u)); var npc = saved.Receipts.Single(r => r.Kind == AccessCheckKind.NpcAccess);
+        Assert.Equal(AccessProgramState.Failed, npc.State); Assert.EndsWith($" {wrong}. It was changed or is damaged, so its uses are not in this view; scan the same mods again.", npc.Why, StringComparison.Ordinal);
+        Assert.Empty(saved.Join.ClearInRoom ?? []); Assert.Empty(saved.Join.KeepsAccess); Assert.EndsWith($"its result file {wrong}.", AccessEarlierResult.Of(AccessJson.Write(Of(u))).Why, StringComparison.Ordinal);
+        var wall = Ref("000B01", "Wall.esp"); var again = AccessJoinStep.Recheck(AccessJoinFile.Write(Saved(There(ResultBuilder.Npcs().Lost(Use(Alone), new ResultBuilder.Rep([wall], Restores: [Blocks(wall)]))))), File(Of(u)), NoPlayer, names: Names).Saved?.Recheck;
+        Assert.DoesNotContain(again?.Members ?? [], m => m.State is AccessMemberState.ClearAgain); Assert.DoesNotContain(again?.Warnings ?? [], w => w.Cleared);
+    }
+
     /// <summary>A result that says nobody is tied to an object, and beside it whom the records send there, is taken into no joined file; nor is a file accepted that lists a clear way for users of a kind that has no such limit, or an interaction with both.</summary>
     [Theory] [InlineData(AccessUsersKind.People, false)] [InlineData(AccessUsersKind.NotRead, false)] [InlineData(AccessUsersKind.NotNamed, true)]
     public void Nobody_is_said_only_where_the_users_were_read_and_are_none(AccessUsersKind kind, bool taken)

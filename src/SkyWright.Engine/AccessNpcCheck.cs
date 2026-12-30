@@ -429,7 +429,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         for (int i = 0; i < uses.Count; i++)
             if (NamedElsewhere(all[i], own, i) is { Count: > 0 } named)
                 uses[i] = uses[i] with { Covers = [.. uses[i].Covers, .. LeftOut(all[i], own, named, uses[i])], NamedElsewhere = named };
-        for (int i = 0; i < uses.Count; i++) uses[i] = WithPeopleNotJudged(uses[i], all[i], own);
+        for (int i = 0; i < uses.Count; i++)
+        {
+            // a user who starts in the room was judged with it: a way from a door, or from another NPC's start, is not that user's
+            var u = WithPeopleNotJudged(uses[i], all[i], own); uses[i] = u with { UsersNotReaching = AccessStanding.UsersShort(u, actor => own[(u.Use.Target, u.Use.Action, actor)].Any()) };
+        }
         var coverage = AccessStanding.Coverage(uses);
         var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements(), SwitchesNotRead = Arm(AccessArms.Combined).View?.SwitchesNotRead };
         return input.Base is { } earlier ? answered with { BaseAnswers = Answers(earlier, answered) } : answered;

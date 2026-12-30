@@ -37,6 +37,15 @@ public static class AccessNamedWalkCase
     /// <summary>A marker the room's NPCs reach, beside what is known of <paramref name="named"/>.</summary>
     public static AccessUseResult InRoom(string target, params AccessNamedElsewhere[] named) => Result(Use(target), new(AccessOutcomeKind.Accessible, AccessStep.BodyRoomAtEntry), named);
 
+    /// <summary>The same marker clear from one door, with users by the records who start in its room and did not get there: levelled placements, or NPCs of the given names.</summary>
+    public static AccessUseResult Short(string target, AccessStartGap gap, int filled, params string[] names)
+    {
+        var u = From(target, 0, 0, 1, names.Length, filled) with { NamedElsewhere = [] }; var starts = u.NotReachedFrom!.Select(s => s with { Gap = gap }).ToList(); var lists = (u.StartsNotOneNpc ?? []).Select(s => s.Subject).ToHashSet();
+        List<AccessUserNotReaching> them = [.. starts.Select((s, i) => new AccessUserNotReaching(s.Subject, lists.Contains(s.Subject) ? "LCharGuard (01A322:Skyrim.esm)" : $"{names[i]} (0133A{i}:Skyrim.esm)", lists.Contains(s.Subject) ? AccessStartFill.LevelledList : null, gap))];
+        var people = new AccessObjectUsers(AccessUsersKind.People, []) { People = [.. them.Select(p => new AccessPersonUser(p.Actor, p.Name, AccessUserTie.Package, AccessUserWay.Link, AccessAtLoad.On))] };
+        return u with { NotReachedFrom = starts, UsersNotReaching = them, Users = people };
+    }
+
     /// <summary>A marker that is clear for so many NPCs from their own starts, from so many starting points a levelled list fills and from so many doors, and not shown to be for others: the shapes of real interactions, by the marker each is of.</summary>
     public static AccessUseResult From(string target, int npcs, int filled, int doors, int npcsNot, int filledNot)
     {

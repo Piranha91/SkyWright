@@ -104,6 +104,24 @@ public sealed class AccessNamedWalkLinesTests
         Assert.Empty(InRoomOnly(Shown(new("0AAAAA:Skyrim.esm", null))));
     }
 
+    /// <summary>A user who starts in the room and did not get there stands beside the clear way and is counted apart from the full clearances, also of a file opened again; one whom a levelled list places is no certain person.</summary>
+    [Theory]
+    [InlineData(AccessStartGap.NoWayFound, 1, null, "from the starting point in it that a levelled list may fill. The records send whoever a levelled list may place at reference 0000F001 in Skyrim.esm in this room to SweepIdleMarker, and no way to SweepIdleMarker was found from there.")]
+    [InlineData(AccessStartGap.NoWayFound, 2, null, "from any of the 2 starting points in it that a levelled list may fill. The records send whoever a levelled list may place at reference 0000F001 in Skyrim.esm and reference 0000F002 in Skyrim.esm in this room to SweepIdleMarker, and no way to SweepIdleMarker was found from there.")]
+    [InlineData(AccessStartGap.NoPlace, 0, "Ildene", "for the NPC who starts in it. The records identify Ildene as a user of SweepIdleMarker. Ildene starts in this room, and no usable starting point was found there, so no way to SweepIdleMarker was measured from it.")]
+    [InlineData(AccessStartGap.OnlyWithAllowance, 0, "Ildene,Rhiada", "for any of the 2 NPCs who start in it. The records identify Ildene and Rhiada as users of SweepIdleMarker. They start in this room, and the check found a way to SweepIdleMarker from there only when it treated uncertain passages as open.")]
+    [InlineData(AccessStartGap.NotAtTheObject, 0, "A,B,C,D", "for any of the 4 NPCs who start in it. The records identify 4 NPCs who start in this room as users of SweepIdleMarker. For each of them, the way found from there ends near SweepIdleMarker, with the last step not confirmed.")]
+    public void A_user_who_starts_in_the_room_and_did_not_get_there_is_shown_beside_the_count(AccessStartGap gap, int filled, string? names, string then)
+    {
+        foreach (bool reopened in new[] { false, true })
+        {
+            var saved = Saved(Of(InRoom(Clear), Short(Alone, gap, filled, names?.Split(',') ?? []))); if (reopened) saved = AccessJoinFile.Read(AccessJoinFile.Write(saved)).Saved!;
+            var lines = AccessLines.Of(AccessRows.Of(saved) with { Names = Names }, new HashSet<string>(), null, AccessFilter.None);
+            Assert.Equal([(AccessLineKind.NotSettled, "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm): The approach is clear from a door of this room. It was not shown to be clear " + then)], InRoomOnly(lines).Select(l => (l.Kind, l.Text)));
+            Assert.Equal("The approach was measured clear for 1 NPC interaction; the player check did not run. 1 other NPC interaction was measured clear from the starts in its room, while no way was confirmed for a user who starts in the room; it is listed with that limit.", Assert.Single(lines, l => l.Text.Contains("was measured clear for", StringComparison.Ordinal)).Text);
+        }
+    }
+
     /// <summary>The app shows from where it is clear by the starts that got there, whatever the room holds, also of a file opened again.</summary>
     [Theory]
     [InlineData("10E3BD", 0, 0, 1, 7, 8, "from a door of this room. It was not shown to be clear for any of the 7 NPCs who start in it or from any of the 8 starting points in it that a levelled list may fill")]

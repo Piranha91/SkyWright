@@ -191,7 +191,7 @@ internal static partial class SelfTestAccessJoin
         // chair 1 is clear for all, chair 2 has a named walk that is open and chair 3 one that is blocked with the mods
         static string Named()
         {
-            AccessUseResult Beside(string id, AccessNamedElsewhere walk) => Accessible(Chair(AccessCheckKind.NpcAccess, id)) with { NamedElsewhere = [walk], SpeaksFor = 1, SpeaksForNotRead = 0 };
+            AccessUseResult Beside(string id, AccessNamedElsewhere walk) => Accessible(Chair(AccessCheckKind.NpcAccess, id)) with { NamedElsewhere = [walk], SpeaksFor = 1, SpeaksForNotRead = 0, ReachedFrom = [new(AccessStartKind.PlacedActor, "000C09:Base.esm")] };
             AccessNamedElsewhere Of(string id, string name, AccessOutcomeKind outcome, NotAssessedReason? why) => new("000E01:People.esp", name, "sit", id + ":Chairs.esp", "Cellar", true, null, outcome, why);
             return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [Accessible(Chair(AccessCheckKind.NpcAccess, "000A01")),
                 Beside("000A02", Of("000A02", "Olga", AccessOutcomeKind.NotAssessed, NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("object", "FrontDoor"), ("place", "Cellar"), ("target", "000A02:Chairs.esp")))),

@@ -1440,6 +1440,26 @@ public static class AccessSentences
         };
     }
 
+    /// <summary>Beside a clear way: the users by the records who start in the object's own room and did not get there, one sentence for each way they fell short. A starting point that a levelled list may fill is no certain NPC; that no way was found is no
+    /// claim that one is blocked, and a way that only the pass which resolves every unknown in favour of access found is said as that. A starting point is named by its reference.</summary>
+    public static IEnumerable<string> UsersNotReaching(IReadOnlyList<AccessUserNotReaching> them, string target) =>
+        them.GroupBy(p => (Listed: p.Fill == AccessStartFill.LevelledList, How: p.Gap switch
+            {
+                AccessStartGap.NoPlace => $"no usable starting point was found there, so no way to {target} was measured from it",
+                AccessStartGap.NoPlaceForSure => $"the check found a usable starting point there only when it treated uncertain places as open, so no way to {target} was confirmed from it",
+                AccessStartGap.NoWayFound => $"no way to {target} was found from there",
+                AccessStartGap.NotAtTheObject => $"the way found from there ends near {target}, with the last step not confirmed",
+                _ => $"the check found a way to {target} from there only when it treated uncertain passages as open",
+            })).Select(g =>
+        {
+            int n = g.Count(); var names = g.Select(p => p.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(); string many = n.ToString(System.Globalization.CultureInfo.InvariantCulture); bool named = names.Count == n && n <= 3;
+            string where = string.Join(" and ", g.Select(p => AccessNames.Reference(p.Actor) ?? p.Actor).Order(StringComparer.Ordinal));
+            string who = g.Key.Listed ? $"The records send whoever a levelled list may place at {where} in this room to {target}, and"
+                : n == 1 ? $"The records identify {names[0]} as a user of {target}. {names[0]} starts in this room, and"
+                : $"The records identify {(named ? $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}" : $"{many} NPCs who start in this room")} as users of {target}. {(named ? "They start in this room, and" : "For each of them,")}";
+            return $"{who} {g.Key.How}.";
+        });
+
     /// <summary>What is said beside an outcome for something whose users were read and are none.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",

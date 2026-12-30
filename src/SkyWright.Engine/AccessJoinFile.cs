@@ -62,8 +62,9 @@ public static class AccessJoinFile
     /// was chosen does, and so does one whose absence is itself refused in words, as the navmesh states of a change do. 3: what an interaction's outcome rests on is written in full
     /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for). 4: a recheck holds the record of each change that was proved only together with others; one without
     /// them could call such a warning cleared while one of the changes still stood. 5: the pace the results speak for and what an answer about a faction's object rests on are kept with the counts; a file without them
-    /// would be called damaged though no count in it is wrong. 6: the interactions of objects only animals or monsters are sent to are kept apart; a file without them counts them among those not settled or clear.</summary>
-    public const int SchemaVersion = 7;
+    /// would be called damaged though no count in it is wrong. 6: the interactions of objects only animals or monsters are sent to are kept apart; a file without them counts them among those not settled or clear.
+    /// 8: a clear interaction names the users who start in its room and did not get there; a file without them counts it as clear for everyone it speaks for.</summary>
+    public const int SchemaVersion = 8;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
@@ -273,11 +274,12 @@ public static class AccessJoinFile
         const string RoomOnly = "as clear inside its room only";
         string? InRoom()
         {
-            var its = (j.ClearInRoom ?? []).Select(c => (Key: AccessIdentity.Use(c.Use), It: It(c.Use, c.Cell, c.TargetName), Named: c.Open.Concat(c.Blocked).ToList(), Before: c.OpenBefore, c.Users)).ToList(); var keeps = j.KeepsAccess.ToHashSet(AccessIdentity.Same);
+            var its = (j.ClearInRoom ?? []).Select(c => (Key: AccessIdentity.Use(c.Use), It: It(c.Use, c.Cell, c.TargetName), Named: c.Open.Concat(c.Blocked).ToList(), Before: c.OpenBefore, c.Users, c.NotReaching)).ToList(); var keeps = j.KeepsAccess.ToHashSet(AccessIdentity.Same);
             return Twice(its, x => x.Key, x => x.It, RoomOnly)
                 ?? its.Where(x => !keeps.Contains(x.Key)).Select(x => Only(x.It, "not among the interactions measured clear")).FirstOrDefault()
-                ?? its.Where(x => x.Named.Count == 0 && x.Users is null).Select(x => Only(x.It, "names no NPC whose walk is open or blocked")).FirstOrDefault()
+                ?? its.Where(x => x.Named.Count == 0 && x.Users is null && x.NotReaching is null).Select(x => Only(x.It, "names no NPC whose walk is open or blocked")).FirstOrDefault()
                 ?? its.Where(x => x.Users is not (null or AccessUsersKind.People or AccessUsersKind.NotRead)).Select(x => Only(x.It, "does not say what of its users was not judged")).FirstOrDefault()
+                ?? its.Where(x => x.NotReaching is { } them && (them.Count == 0 || !them.All(a => a is not null && AccessIdentity.IsKey(a)) || them.Distinct(AccessIdentity.SameSlot).Count() < them.Count)).Select(x => Only(x.It, "does not say which of its users did not get there")).FirstOrDefault()
                 ?? its.Where(x => !x.Named.Concat(x.Before).All(AccessIdentity.IsKey)).Select(x => Only(x.It, "does not say whose walk is open or blocked")).FirstOrDefault()
                 // each named NPC's walk has one answer: open or blocked
                 ?? its.Select(x => x.Named.GroupBy(n => n, AccessIdentity.SameSlot).FirstOrDefault(g => g.Count() > 1) is { } g ? Only(x.It, $"lists the walk of {names.Actor(g.Last())} more than once") : null).FirstOrDefault(s => s is not null)

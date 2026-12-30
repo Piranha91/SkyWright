@@ -42,6 +42,10 @@ public enum AccessStartFill { LevelledList, NotRead, Nobody }
 
 public sealed record AccessStartNotOneNpc(string Subject, AccessStartFill Fill);
 
+/// <summary>A user by the records who starts in the object's own room and is not among the starts that got there, though the use is clear from another: the placed reference and name, what the start is where it is not that one NPC's own, and how far
+/// the check got from it. It says neither that the walk is blocked nor that anything took it away.</summary>
+public sealed record AccessUserNotReaching(string Actor, string Name, AccessStartFill? Fill, AccessStartGap Gap);
+
 /// <summary>What a named use depends on in one setup (plan 13.4), as the check saves it: the actor, every cell and door on its
 /// walks, the outdoor squares it crosses ("world:x,y") and each walk that could not be followed. It mirrors the harness's
 /// AccessNamedDependency, which the engine cannot reference.</summary>

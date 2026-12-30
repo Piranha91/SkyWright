@@ -131,6 +131,9 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>The placed starts among <see cref="ReachedFrom"/> and <see cref="NotReachedFrom"/> of a clear use that are not one known NPC's own: a place is no certain person. Null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessStartNotOneNpc>? StartsNotOneNpc { get; init; }
 
+    /// <summary>Of a clear use by the room's NPCs, the users by the records who were judged from their own start in the room and did not get there, but for one with a result of its own for this use. Null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessUserNotReaching>? UsersNotReaching { get; init; }
+
     /// <summary>A named use's walk dependencies, per setup (plan 13.4).</summary>
     public IReadOnlyList<AccessWalkDependency> DependsOn { get; init; } = [];
 
@@ -240,29 +243,76 @@ public static class AccessStanding
     /// <summary>The count of the uses whose every walk has an answer, and a named NPC's is that it does not get there.</summary>
     public const string Blocked = "accessible for the room's NPCs while the walk of an owner or another named NPC is blocked";
 
+    /// <summary>The count of the uses that leave out whom the records send there, or do not show that such a user gets there.</summary>
+    public const string Limited = "accessible for the room's NPCs while a user by the records was not judged or was not shown to get there";
+
+    /// <summary>Accessible for the room's NPCs with no named NPC's walk open, while a user by the records was not judged, whom they send was not all read, or a user who starts in the room did not get there.</summary>
+    public static bool IsLimited(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && !IsOpen(u) && (u.Outcome.UsersNotJudged is not null || u.UsersNotReaching is not null);
+
     /// <summary>Accessible for the room's NPCs, with every walk answered, and that of a named NPC who starts elsewhere blocked.</summary>
-    public static bool IsBlocked(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && !IsOpen(u) && u.NamedElsewhere.Any(n => n.IsBlocked);
+    public static bool IsBlocked(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && !IsOpen(u) && !IsLimited(u) && u.NamedElsewhere.Any(n => n.IsBlocked);
 
     /// <summary>Whether the use is answered whole.</summary>
-    public static bool Settled(AccessUseResult u) => u.Outcome.Kind is not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.OnlyCreatures) && !IsOpen(u);
+    public static bool Settled(AccessUseResult u) => u.Outcome.Kind is not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.OnlyCreatures) && !IsOpen(u) && !IsLimited(u);
 
-    /// <summary>The uses by their outcome's kind, those of <see cref="IsOpen"/> under <see cref="Open"/> and those of <see cref="IsBlocked"/> under <see cref="Blocked"/>.</summary>
-    public static IReadOnlyDictionary<string, int> Outcomes(IEnumerable<AccessUseResult> uses) => uses.GroupBy(u => IsOpen(u) ? Open : IsBlocked(u) ? Blocked : u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+    /// <summary>The uses by their outcome's kind, those of <see cref="IsOpen"/> under <see cref="Open"/>, those of <see cref="IsLimited"/> under <see cref="Limited"/> and those of <see cref="IsBlocked"/> under <see cref="Blocked"/>.</summary>
+    public static IReadOnlyDictionary<string, int> Outcomes(IEnumerable<AccessUseResult> uses) => uses.GroupBy(u => IsOpen(u) ? Open : IsLimited(u) ? Limited : IsBlocked(u) ? Blocked : u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
 
     /// <summary>The coverage line of an NPC run.</summary>
     public static AccessCoverage Coverage(IReadOnlyCollection<AccessUseResult> uses) => new("NPC uses", uses.Count(Settled),
         uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count()),
-        new[] { (Name: Open, N: uses.Count(IsOpen)), (Name: Creatures, N: uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures)) }.Where(x => x.N > 0).ToDictionary(x => x.Name, x => x.N));
+        new[] { (Name: Open, N: uses.Count(IsOpen)), (Name: Limited, N: uses.Count(IsLimited)), (Name: Creatures, N: uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures)) }.Where(x => x.N > 0).ToDictionary(x => x.Name, x => x.N));
 
     /// <summary>Whether a use says that no NPC is tied to its object although its users are saved as others than none.</summary>
     internal static bool WronglyNobodys(AccessUseResult u) => u.Outcome.TiedToNobody is not null && u.Users is { Kind: not AccessUsersKind.NotNamed };
+
+    /// <summary>Of a clear use by the room's NPCs, the users by the records whose own start in the room is among those that did not get there, but for one with a result of its own for this use (<paramref name="ownRow"/>); null: none. What is saved
+    /// (<see cref="AccessUseResult.UsersNotReaching"/>) is this answer, and a file that holds another is refused.</summary>
+    internal static IReadOnlyList<AccessUserNotReaching>? UsersShort(AccessUseResult u, Func<string, bool> ownRow)
+    {
+        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || !AccessActors.IsToken(u.Use.ActorOrClass) || u.Users is not { People.Count: > 0 } users || u.NotReachedFrom is not { } not) return null;
+        var gaps = not.Where(s => s.Kind == AccessStartKind.PlacedActor).ToDictionary(s => s.Subject, s => s.Gap, StringComparer.Ordinal); var fills = (u.StartsNotOneNpc ?? []).ToDictionary(s => s.Subject, s => s.Fill, StringComparer.Ordinal);
+        var them = users.People.DistinctBy(p => p.Actor, StringComparer.Ordinal).Where(p => gaps.ContainsKey(p.Actor) && !ownRow(p.Actor))
+            .Select(p => new AccessUserNotReaching(p.Actor, p.Name, fills.TryGetValue(p.Actor, out var f) ? f : null, gaps[p.Actor])).Where(p => p.Fill != AccessStartFill.Nobody).ToList();
+        return them.Count > 0 ? them : null;
+    }
+
+    /// <summary>What the starts of a clear use by the room's NPCs say against each other, or null. Each start is once on one of the two lists, and what stands at the placed ones gives the numbers the use is judged for: a list that is missing or cut short
+    /// is no "none", and would turn a place into a certain NPC. The users who did not get there are exactly those the saved users and starts give.</summary>
+    static string? StartsWrong(AccessUseResult u, Func<string, bool> ownRow)
+    {
+        const string Unsaid = "does not say of every start for {0} who stands there and whether that start gets there";
+        var not = u.NotReachedFrom ?? []; var fills = u.StartsNotOneNpc ?? [];
+        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || !AccessActors.IsToken(u.Use.ActorOrClass)) return not.Count + fills.Count > 0 || u.UsersNotReaching is not null ? "lists starts that did not get to {0} beside a result that is no clear way for the NPCs of its room" : null;
+        if (not.Any(s => s is not { Subject.Length: > 0 }) || fills.Any(s => s is not { Subject.Length: > 0 }) || u.ReachedFrom.Any(s => s is not { Subject.Length: > 0 })) return Unsaid;
+        var got = u.ReachedFrom.Select(s => (s.Kind, s.Subject)).ToList(); var apart = not.Select(s => (s.Kind, s.Subject)).ToList();
+        if (got.Distinct().Count() < got.Count || apart.Distinct().Count() < apart.Count || fills.DistinctBy(s => s.Subject).Count() < fills.Count) return "lists the same start for {0} twice";
+        if (got.Intersect(apart).Any()) return "says of one start that it gets to {0}, and also that it does not";
+        var placed = got.Concat(apart).Where(s => s.Kind == AccessStartKind.PlacedActor).Select(s => s.Subject).ToList(); var what = fills.ToDictionary(s => s.Subject, s => s.Fill, StringComparer.Ordinal);
+        // a result that gives no numbers and no placed start says nothing of who stands there
+        if (u is { SpeaksFor: null, SpeaksForPossible: null, SpeaksForNotRead: null } && placed.Count + what.Count == 0 && u.UsersNotReaching is null) return null;
+        int Of(AccessStartFill? fill) => placed.Count(s => (what.TryGetValue(s, out var f) ? f : (AccessStartFill?)null) == fill);
+        if (what.Keys.Except(placed).Any() || (u.SpeaksFor, u.SpeaksForPossible ?? 0, u.SpeaksForNotRead ?? 0) != (Of(null), Of(AccessStartFill.LevelledList), Of(AccessStartFill.NotRead))) return Unsaid;
+        var should = UsersShort(u, ownRow); var are = u.UsersNotReaching;
+        return should is null ? are is null ? null : UsersApart : are is not null && should.SequenceEqual(are) ? null : UsersApart;
+    }
+
+    const string UsersApart = "does not name exactly the users of {0} who start in its room and did not get there";
 
     /// <summary>What the counted line of this version's own NPC result says of more uses than the result holds, or null. The line counts the uses beside it: one that counts fewer, each of them truly, is a part's; a count above what
     /// the uses give is of no use there is. So a line that adds up to all of them agrees in each count.</summary>
     public static string? Contradiction(AccessCheckResult r)
     {
+        try { return Contradicts(r); }
+        catch (Exception e) when (e is NullReferenceException or ArgumentException or InvalidOperationException) { return "lacks a part of an interaction"; }
+    }
+
+    static string? Contradicts(AccessCheckResult r)
+    {
         if (r.Kind != AccessCheckKind.NpcAccess || r.Configuration?.ModelVersion != AccessConfigurationIdentity.CurrentModelVersion) return null;
         if (r.Uses.FirstOrDefault(WronglyNobodys) is { } u) return $"says that no NPC is tied to {u.TargetName ?? u.Use.Target}, and also whom the records send to it";
+        var rows = r.Uses.Select(x => (x.Use.Target, x.Use.Action, x.Use.ActorOrClass)).ToHashSet();
+        if (r.Uses.Select(x => (Use: x, Wrong: StartsWrong(x, actor => rows.Contains((x.Use.Target, x.Use.Action, actor))))).FirstOrDefault(x => x.Wrong is not null) is { Wrong: { } starts } its) return string.Format(System.Globalization.CultureInfo.InvariantCulture, starts, its.Use.TargetName ?? its.Use.Use.Target);
         var are = Coverage(r.Uses);
         foreach (var line in r.Coverage.Where(c => c.Population == are.Population))
             foreach (var (what, said, gives) in line.SetAside.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => (p.Key, p.Value, are.SetAside.GetValueOrDefault(p.Key))).Prepend(("settled", line.Judged, are.Judged)))
@@ -279,12 +329,12 @@ public static class AccessStanding
 
     public static string? Headline(AccessUseResult u) => Said(u) is { Count: > 0 } said ? string.Join(" ", said.Select(s => s.Text)) : null;
 
-    /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it, then whom the records send there where that was not judged. Empty where the use is a full clearance, or none.</summary>
+    /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it, then each user who starts in the room and did not get there, then whom the records send there where that was not judged. Empty where the use is a full clearance, or none.</summary>
     public static IReadOnlyList<(string Text, AccessNamedElsewhere? About)> Said(AccessUseResult u)
     {
-        var left = u.NamedElsewhere.Where(n => n.IsSaid).ToList(); if (u.Outcome.Kind != AccessOutcomeKind.Accessible || left.Count == 0 && u.Outcome.UsersNotJudged is null) return [];
+        var left = u.NamedElsewhere.Where(n => n.IsSaid).ToList(); if (u.Outcome.Kind != AccessOutcomeKind.Accessible || left.Count == 0 && u.Outcome.UsersNotJudged is null && u.UsersNotReaching is null) return [];
         string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
-        return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n)), .. u.Outcome.UsersNotJudged is { } whose ? [(whose, null)] : Array.Empty<(string, AccessNamedElsewhere?)>()];
+        return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n)), .. AccessSentences.UsersNotReaching(u.UsersNotReaching ?? [], target).Select(s => (s, (AccessNamedElsewhere?)null)), .. u.Outcome.UsersNotJudged is { } whose ? [(whose, null)] : Array.Empty<(string, AccessNamedElsewhere?)>()];
     }
 
     /// <summary>From where the approach was measured clear, and from where it was not shown to be: the NPCs who start in the room, the starting points a levelled list fills or whose actor was not read, and the doors, each apart.
@@ -298,7 +348,7 @@ public static class AccessStanding
         (AccessStartFill? Fill, string One, string Many, string With)[] kinds = [(null, "NPC who starts", "NPCs who start", "for"), (AccessStartFill.LevelledList, "starting point", "starting points", "from"), (AccessStartFill.NotRead, "starting point", "starting points", "from")];
         static string Of(AccessStartFill? f, int n) => f switch { AccessStartFill.LevelledList => " that a levelled list may fill", AccessStartFill.NotRead => n == 1 ? " of an actor whose kind could not be read" : " of actors whose kind could not be read", _ => "" };
         // that nobody starts there is said only where the check started from nobody; the dead, the animals and the monsters it leaves out are in the room
-        string nobody = got.Count + not.Count > 0 || u.SpeaksFor is > 0 || u.SpeaksForPossible is > 0 || u.SpeaksForNotRead is > 0 ? ""
+        string nobody = got.Count + not.Count > 0 || u.SpeaksFor is not 0 || u.SpeaksForPossible is > 0 || u.SpeaksForNotRead is > 0 ? ""
             : u.DeadNotJudged is > 0 || u.CreaturesNotJudged is > 0 || u.MannequinsNotJudged is > 0 ? " No living NPC other than animals or monsters starts in it." : " No NPC starts in it.";
         var clear = kinds.Where(k => got[k.Fill].Any()).Select(k => got[k.Fill].Count() is var n && n == 1 ? $"{k.With} 1 {k.One} in this room{Of(k.Fill, 1)}" : $"{k.With} {n:N0} {k.Many} in this room{Of(k.Fill, n)}").ToList();
         if (doors > 0) clear.Add(doors == 1 ? "from a door of this room" : $"from {doors:N0} doors of this room");
@@ -339,7 +389,7 @@ public static class AccessStanding
         {
             Part("and not shown to work for an owner or another named NPC", all.Where(IsOpen)),
             Part("while the walk of an owner or another named NPC was measured and is blocked", all.Where(u => IsBlocked(u) && u.NamedElsewhere.Any(n => n.IsBlocked && !n.OwnRow))),
-            Part("while a person the records identify as a user was not checked, or whom they send there was not read in full", all.Where(u => !IsOpen(u) && !IsBlocked(u) && Said(u).Count > 0)),
+            Part("while a person the records identify as a user was not checked, whom they send there was not read in full, or a user who starts in the room did not get there", all.Where(IsLimited)),
         }.Where(p => p.Length > 0));
 
         static string Part(string which, IEnumerable<AccessUseResult> its) => its.ToList() is not { Count: > 0 } said ? ""
@@ -363,9 +413,9 @@ public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDict
     /// counted as judged. <paramref name="outcomes"/> are the uses by their outcome's kind.</summary>
     public static string Tried(string what, IReadOnlyDictionary<string, int> outcomes)
     {
-        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed)), part = outcomes.GetValueOrDefault(AccessStanding.Open), blocked = outcomes.GetValueOrDefault(AccessStanding.Blocked), theirs = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.OnlyCreatures));
+        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed)), part = outcomes.GetValueOrDefault(AccessStanding.Open), limited = outcomes.GetValueOrDefault(AccessStanding.Limited), blocked = outcomes.GetValueOrDefault(AccessStanding.Blocked), theirs = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.OnlyCreatures));
         all -= theirs;
-        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open - part:N0}{(blocked == 0 ? "" : FormattableString.Invariant($" ({AccessStanding.Blocked} {blocked:N0})"))}, {(part == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Open} {part:N0}, "))}not settled {open:N0}{(theirs == 0 ? "" : FormattableString.Invariant($", and left out {theirs:N0} {AccessStanding.Creatures}"))}");
+        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open - part - limited:N0}{(blocked == 0 ? "" : FormattableString.Invariant($" ({AccessStanding.Blocked} {blocked:N0})"))}, {(part == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Open} {part:N0}, "))}{(limited == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Limited} {limited:N0}, "))}not settled {open:N0}{(theirs == 0 ? "" : FormattableString.Invariant($", and left out {theirs:N0} {AccessStanding.Creatures}"))}");
     }
 }
 

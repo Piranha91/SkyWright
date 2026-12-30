@@ -86,6 +86,33 @@ public class AccessWhomTheRecordsSendTests
         Assert.Equal(2, placed.Count); var filled = Assert.Single(u.StartsNotOneNpc!); Assert.Equal((AccessStartFill.LevelledList, true), (filled.Fill, placed.Contains(filled.Subject))); Assert.NotEqual(guard.Key.ToString(), filled.Subject);
     }
 
+    // a user by the records who starts in the room was judged with it: what the door shows is not that user's way. It stays clear, and beside it stands how far the check got from the user's start
+    [Theory]
+    [InlineData("shut in", AccessStartGap.NoWayFound, "no way to {0} was found from there.")]
+    [InlineData("in a solid", AccessStartGap.NoPlaceForSure, "the check found a usable starting point there only when it treated uncertain places as open, so no way to {0} was confirmed from it.")]
+    [InlineData("off the floor", AccessStartGap.NoPlace, "no usable starting point was found there, so no way to {0} was measured from it.")]
+    [InlineData("free", null, null)]
+    [InlineData("shut in, with a walk of its own", null, null)]
+    public void A_user_who_starts_in_the_room_and_does_not_get_there_is_said_beside_the_clear_way(string how, AccessStartGap? gap, string? then)
+    {
+        var (s, hall, _, chair) = Empty("Ws5"); using var _s = s; var m = s.F.Master; var its = s.Linked(hall, chair.Key, person: true); var at = new Vector2(800, 100);
+        its.Placed.Placement!.Position = new(at.X, at.Y, how == "off the floor" ? 1500 : 0);
+        if (how == "in a solid") m.Solid(hall, new Vector3(at.X, at.Y, 60), new Vector3(120, 120, 60));
+        else if (how.StartsWith("shut in", StringComparison.Ordinal)) foreach (var (a, b) in new[] { (new Vector2(-80, -80), new Vector2(80, -80)), (new(80, -80), new(80, 80)), (new(80, 80), new(-80, 80)), (new(-80, 80), new(-80, -80)) }) m.Wall(hall, at + a, at + b);
+        if (how.EndsWith("of its own", StringComparison.Ordinal)) { var to = new PackageTargetSpecificReference(); to.Reference.SetTo(chair.Key); its.Act.Data[1] = new PackageDataTarget { Name = "Chair", Target = to }; }
+        var mod = s.F.Plugin("Mod"); mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16));
+        var r = AccessJson.Read<AccessCheckResult>(AccessJson.Write(NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]))))!; var u = Of(r, chair);
+        Assert.Equal((AccessOutcomeKind.Accessible, true, 0), (u.Outcome.Kind, u.Outcome.UsersNotJudged is null, u.Repairs.Count)); string actor = its.Placed.FormKey.ToString();
+        Assert.Equal(how.EndsWith("of its own", StringComparison.Ordinal), r.Uses.Any(x => x.Use.Target == u.Use.Target && x.Use.ActorOrClass == actor));
+        var j = AccessJoinFile.Read(AccessJoinFile.Write(AccessOnlyCreaturesTests.Saved(r))).Saved!.Join; var one = (j.ClearInRoom ?? []).SingleOrDefault(c => c.Use == u.Use);
+        if (gap is null) { Assert.Null(u.UsersNotReaching); Assert.Null(one?.NotReaching); return; }
+        Assert.NotNull(u.UsersNotReaching); var user = Assert.Single(u.UsersNotReaching); Assert.Equal((actor, gap), (user.Actor, (AccessStartGap?)user.Gap)); Assert.Null(user.Fill);
+        string chairs = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
+        Assert.EndsWith($"The records identify {user.Name} as a user of {chairs}. {user.Name} starts in this room, and {string.Format(then!, chairs)}", u.Headline, StringComparison.Ordinal);
+        Assert.Equal([actor], one?.NotReaching); Assert.True(one!.IsOpen); Assert.Empty(j.Warnings);
+        Assert.Contains("measured clear from the starts in its room, while no way was confirmed for a user who starts in the room; it is listed with that limit.", j.Words!.KeepAccess, StringComparison.Ordinal);
+    }
+
     // the door gets there and the guard does not, who is shut in or stands in a solid: the guard is counted among those the use is judged for, and never among those who get there
     [Theory]
     [InlineData("shut in", AccessStartGap.NoWayFound)]
@@ -99,6 +126,6 @@ public class AccessWhomTheRecordsSendTests
         var mod = s.F.Plugin("Mod"); mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16));
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod])); var u = AccessJson.Read<AccessCheckResult>(AccessJson.Write(r))!.Uses.Single(x => x.Use == Of(r, chair).Use);
         Assert.Equal((AccessOutcomeKind.Accessible, (int?)1), (u.Outcome.Kind, u.SpeaksFor)); Assert.All(u.ReachedFrom, x => Assert.Equal(AccessStartKind.DoorArrival, x.Kind));
-        Assert.Equal(new AccessStartNotReaching(AccessStartKind.PlacedActor, put.Key.ToString(), gap), Assert.Single(u.NotReachedFrom!)); Assert.StartsWith("The approach is clear from a door of this room. It was not shown to be clear for the NPC who starts in it. The records identify", u.Headline, StringComparison.Ordinal);
+        Assert.NotNull(u.NotReachedFrom); Assert.Equal(new AccessStartNotReaching(AccessStartKind.PlacedActor, put.Key.ToString(), gap), Assert.Single(u.NotReachedFrom!)); Assert.StartsWith("The approach is clear from a door of this room. It was not shown to be clear for the NPC who starts in it. The records identify", u.Headline, StringComparison.Ordinal);
     }
 }
