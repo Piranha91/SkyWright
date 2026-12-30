@@ -293,6 +293,7 @@ public class AccessS2ReuseTests
     [Theory]
     [InlineData("access-model-4")] [InlineData("access-model-5")] [InlineData("access-model-7")] [InlineData("access-model-8")] [InlineData("access-model-9")] [InlineData("access-model-10")] [InlineData("access-model-11")] [InlineData("access-model-12")]
     [InlineData("access-model-1")] [InlineData("access-model-13")] [InlineData("access-model-15")] [InlineData("access-model-16")] [InlineData("access-model-17")] [InlineData("access-model-18")] [InlineData("access-model-22")] [InlineData("access-model-23")] [InlineData("access-model-24")] [InlineData("access-model-25")] [InlineData("access-model-26")]   // the first of the other branch and the last of this one before the two were put together
+    [InlineData("access-model-32")] // different door positions could hide why a particular start fell short
     public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh(string earlier)
     {
         var s = new Scene("S2old");

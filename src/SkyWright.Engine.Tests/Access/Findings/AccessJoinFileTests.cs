@@ -200,6 +200,20 @@ public class AccessJoinFileTests
     }
 
     [Fact]
+    public void A_join_or_recheck_from_before_the_per_start_door_reasons_requires_a_fresh_scan()
+    {
+        var joined = Both();
+        var compared = Recheck(NpcResult(wallGone: true), PlayerResult());
+        Assert.NotNull(AccessJoinFile.Read(AccessJoinFile.Write(joined)).Saved);
+        Assert.NotNull(AccessJoinFile.ReadRecheck(AccessJoinFile.WriteRecheck(compared)));
+
+        string old = AccessJoinFile.Write(joined with { SchemaVersion = 9 });
+        Assert.Equal(OtherVersion, AccessJoinFile.Read(old).Refusal);
+        Assert.Equal(OtherVersion, AccessJoinStep.Recheck(old, NpcFile(NpcResult()), PlayerFile(PlayerResult())).Refusal);
+        Assert.Null(AccessJoinFile.ReadRecheck(AccessJoinFile.WriteRecheck(compared with { SchemaVersion = 9 })));
+    }
+
+    [Fact]
     public void An_unreadable_cut_short_or_other_version_file_is_refused_with_one_sentence_saying_what_to_do()
     {
         string text = AccessJoinFile.Write(Both());
