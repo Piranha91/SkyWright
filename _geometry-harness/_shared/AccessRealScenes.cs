@@ -417,8 +417,13 @@ public sealed class AccessReadArmView : IAccessArmView
         return uses;
     }
 
-    public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) =>
-        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell),
+    public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) => UsesOf(cell, StateChange?.Invoke(cell));
+
+    /// <summary>Every use the room has as it now is, those of objects a mod switched on among them.</summary>
+    public IReadOnlyList<AccessCandidateUse> UsesNow(string cell) => UsesOf(cell, _ => null);
+
+    IReadOnlyList<AccessCandidateUse> UsesOf(string cell, Func<AccessOrderRead.ViewRef, string?>? stateChange) =>
+        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), stateChange,
             file => _shape(file) is { UnreadWhy: null } read ? read.Facts : null).Uses;
 
     public AccessPlayableHeights? PlayableHeights => (_heights ??= new(() => _read.PlayableHeights(_set))).Value;

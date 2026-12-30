@@ -37,10 +37,10 @@ public static class NpcDiagnosticRun
         Log($"   setup read in {clock.Elapsed.TotalSeconds:0.0} s");
 
         var asked = new List<NpcInteraction>(); var left = new List<NpcLeftOut>();
-        var facts = new NpcObjectFacts(view.AtLoad, view.Read.FurnitureOfCreatures, view.Read.IsPlaceMarker);
+        var facts = new NpcObjectFacts(view.AtLoad, view.Read.IsPlaceMarker);
         foreach (var cell in rooms)
         {
-            var (a, o) = NpcInteractions.Of(cell, view.UsesOf(cell), facts);
+            var (a, o) = NpcInteractions.Of(cell, view.UsesNow(cell), facts);
             asked.AddRange(a); left.AddRange(o);
         }
         Log($"   interactions listed at {clock.Elapsed.TotalSeconds:0.0} s");
@@ -50,8 +50,8 @@ public static class NpcDiagnosticRun
             var a = asked.Where(x => x.Cell == c).ToList();
             return I($"{c}\t{view.Place(c)}\t{a.Count}\t{a.Count(x => x.IsSeat)}\t{a.Count(x => x.Walker == NpcWalkerKind.InRoom)}\t{a.Count(x => x.Walker == NpcWalkerKind.FromElsewhere)}\t{a.Count(x => x.Walker == NpcWalkerKind.Anyone)}\t{left.Count(x => x.Cell == c)}");
         })));
-        File.WriteAllLines(Path.Combine(output, "interactions.tsv"), new[] { "room\ttarget\tname\tkind\taction\twalker\tpeople\tusers not read\tpresence" }.Concat(asked.Select(x =>
-            $"{view.Place(x.Cell)}\t{x.Target}\t{view.Name(x.Target)}\t{x.Kind}\t{x.Action}\t{x.Actor?.ToString() ?? x.Walker.ToString()}\t{string.Join("; ", x.People)}\t{string.Join(" ", x.UsersNotRead)}\t{(x.PresenceUnread ? "not read" : "there")}")));
+        File.WriteAllLines(Path.Combine(output, "interactions.tsv"), new[] { "room\ttarget\tname\tkind\taction\twalker\tpeople\tusers not read\towners not read\tpresence" }.Concat(asked.Select(x =>
+            $"{view.Place(x.Cell)}\t{x.Target}\t{view.Name(x.Target)}\t{x.Kind}\t{x.Action}\t{x.Walker}{(x.Actor is { } who ? " " + who : "")}\t{string.Join("; ", x.People)}\t{string.Join(" ", x.UsersNotRead)}\t{string.Join("; ", x.OwnersNotRead)}\t{(x.PresenceUnread ? "not read" : "there")}")));
         File.WriteAllLines(Path.Combine(output, "left-out.tsv"), new[] { "room\ttarget\tname\tkind\taction\twhy" }.Concat(left.Select(x => $"{view.Place(x.Cell)}\t{x.Target}\t{view.Name(x.Target)}\t{x.Kind}\t{x.Action}\t{x.Why}")));
         var changed = rooms.Where(c => (asked.Count(x => x.Cell == c), asked.Count(x => x.Cell == c && x.IsSeat)) != frozen[c]).Select(view.Place).ToList();
         if (changed.Count > 0) Log($"   THE FROZEN COUNTS DIFFER in {string.Join(", ", changed)}: what is counted has changed, so this score cannot be compared with earlier ones");

@@ -60,7 +60,6 @@ public sealed partial class AccessOrderRead
             b.Write(x.Bounds is not null); if (x.Bounds is { } bb) { Vec(b, bb.Min); Vec(b, bb.Max); }
             b.Write(x.Plugin);
             b.Write(x.Scripts.Count); foreach (var s in x.Scripts) b.Write(s);
-            Key(x.InteractionKeyword);
         }
         Keys(e.OtherBases);
         b.Write(e.Records.Count);
@@ -147,7 +146,7 @@ public sealed partial class AccessOrderRead
             for (int j = 0; j < nmk; j++) markers.Add(new AccessFurnitureMarkerRecord(rd.ReadInt32(), rd.ReadBoolean(), rd.ReadString(),
                 rd.ReadBoolean() ? (AccessEntrySides)rd.ReadInt32() : null, (AccessEntrySides)rd.ReadInt32()));
             (Vector3, Vector3)? bounds = rd.ReadBoolean() ? (Vec(), Vec()) : null;
-            e.Bases.Add(new AccessBaseRecord(k, type, edid, model, marker, markers, bounds, rd.ReadString()) { Deleted = deleted, Scripts = Strings(), InteractionKeyword = NKey() });
+            e.Bases.Add(new AccessBaseRecord(k, type, edid, model, marker, markers, bounds, rd.ReadString()) { Deleted = deleted, Scripts = Strings() });
         }
         e.OtherBases.AddRange(Keys());
         int nr = Count(rd);

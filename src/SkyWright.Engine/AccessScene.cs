@@ -136,8 +136,6 @@ public sealed record AccessBaseRecord(FormKey Key, string RecordType, string? Ed
 {
     /// <summary>Of a door: the scripts on its base record.</summary>
     public IReadOnlyList<string> Scripts { get; init; } = [];
-    /// <summary>Of furniture: the keyword an actor needs to use it (KNAM; ActorTypeNPC on what people use). Null: the record states none.</summary>
-    public FormKey? InteractionKeyword { get; init; }
     /// <summary>The record is marked deleted: what it leaves out, a model above all, says nothing of what it was.</summary>
     public bool Deleted { get; init; }
 }
