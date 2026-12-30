@@ -166,6 +166,10 @@ public partial class AccessCalibrationTests
         Assert.Equal(("open", (string?)null, false), (e.Status, e.Answer, cal.IsSettled(id)));
         Assert.Null(cal.AnswerFor(id, Holding(AccessScopeConditions.All.ToArray())).Answer);
         Assert.Null(FurnitureEntrySides.Sense(cal));
+        var noSide = Lane(cal, id, "SBehind");
+        Assert.Contains("all three named entry sides disabled", noSide.Class, StringComparison.Ordinal);
+        Assert.Contains("Neither the record nor the model offered Behind.", e.Known, StringComparison.Ordinal);
+        Assert.Contains("With all named sides disabled, they also entered from the west", e.Known, StringComparison.Ordinal);
         foreach (var (lane, west, whole) in new[] { ("SLeft", 4, 4), ("SBehind", 4, 3), ("SFront", 0, 4), ("SFront90", 0, 3), ("SRight", 0, 4) })
         {
             var c = Lane(cal, id, lane);

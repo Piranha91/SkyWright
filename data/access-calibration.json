@@ -11236,7 +11236,7 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Which side of a seat each entry flag names is not settled; a use whose verdict turns on it is not assessed. Games S1 and S2, five chair copies that each allow one entry, distances from the chair's centre as built: every NPC sat, 20 of 20. It stays open because three of the five have no side scored: with the front entry at heading 0 and at heading 90 the sit began 64.9 to 66.3 u out, outside the 64 u the scorer had frozen for reading a side, and with the right entry it began 54.7 to 57.2 u out, near the south-east diagonal between two sides. The left entry was entered from the west, 4 of 4. The behind entry was entered from the west too, 4 of 4 as scored and 3 without missing frame numbers; neither frozen rule predicted it, so it is an observation and supports no rule.",
+      "known": "Which side of a seat each entry flag names is unsettled. A use that depends on it is not assessed. In games S1 and S2 every NPC sat, 20 of 20. Four of the five chair copies left one entry side enabled. On the fifth, labelled SBehind, the record disabled all three sides it named (Front, Right and Left). Neither the record nor the model offered Behind. The tests cannot establish which flag means which side because three of the five have no side scored. Measured from the chair's centre, the sit with the front entry at headings 0 and 90 began 64.9 to 66.3 u out, outside the 64 u set for reading a side. With the right entry it began 54.7 to 57.2 u out, near the south-east diagonal between two sides. With only the left entry enabled, NPCs entered from the west, 4 of 4. With all named sides disabled, they also entered from the west, 4 of 4 as scored and 3 without missing frame numbers. Neither prediction matched that observation. It supports no rule for which side the game uses.",
       "counts": [
         {
           "class": "chair copy that allows only its Left entry, heading 0: sat (lane SLeft: S1 2, S2 2)",
@@ -11313,7 +11313,7 @@
           ]
         },
         {
-          "class": "chair copy that allows only its Behind entry, heading 0: sat (lane SBehind: S1 2, S2 2)",
+          "class": "chair copy with all three named entry sides disabled, heading 0, sat (lane SBehind, S1 2, S2 2)",
           "lane": "SBehind",
           "numerator": 4,
           "denominator": 4,
