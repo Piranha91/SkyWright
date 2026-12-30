@@ -390,7 +390,7 @@ public sealed partial class AccessNpcGround
     /// <summary>The head-room row's band for the NPCs this ground's bodies are for (null: open, it speaks for none of them).</summary>
     public AccessBand? HeadRoomBand => Walker.HeadRoom;
     /// <summary>This room walked by a point instead of the generous body.</summary>
-    public AccessNpcGround Slim => _slim ??= Body(AccessPass.Generous).Radius == 0 ? this : new AccessNpcGround(this, Walker with { Point = true });
+    public AccessNpcGround Slim => _slim ??= _bare is not null ? _bare.Slim : Body(AccessPass.Generous).Radius == 0 ? this : new AccessNpcGround(this, Walker with { Point = true });
     AccessNpcGround? _slim;
 
     /// <summary>The NPCs this ground's bodies are for.</summary>
@@ -580,6 +580,41 @@ public sealed partial class AccessNpcGround
         Strips();
         var table = _moves.Tables.TryGetValue(rules, out var t) ? t : _moves.Tables[rules] = new AccessNpcRoomTable(_samples.Count, _comps!.Count);
         return table.MovesFrom(node, n => OutOf(n, rules, Passable(rules.Body.Pass, rules.Unread)));
+    }
+
+    /// <summary>The same room, for the same NPCs, with unsettled boxes standing in it (<paramref name="scene"/>: <see cref="AccessScene.WithBoxesStanding"/> of <paramref name="room"/>'s). A box changes only what the strict
+    /// body meets beside it: every question asked away from the boxes, and every question of the generous body, is answered by the room without them, where it is worked out once.</summary>
+    internal static AccessNpcGround WithBoxes(AccessNpcGround room, AccessScene scene, AccessNpcMoveStore moves) => new(scene, room, moves);
+
+    AccessNpcGround(AccessScene scene, AccessNpcGround room, AccessNpcMoveStore moves) : this(room, room.Walker)
+    {
+        if (!ReferenceEquals(moves.Scene, scene)) throw new ArgumentException("The saved NPC moves belong to another room; this is a fault in SkyWright, please report it.", nameof(moves));
+        Scene = scene; _moves = moves; _bare = room; _lines = room._lines; _owners = new(room._owners);
+        foreach (var t in scene.Collision.Triangles.Skip(room.Scene.Collision.Count))
+        {
+            var lo = Vector3.Min(t.A, Vector3.Min(t.B, t.C)); var hi = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
+            _owners[t.Owner] = _owners.TryGetValue(t.Owner, out var o) ? (Vector3.Min(o.Min, lo), Vector3.Max(o.Max, hi), o.Layers.Contains(t.Layer) ? o.Layers : [.. o.Layers, t.Layer]) : (lo, hi, [t.Layer]);
+        }
+    }
+    readonly AccessNpcGround? _bare;
+    (Vector2 Min, Vector2 Max)[]? _boxPlans;
+
+    /// <summary>The room without the boxes where it answers for this one: all of the generous body's questions, and the strict body's where no box lies, in plan, within its reach of the line from
+    /// <paramref name="a"/> to <paramref name="b"/>. Null: it is worked out here.</summary>
+    AccessNpcGround? Bare(AccessPass pass, Vector3 a, Vector3 b, float radius = 0)
+    {
+        if (_bare is null || pass == AccessPass.Generous) return _bare;
+        float by = MathF.Max(radius, Round) + 4; var lo = Vector3.Min(a, b); var hi = Vector3.Max(a, b);
+        return BoxNear(lo, hi, by) ? null : _bare;
+    }
+    /// <summary>Whether an unsettled box stands, in plan, within a distance of a stretch.</summary>
+    bool BoxNear(Vector3 a, Vector3 b, float by)
+    {
+        if (Scene.BoxesStanding.Count == 0) return false;
+        _boxPlans ??= [.. Scene.BoxesStanding.Select(o => _owners[o]).Select(o => (new Vector2(o.Min.X, o.Min.Y), new Vector2(o.Max.X, o.Max.Y)))];
+        var lo = Vector3.Min(a, b); var hi = Vector3.Max(a, b);
+        foreach (var x in _boxPlans) if (x.Min.X <= hi.X + by && x.Max.X >= lo.X - by && x.Min.Y <= hi.Y + by && x.Max.Y >= lo.Y - by) return true;
+        return false;
     }
 
     static Vec3 V(Vector3 v) => new(v.X, v.Y, v.Z);
@@ -963,7 +998,8 @@ public sealed partial class AccessNpcGround
 
     /// <summary>The yes/no answers the moves of this walk rest on, and both passes' bodies (an object's joined shape is read over the
     /// wider of the two): part of what saved moves are kept under.</summary>
-    string Solids => _solids ??= Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + (AnyWall ? "every" : string.Join("+", _owners.Keys.Where(o => WallFor(o) == AccessWalkAnswer.Blocked).Order())) + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
+    // boxes standing are no answer of the calibration: a room laid over another asks under the same key
+    string Solids => _solids ??= _bare is not null ? _bare.Solids : Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + (AnyWall ? "every" : string.Join("+", _owners.Keys.Where(o => WallFor(o) == AccessWalkAnswer.Blocked).Order())) + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
     string? _solids;
 
     /// <summary>Whether no solid stops this pass, whatever its layer: the body's space is then not searched at all.</summary>
@@ -1026,6 +1062,8 @@ public sealed partial class AccessNpcGround
     public bool LayerStops(int owner, AccessPass pass)
     {
         if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o)) return false;
+        // whatever the calibration says of walls: a box nothing was measured of never shuts anybody out
+        if (Scene.BoxesStanding.Contains(owner)) return pass == AccessPass.Strict;
         if (pass == AccessPass.Generous && WallFor(owner) != AccessWalkAnswer.Blocked) return false;
         // an answer for this very solid was asked with its layer
         if (pass == AccessPass.Generous && !AnyWall) return true;
@@ -1068,6 +1106,7 @@ public sealed partial class AccessNpcGround
         if (NoSolidStops(pass)) return [];
         float r = MathF.Max(radius ?? Body(pass).Radius, 1e-3f);
         if (r <= Round && SamePlace(p)) return _asStored!.RunsAt(p, pass, except, radius);
+        if (Bare(pass, p, p, r) is { } bare) return bare.RunsAt(p, pass, except, radius);
         var key = (p, pass, except ?? -1, r);
         if (_runsAt.TryGetValue(key, out var hit)) return hit;
         // an object left out that has no part in the body's space there changes nothing
@@ -1076,7 +1115,9 @@ public sealed partial class AccessNpcGround
         float round = MathF.Max(r, Round);
         var hits = Scene.Collision.Column(p.X, p.Y, round, p.Z, MathF.Max(High(p.Z, Body(AccessPass.Strict)), High(p.Z, Body(AccessPass.Generous))));
         Vector2[] Square(float w) => [new(p.X - w, p.Y - w), new(p.X + w, p.Y - w), new(p.X + w, p.Y + w), new(p.X - w, p.Y + w)];
-        return _runsAt[key] = Runs(hits, Square(round), round > r ? Square(r) : null, p.Z, pass, except, [p]);
+        var (all, own) = (Square(round), round > r ? Square(r) : null);
+        var runs = Runs(hits, all, own, p.Z, pass, except, [p]);
+        return _runsAt[key] = FromLowBoxes(runs, hits, z => Scene.Collision.Column(p.X, p.Y, round, p.Z, z), all, own, p.Z, pass, except, [p]);
     }
 
     /// <summary>The runs of joined collision a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>:
@@ -1091,7 +1132,7 @@ public sealed partial class AccessNpcGround
     /// along it, so what stands beside the line is not met.</summary>
     public IReadOnlyList<AccessBodyRun> RunsOnLine(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => RunsOver(a, b, pass, except, 0);
 
-    IReadOnlyList<AccessBodyRun> RunsOver(Vector3 a, Vector3 b, AccessPass pass, int? except, float side, bool pieces = false, bool walked = false)
+    IReadOnlyList<AccessBodyRun> RunsOver(Vector3 a, Vector3 b, AccessPass pass, int? except, float side, bool pieces = false, bool walked = false, bool added = false)
     {
         if (NoSolidStops(pass)) return [];
         const float w = 1e-3f;
@@ -1117,18 +1158,52 @@ public sealed partial class AccessNpcGround
             strip = [a2 - u - n, b2 + u - n, b2 + u + n, a2 - u + n];
         }
         Vector3[] stands = [a with { Z = feet }, b with { Z = feet }];
-        var runs = Runs(hits, strip, null, feet, pass, except, stands, pieces);
+        var runs = Runs(hits, strip, null, feet, pass, except, stands, pieces, added);
         if (runs.Any(r => r.Stops)) return runs;
         var space = strip;
         if (wide != w && d.LengthSquared() >= 1e-8f)
         {
             var off = Vector2.Normalize(new Vector2(-d.Y, d.X)) * wide;
             space = [a2 - off, b2 - off, b2 + off, a2 + off];
-            runs = [.. runs, .. Runs(hits, space, null, feet, pass, except, stands).Where(r => r.Stops)];
+            runs = [.. runs, .. Runs(hits, space, null, feet, pass, except, stands, added: added).Where(r => r.Stops)];
         }
+        if (!pieces) runs = FromLowBoxes(runs, hits, z => Scene.Collision.Sheet(a2, b2, wide, feet, z), space, null, feet, pass, except, stands);
         if (above is null || runs.Any(r => r.Stops)) return runs;
-        return [.. runs, .. Runs(above, space, null, upper, pass, except, [a with { Z = upper }, b with { Z = upper }]).Where(r => r.Stops && Body(pass).WalksUnder(r.Underside - feet)).Select(r => r with { FromHigherEnd = true })];
+        return [.. runs, .. Runs(above, space, null, upper, pass, except, [a with { Z = upper }, b with { Z = upper }], added: added).Where(r => r.Stops && Body(pass).WalksUnder(r.Underside - feet)).Select(r => r with { FromHigherEnd = true })];
     }
+
+    /// <summary>Beside <paramref name="runs"/>, where nothing in them stops the strict body and it passes over an unsettled box it does not meet: what hangs too low over that box's top. If the box is solid the body
+    /// stands on it, so its head room is read from there as well as from the walking ground, and the smaller counts. A settled solid that is stepped over is read from the walking ground alone.</summary>
+    IReadOnlyList<AccessBodyRun> FromLowBoxes(IReadOnlyList<AccessBodyRun> runs, List<AccessHit> hits, Func<float, List<AccessHit>> upTo, Vector2[] round, Vector2[]? own, float feet, AccessPass pass, int? except, Vector3[] stands)
+    {
+        if (pass != AccessPass.Strict || Scene.BoxesStanding.Count == 0 || runs.Any(r => r.Stops)) return runs;
+        var body = Body(pass); float top = feet; var low = new SortedSet<int>();
+        foreach (var h in hits)
+        {
+            var t = Scene.Collision.Triangles[h.Triangle];
+            if (!Scene.BoxesStanding.Contains(t.Owner) || ClipToPlan([t.A, t.B, t.C], own ?? round) is not { Length: > 0 } at || at.Max(v => v.Z) <= feet || body.WalksUnder(at.Min(v => v.Z) - feet)) continue;
+            low.Add(t.Owner); top = MathF.Max(top, at.Max(v => v.Z));
+        }
+        if (low.Count == 0 || float.IsPositiveInfinity(body.Top)) return runs;
+        // only what is walked under from the ground can be too low from the box, and that, a solid or another box, reaches the body's top or over it
+        var higher = upTo(High(top, body));
+        if (!higher.Any(h => Scene.Collision.Triangles[h.Triangle] is var t && MathF.Max(t.A.Z, MathF.Max(t.B.Z, t.C.Z)) >= feet + body.Top)) return runs;
+        return [.. runs, .. Runs(higher, round, own, top, pass, except, [.. stands.Select(s => s with { Z = top })]).Where(r => r.Stops && body.WalksUnder(r.Underside - feet)).Select(r => r with { Named = [.. r.Named.Union(low).Order()] })];
+    }
+
+    /// <summary>Whether an unsettled box stops the strict body at a place, or on a line, where nothing else does. A box only ever adds a stop, so where the room without boxes has one already this is not asked, and where it has none
+    /// only what the boxes bring is worked out.</summary>
+    bool BoxesStopAt(Vector3 p)
+    {
+        float r = MathF.Max(Body(AccessPass.Strict).Radius, 1e-3f), round = MathF.Max(r, Round);
+        var hits = Scene.Collision.Column(p.X, p.Y, round, p.Z, MathF.Max(High(p.Z, Body(AccessPass.Strict)), High(p.Z, Body(AccessPass.Generous))));
+        Vector2[] Square(float w) => [new(p.X - w, p.Y - w), new(p.X + w, p.Y - w), new(p.X + w, p.Y + w), new(p.X - w, p.Y + w)];
+        var (all, own) = (Square(round), round > r ? Square(r) : null);
+        return FromLowBoxes(Runs(hits, all, own, p.Z, AccessPass.Strict, null, [p], added: true), hits, z => Scene.Collision.Column(p.X, p.Y, round, p.Z, z), all, own, p.Z, AccessPass.Strict, null, [p]).Any(x => x.Stops)
+            || BoxHolds(p) is not null;
+    }
+    bool BoxesStopAlong(Vector3 a, Vector3 b) => RunsOver(a, b, AccessPass.Strict, null, Body(AccessPass.Strict).Radius, walked: true, added: true).Any(r => r.Stops);
+    int? BoxHolds(Vector3 p) => Scene.UnsettledBoxes.Where(b => b.Holds(p + new Vector3(0, 0, AccessNpcBody.StandingUnit / 2))).Select(b => (int?)b.Ref).FirstOrDefault();
 
     /// <summary>How far round a place an object's joined shape is read to tell whether it stands on the floor or floats: the widest
     /// body's radius, the same for both passes, so the two never differ on it.</summary>
@@ -1148,24 +1223,83 @@ public sealed partial class AccessNpcGround
     /// generous body's, its ends are no wider, and both read one and the same lowest point; where the strict body joins solids of
     /// a layer the calibration holds open (which the generous body does not meet), the shapes without those solids are judged as
     /// well, so such a solid can only close a way for it, never open one.</summary>
-    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] round, Vector2[]? own, float feet, AccessPass pass, int? except, Vector3[] stands, bool pieces = false)
+    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] round, Vector2[]? own, float feet, AccessPass pass, int? except, Vector3[] stands, bool pieces = false, bool added = false)
     {
         var parts = new List<Part>(); bool open = false;
+        // the faces of unsettled boxes, by box: only the strict body has any
+        Dictionary<int, List<Part>>? boxes = null; Dictionary<int, (float Lo, float Hi)>? met = null;
+        bool boxed = pass == AccessPass.Strict && Scene.BoxesStanding.Count > 0;
+        if (added && !hits.Any(h => Scene.BoxesStanding.Contains(h.Owner))) return [];
+        // An unsettled box in the body's space stops the strict body, one it could step on as well, so that a way credited to that body meets no such box. Not met is one that no solid of any shape is met by: with its top
+        // so little above the feet that the body steps on it and that it is no floating wall either, whatever is under it (AccessNpcBody.Stops; the strict ends of npc.step-up and npc.float-wall). That shows that this check's
+        // answer does not rest on the box. It does not show that an NPC steps there.
+        if (boxed)
+            foreach (var h in hits)
+            {
+                if (!Scene.BoxesStanding.Contains(h.Owner)) continue;
+                var t = Scene.Collision.Triangles[h.Triangle];
+                if (ClipToPlan([t.A, t.B, t.C], own ?? round) is not { Length: > 0 } at) continue;
+                float under = at.Min(v => v.Z), top = at.Max(v => v.Z); var body = Body(pass);
+                if (top > feet && !body.WalksUnder(under - feet) && (!body.StepsUp(top - feet) || body.Floats(top - feet)))
+                {
+                    var had = (met ??= []).TryGetValue(t.Owner, out var x) ? x : (Lo: float.MaxValue, Hi: float.MinValue);
+                    met[t.Owner] = (MathF.Min(had.Lo, under), MathF.Max(had.Hi, top));
+                }
+            }
+        List<AccessBodyRun> OfBoxes() => [.. met!.OrderBy(b => b.Key).Select(b => new AccessBodyRun(b.Value.Lo, b.Value.Hi, true, [b.Key], [new(b.Key, b.Value.Lo, b.Value.Hi)]))];
+        if (added && met is not null) return OfBoxes();
         foreach (var h in hits)
         {
             var t = Scene.Collision.Triangles[h.Triangle];
-            if (t.Owner == except || !LayerStops(t.Owner, pass)) continue;
+            // a target is left out of what stops a body on its way to it, but not where the target is itself an unsettled box: solid, it would shut out whoever goes to its middle
+            if (t.Owner == except && !Scene.BoxesStanding.Contains(t.Owner) || !LayerStops(t.Owner, pass)) continue;
             var poly = ClipToPlan([t.A, t.B, t.C], round);
             if (poly.Length == 0) continue;
             var lo = new Vector2(poly.Min(v => v.X), poly.Min(v => v.Y)); var hi = new Vector2(poly.Max(v => v.X), poly.Max(v => v.Y));
-            parts.Add(new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi));
+            var part = new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi);
+            if (Scene.BoxesStanding.Contains(t.Owner)) { ((boxes ??= []).TryGetValue(t.Owner, out var its) ? its : boxes[t.Owner] = []).Add(part); continue; }
+            parts.Add(part);
             open |= pass == AccessPass.Strict && !Met(t.Owner);
         }
-        var runs = Joined(parts, own, feet, pass, stands, pieces);
-        if (!open) return runs;
+        // only what the boxes add is asked for: what the solids do without them is known
+        var runs = added ? [] : Joined(parts, own, feet, pass, stands, pieces);
+        if (met is not null) runs.AddRange(OfBoxes());
+        // a box that is not met may still join two solids into one shape that stops the body, as a low sill does under an arch: judged with those boxes and, above, without them. Joining more never lets a body past
+        // that joining fewer stops, but for a floating shape, which stops it without them. (A run holds nothing above the body's top, so this bears on an arch at exactly the head room a body walks under.)
+        if (boxes?.Where(b => met?.ContainsKey(b.Key) != true).SelectMany(b => b.Value).ToList() is { Count: > 0 } low)
+            foreach (var r in Joined([.. parts, .. low], own, feet, pass, stands, pieces))
+                if (r.Stops && r.Parts.Any(q => boxes.ContainsKey(q.Owner))) runs.Add(r with { Named = [.. r.Named.Union(r.Parts.Select(q => q.Owner).Where(boxes.ContainsKey)).Order()] });
+        if (!open || added) return runs;
         foreach (var r in Joined(parts.Where(p => Met(p.Owner)).ToList(), own, feet, pass, stands, pieces))
             if (r.Stops && !runs.Any(x => x.Stops && r.Parts.All(q => x.Parts.Any(y => y.Owner == q.Owner)))) runs.Add(r);
         return runs;
+    }
+
+    /// <summary>The unsettled boxes beside a place among <paramref name="reached"/> whose top, at any size it may have, a body of the generous pass could step on to from there: standing on it, an NPC
+    /// might get where this walk, which keeps to the navmesh, does not. Beside is within the widest body and one step of the raster. A walk that got nowhere is beside every box of its room.
+    /// Whether the box would lead anywhere is not asked, nor whether it could be climbed from another object.</summary>
+    public IReadOnlyList<int> BoxesToStepOn(IReadOnlySet<int> reached)
+    {
+        if (reached.Count == 0) return Scene.UnsettledBoxes.Select(b => b.Ref).ToList();
+        float w = Round + Step; var body = Body(AccessPass.Generous);
+        return Scene.UnsettledBoxes.Where(Beside).Select(b => b.Ref).ToList();
+
+        bool Beside(AccessUnsettledBox b)
+        {
+            var tops = b.Sizes.SelectMany(s => s).Where(t => Vector3.Cross(t.B - t.A, t.C - t.A).Z > 1e-3f).ToList();
+            if (tops.Count == 0) return false;
+            var all = tops.SelectMany(t => new[] { t.A, t.B, t.C }).ToList();
+            float x0 = all.Min(v => v.X) - w, x1 = all.Max(v => v.X) + w, y0 = all.Min(v => v.Y) - w, y1 = all.Max(v => v.Y) + w;
+            foreach (int k in reached)
+            {
+                var p = _samples[k].P;
+                if (p.X < x0 || p.X > x1 || p.Y < y0 || p.Y > y1) continue;
+                foreach (var t in tops)
+                    if (ClipToPlan([t.A, t.B, t.C], [new(p.X - w, p.Y - w), new(p.X + w, p.Y - w), new(p.X + w, p.Y + w), new(p.X - w, p.Y + w)]) is { Length: > 0 } part
+                        && body.StepsUp(MathF.Abs(Math.Clamp(p.Z, part.Min(v => v.Z), part.Max(v => v.Z)) - p.Z))) return true;
+            }
+            return false;
+        }
     }
 
     List<AccessBodyRun> Joined(List<Part> parts, Vector2[]? own, float feet, AccessPass pass, Vector3[] stands, bool pieces = false)
@@ -1287,6 +1421,9 @@ public sealed partial class AccessNpcGround
     public IEnumerable<int> StoppersAt(Vector3 p, AccessPass pass, int? except = null, bool unread = true, float? radius = null)
     {
         foreach (var o in RunsAt(p, pass, except, radius).Where(r => r.Stops).SelectMany(r => r.Named).Distinct()) yield return o;
+        // a body wholly inside an unsettled box meets none of its faces
+        if (pass == AccessPass.Strict && Scene.BoxesStanding.Count > 0)
+            foreach (var b in Scene.UnsettledBoxes) if (b.Holds(p + new Vector3(0, 0, AccessNpcBody.StandingUnit / 2))) yield return b.Ref;
         if (pass == AccessPass.Strict && unread)
             foreach (var u in UnreadAt(p, Body(pass).Radius)) yield return u;
     }
@@ -1579,7 +1716,8 @@ public sealed partial class AccessNpcGround
     {
         if (_passable.TryGetValue((pass, unread), out var p)) return p;
         PassableBuilt++;
-        p = new Footing(_samples.Count, k => SameAnswers(k) ? _asStored!.Passable(pass, unread)[k] : !StoppersAt(_samples[k].P, pass, null, unread).Any());
+        p = new Footing(_samples.Count, k => SameAnswers(k) ? _asStored!.Passable(pass, unread)[k] : Bare(pass, _samples[k].P, _samples[k].P) is { } bare ? bare.Passable(pass, unread)[k]
+            : _bare is not null ? _bare.Passable(pass, unread)[k] && !BoxesStopAt(_samples[k].P) : !StoppersAt(_samples[k].P, pass, null, unread).Any());
         if (!Tabled) for (int k = 0; k < _samples.Count; k++) _ = p[k];
         return _passable[(pass, unread)] = p;
     }
@@ -2283,6 +2421,7 @@ public sealed partial class AccessNpcGround
     /// is dropped, as a walk drops it.</summary>
     AccessNpcReach Looked(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass links, bool cross, bool gaps)
     {
+        if (_bare is not null && pass == AccessPass.Generous) return _bare.Looked(from, pass, unread, links, cross, gaps);
         var rules = new AccessNpcMoveRules(Body(pass), unread, links, cross, gaps, Solids);
         // the starts of a room are the same lists use after use (each found once)
         if (_looked.TryGetValue((from, rules), out var hit)) return hit;
@@ -2312,6 +2451,13 @@ public sealed partial class AccessNpcGround
         var pass = rules.Body.Pass;
         if (wanted is null && SameMoves(node)) return _asStored!.MovesFrom(node, rules);
         if (node >= _samples.Count) return [.. ExitsOf(node - _samples.Count, pass, rules.Unread, ok)];
+        // a place no box is near, nor any place it leads to over a gap, keeps the moves it has in the room without boxes
+        if (_bare is not null && wanted is null && !rules.Strips && Bare(pass, _samples[node].P - new Vector3(Step, Step, 0), _samples[node].P + new Vector3(Step, Step, 0)) is not null
+            && (!rules.Gaps || _bare.GapsKept(node, pass, rules.Unread).All(n => Bare(pass, _samples[node].P, _samples[n].P) is not null)))
+        {
+            var its = _bare._moves.Tables.TryGetValue(rules, out var table) ? table : _bare._moves.Tables[rules] = new AccessNpcRoomTable(_samples.Count, _comps!.Count);
+            return its.Out(node, k => _bare.OutOf(k, rules, _bare.Passable(pass, rules.Unread)));
+        }
         Check(pass);
         var work = _work[pass];
         var s = _samples[node];
@@ -2319,6 +2465,18 @@ public sealed partial class AccessNpcGround
         var key = (rules.Body, rules.Unread, rules.Solids);
         var beside = _moves.Beside.TryGetValue(key, out var known) ? known : _moves.Beside[key] = new sbyte[]?[_samples.Count];
         int[] neighbours = [.. Neighbours(node)];
+        sbyte[]? bare = null;
+        if (_bare is not null)
+        {
+            var its = _bare._moves.Beside.TryGetValue(key, out var b) ? b : _bare._moves.Beside[key] = new sbyte[]?[_samples.Count];
+            bare = its[node] ??= new sbyte[neighbours.Length];
+        }
+        bool Along(int at, Vector3 a, Vector3 b)
+        {
+            if (bare is null) return !StoppersBetween(a, b, pass, null, rules.Unread).Any();
+            if (bare[at] == 0) bare[at] = _bare!.StoppersBetween(a, b, pass, null, rules.Unread).Any() ? (sbyte)-1 : (sbyte)1;
+            return bare[at] > 0 && !BoxesStopAlong(a, b);
+        }
         // the answers of a line that is the same in both grounds are one list, whichever of them asks first
         var clear = beside[node] ??= SameAnswers(node) ? _asStored!.LinesFrom(node, rules.Body, rules.Unread, neighbours.Length) : new sbyte[neighbours.Length];
         for (int at = 0; at < neighbours.Length; at++)
@@ -2329,7 +2487,7 @@ public sealed partial class AccessNpcGround
             var t = _samples[n];
             // both ends are footing already: what is left to test is the line between them
             if (rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z)) && MayStep(node, n, rules.Links)
-                && (clear[at] != 0 ? clear[at] : clear[at] = StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any() ? (sbyte)-1 : (sbyte)1) > 0) to.Add(n);
+                && (clear[at] != 0 ? clear[at] : clear[at] = Along(at, s.P, t.P) ? (sbyte)1 : (sbyte)-1) > 0) to.Add(n);
         }
         if (rules.Strips)
         {
@@ -2339,7 +2497,7 @@ public sealed partial class AccessNpcGround
         if (rules.Gaps)
         {
             work.Tested();
-            foreach (var (n, _) in Gaps(node, pass, rules.Unread)) if (!to.Contains(n)) to.Add(n);
+            foreach (var n in GapsKept(node, pass, rules.Unread)) if (!to.Contains(n)) to.Add(n);
         }
         return to.ToArray();
     }
@@ -2355,6 +2513,15 @@ public sealed partial class AccessNpcGround
     {
         var key = (body, unread, Solids);
         return (_moves.Beside.TryGetValue(key, out var known) ? known : _moves.Beside[key] = new sbyte[]?[_samples.Count])[node] ??= new sbyte[neighbours];
+    }
+
+    readonly Dictionary<(int, AccessPass, bool), int[]> _gapsKept = new();
+    /// <summary>The places a gap leads to from a sample. A box standing in the room makes no new crossing (it is never floor) and shuts only one the strict body meets it on: of those of the room without boxes, the ones it leaves.</summary>
+    IEnumerable<int> GapsKept(int node, AccessPass pass, bool unread)
+    {
+        if (_bare is not null) return _bare.GapsKept(node, pass, unread).Where(n => Bare(pass, _samples[node].P, _samples[n].P) is not null || Passable(pass, unread)[n] && !StoppersOn(_samples[node].P, _samples[n].P, pass, null, unread).Any());
+        if (Scene.UnsettledBoxes.Count == 0) return Gaps(node, pass, unread).Select(x => x.To);
+        return _gapsKept.TryGetValue((node, pass, unread), out var had) ? had : _gapsKept[(node, pass, unread)] = [.. Gaps(node, pass, unread).Select(x => x.To)];
     }
 
     /// <summary>The ground any of several reaches of this ground holds.</summary>

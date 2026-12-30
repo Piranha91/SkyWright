@@ -73,6 +73,9 @@ internal sealed class AccessNpcRoomTable(int samples, int strips)
         return Of(has);
     }
 
+    /// <summary>The moves out of a node, worked out by <paramref name="movesOf"/> where they are not known yet.</summary>
+    internal int[] Out(int node, Func<int, int[]> movesOf) => _out[node] ??= movesOf(node);
+
     void Group(int root, Func<int, int[]> movesOf)
     {
         if (_piece[root] >= 0) return;

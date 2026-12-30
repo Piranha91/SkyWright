@@ -128,6 +128,9 @@ public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, doubl
     /// <summary>How many such judgings were made, and how many uses were asked for more than one other position or combination.</summary>
     public int DoorPositionJudgings { get; init; }
     public int UsesWithDoorCombinations { get; init; }
+    /// <summary>Uses of the room judged once more with the invisible boxes standing that no measured rule settles, and what that took. No part of <see cref="PhaseSeconds"/>.</summary>
+    public int UsesJudgedWithBoxes { get; init; }
+    public double BoxSeconds { get; init; }
 
     /// <summary>Reading, tables, naming and the second walk: every second is counted in one of them, so together they never pass
     /// <see cref="Seconds"/>.</summary>

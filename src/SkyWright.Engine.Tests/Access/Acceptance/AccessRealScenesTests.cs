@@ -59,6 +59,9 @@ public partial class AccessRealScenesTests
         public void Dispose() { foreach (var m in mods) (m as IDisposable)?.Dispose(); }
     }
 
+    /// <summary>What the check is given of these plugins, read as the check reads a load order.</summary>
+    internal static AccessCheckInput RealInput(Scene s, IReadOnlyList<FixturePlugin> order) => Inputs(s, order).Real;
+
     static (AccessCheckInput Fixture, AccessCheckInput Real, AccessRealScenes Source, FixtureOpener Opener) Inputs(Scene s, IReadOnlyList<FixturePlugin> order,
                                                                                                                   IReadOnlySet<string>? judge = null, bool shapesThrow = false)
     {

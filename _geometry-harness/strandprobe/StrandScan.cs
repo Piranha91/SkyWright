@@ -58,7 +58,7 @@ static class StrandScan
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < names.Count; i++) index[names[i]] = i;
         var direct = new List<IReadOnlySet<int>>();
-        var bases = new Dictionary<FormKey, BaseInfo>();
+        var bases = new Dictionary<FormKey, BaseInfo>(); var goneBases = new HashSet<FormKey>();
         var layers = new CollisionLayerTable();   // the load order's COLL table (B28: SkyWright.Engine's one builder)
         var enable = new EnableFactsIndex();
         var refs = new LastSightingSet();
@@ -85,6 +85,7 @@ static class StrandScan
                         { lo = new Vec3(b.First.X, b.First.Y, b.First.Z); hi = new Vec3(b.Second.X, b.Second.Y, b.Second.Z); }
                         bases[rec.FormKey] = new BaseInfo(rec.GetType().Name.Replace("BinaryOverlay", ""), rec.EditorID, model, lo, hi,
                                                           (rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0);
+                        if (rec.IsDeleted) goneBases.Add(rec.FormKey); else goneBases.Remove(rec.FormKey);   // the winning record decides
                         if (rec is ICollisionLayerGetter cl) layers.Note(cl);
                     }
                     foreach (var cp in LastSighting.Cells(mod))
@@ -159,7 +160,7 @@ static class StrandScan
                     var rule = MeshReach.OfPrimitiveRule(bi.Type, false, r.CollisionLayerIndex, "not settled by the reach rules");
                     var decided = rule.Status == "no_geometry" ? rule
                         : PrimitiveSolidity.ForPlacement(new PrimitiveFacts(bk.ToString(), bi.Type, null,
-                            prim.Type, half, r.Position, r.Rotation), r.Scale, r.CollisionLayerIndex, layers, input.Table, out _);
+                            prim.Type, half, r.Position, r.Rotation) { BaseDeleted = goneBases.Contains(bk) }, r.Scale, r.CollisionLayerIndex, layers, input.Table, out _);
                     var blocks = StrandedRule.PrimitiveBlocks(decided.Status);
                     if (blocks == true) list.Add(new Blocker(fam, PlacedBox(lo, hi, r), null, name));
                     else if (blocks is null) list.Add(new Blocker(fam, null, PlacedBox(lo, hi, r), name, Why: decided.Reason));

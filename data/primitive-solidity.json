@@ -70,6 +70,14 @@
   "evidence": "Part 3b station Q, lab copies qAS2 of the base and layer: the player dropped 5 u onto the box top fell through to the floor (scored launch 03:26, score_q.json); a salt pile released 5 u above the top entered the box volume and fell to the floor (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
  },
  {
+  "kind": "baseType",
+  "value": "AcousticSpace",
+  "layer": "none",
+  "verdict": "not_solid",
+  "stops": [],
+  "evidence": "inferred from the two acoustic spaces measured at Part 3b station Q (0FF495:Skyrim.esm and 02B961:Skyrim.esm, lab copies qAS and qAS2, both with no layer): neither stopped the player or a salt pile. No other acoustic space was measured; one with no layer that stops a body in game would disprove this. It says nothing of how an NPC travels; runs/2026-10-03-reach-refusals-to-zero/lab3b (score_q.json, score_q_r1.json)"
+ },
+ {
   "kind": "base",
   "value": "000021:Skyrim.esm",
   "layer": "L_STATIC",

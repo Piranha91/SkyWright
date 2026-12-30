@@ -335,7 +335,7 @@ public static class AccessArmCompare
                      || PlacementChanges(x.Ref, x.Lock, y.Ref, y.Lock).Count > 0).ToList();
 
     public static string BaseToken(AccessBaseRecord b) =>
-        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"))
+        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Deleted}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"))
         + (b.Scripts.Count == 0 ? "" : "|" + string.Join("+", b.Scripts));
 
     /// <summary>The grid square (4096 u) a point stands in.</summary>

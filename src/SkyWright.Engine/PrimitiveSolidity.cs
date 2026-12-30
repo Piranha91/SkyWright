@@ -41,12 +41,16 @@ public sealed record ItemSurfaceMeasurement(string Shape, float[] Size, float[] 
 
 /// <summary>A reference's primitive as the rule reads it: base FormKey and record type, stated layer editor id (null = none
 /// stated), the primitive's shape (XPRM type: Box, Sphere, PortalBox), the box's half extents (XPRM bounds / 2) and the reference placement (radians).</summary>
-public sealed record PrimitiveFacts(string? BaseKey, string? BaseType, string? LayerName, string Shape, Vector3 HalfExtents, Vec3 Position, Vec3 Rotation);
+public sealed record PrimitiveFacts(string? BaseKey, string? BaseType, string? LayerName, string Shape, Vector3 HalfExtents, Vec3 Position, Vec3 Rotation)
+{
+    /// <summary>The base record that wins was read and is deleted: the kind of record it was decides nothing. False too when the caller did not look; a caller that has no type for a live base passes a null type instead.</summary>
+    public bool BaseDeleted { get; init; }
+}
 
 public static class PrimitiveSolidity
 {
     public const string FileName = "primitive-solidity.json";
-    public const string ShippedHash = "87de8aee048eee26b090815b5e59ede694f9961817600735bb457c515033c395";
+    public const string ShippedHash = "352c93a48433215ab603cae711f1402c0310006b303a26f89517fdf3287cc644";
 
     // A failed COLL lookup is not evidence that XTRI was absent. Station Q used unit scale.
     public static ReachRegion ForPlacement(PrimitiveFacts facts, float scale, uint? layerIndex,
@@ -110,6 +114,11 @@ public static class PrimitiveSolidity
         return list;
     }
 
+    /// <summary>The marker forms the Creation Kit draws its boxes and planes with, by the game's own records: the base forms of <see cref="FileName"/> that are no acoustic space. The evidence is in the table's own rows (Part 3b
+    /// station Q, a player dropped on to a lab copy of each). Collision marker 000021: solid with no layer, on L_STATIC and on L_TRANSPARENT_SMALL, not solid on L_NAVCUT. Plane marker 000017, room marker 00001F and
+    /// portal marker 000020: not solid with no layer. No other layer of any of the four was measured, and no other base is taken to be like them. The table alone decides; this set says whose rows it holds.</summary>
+    public static readonly IReadOnlySet<string> ReservedMarkers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "000021:Skyrim.esm", "000017:Skyrim.esm", "00001F:Skyrim.esm", "000020:Skyrim.esm" };
+
     /// <summary>The shapes station Q measured (both per base, and they agreed); any other shape is outside the table.</summary>
     public static readonly IReadOnlySet<string> MeasuredShapes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Box", "PortalBox" };
 
@@ -127,14 +136,18 @@ public static class PrimitiveSolidity
     {
         measured = null;
         string layer = facts.LayerName ?? "none";
+        // A record-type entry measured with no layer answers for a reference that states none, not for one whose stated layer happens to be named "None".
+        // The one shipped, for acoustic spaces, is an inference: two bases were measured at one station (its evidence names them and what would disprove it), and it is read as holding for the rest.
+        // It says a box is no body; it says nothing of how an NPC travels there.
+        bool TypeLayerIs(PrimitiveMeasurement m) => LayerIs(m) && (facts.LayerName is null || !string.Equals(m.Layer, "none", StringComparison.OrdinalIgnoreCase));
         bool LayerIs(PrimitiveMeasurement m) => m.ItemSurface is null && string.Equals(m.Layer, layer, StringComparison.OrdinalIgnoreCase);
         var hit = table.FirstOrDefault(m => m.Kind == "base" && facts.BaseKey is not null && string.Equals(m.Value, facts.BaseKey, StringComparison.OrdinalIgnoreCase) && LayerIs(m))
-               ?? table.FirstOrDefault(m => m.Kind == "baseType" && facts.BaseType is not null && string.Equals(m.Value, facts.BaseType, StringComparison.OrdinalIgnoreCase) && LayerIs(m));
+               ?? table.FirstOrDefault(m => m.Kind == "baseType" && !facts.BaseDeleted && facts.BaseType is not null && string.Equals(m.Value, facts.BaseType, StringComparison.OrdinalIgnoreCase) && TypeLayerIs(m));
         string who = $"{facts.BaseType ?? "?"} {facts.BaseKey ?? "?"}, layer {layer}";
         if (!MeasuredShapes.Contains(facts.Shape))
             return new("refused", refusal + $"; primitive shape {facts.Shape} was not measured (station Q measured Box and PortalBox)", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
         if (hit is null)
-            return new("refused", refusal + "; no measurement for this base and layer", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
+            return new("refused", refusal + "; no measurement for this base and layer" + (facts.BaseDeleted ? "; the base record is deleted" : ""), Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
         measured = hit;
         if (hit.Verdict == "not_solid")
             return new("no_geometry", $"primitive ({who}): not solid (measured: {hit.Evidence})", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());

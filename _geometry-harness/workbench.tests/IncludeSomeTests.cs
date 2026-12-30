@@ -49,10 +49,10 @@ public sealed class IncludeSomeTests : IDisposable
         var path = entry.RootElement.GetProperty("evaluation").GetProperty("primitiveSolidity").GetString()!;
         Assert.Equal(l.RunFolder, Path.GetDirectoryName(path));
         var bytes = File.ReadAllBytes(path);
-        Assert.Equal("87de8aee048eee26b090815b5e59ede694f9961817600735bb457c515033c395",
+        Assert.Equal("352c93a48433215ab603cae711f1402c0310006b303a26f89517fdf3287cc644",
             Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
         using var table = JsonDocument.Parse(bytes);
-        Assert.Equal(32, table.RootElement.GetArrayLength());
+        Assert.Equal(33, table.RootElement.GetArrayLength());
         Assert.Equal(23, table.RootElement.EnumerateArray().Count(row => row.TryGetProperty("itemSurface", out _)));
         Assert.All(table.RootElement.EnumerateArray(), row => Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("evidence").GetString())));
         var other = Launcher.EvaluationSelection(["state.switch-census"], "standard", _root);
@@ -91,7 +91,7 @@ public sealed class IncludeSomeTests : IDisposable
         Assert.Equal(source, table.GetProperty("path").GetString(), ignoreCase: true);
         Assert.Equal("--primitive-solidity", table.GetProperty("source").GetString());
         Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(Path.Combine(run, table.GetProperty("file").GetString()!)));
-        Assert.Equal("87de8aee048eee26b090815b5e59ede694f9961817600735bb457c515033c395", table.GetProperty("sha256").GetString());
+        Assert.Equal("352c93a48433215ab603cae711f1402c0310006b303a26f89517fdf3287cc644", table.GetProperty("sha256").GetString());
 
         using var receipt = JsonDocument.Parse(File.ReadAllText(Path.Combine(run, "receipts", "state.conditional-geometry__candidate-01.json")));
         var actual = receipt.RootElement;

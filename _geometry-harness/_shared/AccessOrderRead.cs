@@ -617,7 +617,7 @@ public sealed partial class AccessOrderRead
             IMiscItemGetter => "MiscItem", IBookGetter => "Book", IIngestibleGetter => "Ingestible", IIngredientGetter => "Ingredient",
             IWeaponGetter => "Weapon", IArmorGetter => "Armor", IAmmunitionGetter => "Ammunition", ISoulGemGetter => "SoulGem",
             IKeyGetter => "Key", IScrollGetter => "Scroll", ILightGetter => "Light", IIdleMarkerGetter => "IdleMarker",
-            ITalkingActivatorGetter => "TalkingActivator", _ => null,
+            ITalkingActivatorGetter => "TalkingActivator", IAcousticSpaceGetter => "AcousticSpace", _ => null,
         };
         if (type is null) return null;
         string? model = rec is IModeledGetter m ? m.Model?.File.ToString() : null;
@@ -626,7 +626,7 @@ public sealed partial class AccessOrderRead
         var markers = rec is IFurnitureGetter f ? Markers(f) : [];
         bool markerFlag = ((uint)rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0;
         return new AccessBaseRecord(rec.FormKey, type, rec.EditorID, string.IsNullOrEmpty(model) ? null : model, markerFlag, markers, bounds, plugin)
-        { Scripts = rec is IDoorGetter { VirtualMachineAdapter: { } vm } ? vm.Scripts.Select(s => s.Name).ToList() : [] };
+        { Deleted = rec.IsDeleted, Scripts = rec is IDoorGetter { VirtualMachineAdapter: { } vm } ? vm.Scripts.Select(s => s.Name).ToList() : [] };
     }
 
     /// <summary>A furniture record's markers (Mutagen's Furniture.Markers, one per marker index the record states).</summary>
@@ -994,6 +994,7 @@ public sealed partial class AccessOrderRead
     public IReadOnlyList<AccessSceneInputRef> SceneInputs(View v) =>
         v.Refs.Select(r =>
         {
+            // NoBody, UNMEASURED ASSUMPTION: a sound's box or sphere is the range it is heard in and stops nobody. No sound was tried in the game; it is taken from the record type alone
             var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)
             { Switch = r.Presence.Resolved ? null : SwitchUnread(r.Ref.FormKey), NoBody = r.Base is null && r.Ref.Base is { } none && _otherBases.Contains(none),
               Owner = _owners.TryGetValue((r.P, r.Ref.FormKey), out var owned) ? owned.By : null, OwnerRead = true,
