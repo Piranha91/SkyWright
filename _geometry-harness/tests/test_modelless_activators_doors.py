@@ -346,7 +346,12 @@ def main() -> int:
             # Rejects: a marker measured solid set aside as if it had no body, or left under the unmeasured name.
             unj, aside, c = parts("tab-P")
             assert c.get("Judged") == 1 and not unj.get("MarkerPrimitiveSolid") and not unj.get("MarkerPrimitive") \
-                and not aside.get("MarkerPrimitiveNotSolid") and "1 measured solid" in str(c.get("Note") or ""), c
+                and not aside.get("MarkerPrimitiveNotSolid"), c
+            # The note counts the solid boxes found with the table and names the table it used.
+            note = str(c.get("Note") or "")
+            assert note.startswith("Solid boxes found with the marker measurements (sha256 ") and " entries) total 1. " in note, note
+            unj0, aside0, c0 = parts("tab-T")
+            assert " entries) total 0. " in str(c0.get("Note") or ""), c0
 
         def c1642():
             # Rejects: a scaled primitive decided by a measurement made at scale 1.

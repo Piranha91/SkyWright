@@ -118,6 +118,17 @@ public static class StrandedRule
 
     static double? D(NavDistance d) => d.Status == "measured" && d.Distance is { } x ? x : null;
 
+    /// <summary>Whether a later scan may say an earlier report is repaired because the object is within reach. A report
+    /// needs the distance to pass the reach by more than <see cref="Tolerance"/>; a repair needs it to fall short of the
+    /// reach by more than the same margin. Between the two the navmesh cannot tell the distance from the reach. A trigger
+    /// has no margin on this side: it is inside the walkable band or it is not.</summary>
+    public static bool ClearlyWithinReach(bool trigger, NavDistance winning) =>
+        D(winning) is { } d && (trigger ? !(d > 0) : Reach - d > Tolerance);
+
+    /// <summary>What a later scan says of an object too near the reach to call repaired.</summary>
+    public static string NearReach(NavDistance winning) => System.FormattableString.Invariant(
+        $"{winning.Distance:0} u from walkable ground, within {Tolerance:0} u of the {Reach:0} u reach: closer than the navmesh can be told from the reach");
+
     /// <summary>The decisive reach/body questions, before any other-mod clearance is consumed.
     /// Null asks for clearance; a returned verdict is independent of every clearance value. Both distances
     /// remain inputs: an unknown own-view distance can change even a within-reach result's refusal.</summary>

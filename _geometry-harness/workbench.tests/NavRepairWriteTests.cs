@@ -15,6 +15,8 @@ public sealed class NavRepairWriteWorld : IAsyncLifetime
     public (int Exit, JsonNode Doc) VertexArm { get; private set; }
     public (int Exit, JsonNode Doc) NaviArm { get; private set; }
     public JsonNode Rechecked { get; private set; } = null!;
+    /// <summary>The patched scan's own answer for each earlier finding, with its reason: what a wrong verdict is traced by.</summary>
+    public JsonNode Answers { get; private set; } = null!;
 
     (int Exit, JsonNode Doc) Run(string name, string output, IEnumerable<string> args)
     {
@@ -69,6 +71,7 @@ public sealed class NavRepairWriteWorld : IAsyncLifetime
         File.WriteAllText(patched, candidate.ToJsonString());
         Rechecked = Run("recheck", outputRecheck, Common(patched).Concat(["--emit", Path.Combine(_world.Root, "nr-patched.json"),
             "--base", baseline, "--recheck-plan", planPath, "--recheck-out", outputRecheck])).Doc;
+        Answers = JsonNode.Parse(File.ReadAllText(Path.Combine(_world.Root, "nr-patched.json")))!["Predicates"] ?? new JsonArray();
     }
 
     public Task DisposeAsync() { _world.Dispose(); return Task.CompletedTask; }
@@ -141,9 +144,12 @@ public sealed class NavRepairWriteTests(NavRepairWriteWorld world) : IClassFixtu
             ("EDGE-NOMATCH", "000A04:Skyrim.esm", "refused"), ("EDGE-ONEWAY", "000801:RpA.esp", "refused"), ("EDGE-ONEWAY", "000802:RpA.esp", "refused"),
             ("NAV-GROUND", "000B01:Skyrim.esm", "repaired"), ("NAV-GROUND", "000B04:Skyrim.esm", "repaired"),
             ("NAV-GROUND", "000B05:Skyrim.esm", "repaired"), ("NAV-GROUND", "000B06:Skyrim.esm", "repaired") };
-        foreach (var (kind, row, verdict) in expected)
-            Assert.True(actual.TryGetValue((kind, row), out var got) && got.SetEquals([verdict]),
-                $"{kind} {row}: expected only {verdict}, got {string.Join(", ", got ?? [])}");
+        string Why(string kind, string row) => string.Join(" | ", world.Answers.AsArray()
+            .Where(p => (string?)p!["Kind"] == kind && (string?)p["FormKey"] == row)
+            .Select(p => $"{(string?)p!["Physical"]}: {(string?)p["Detail"]}"));
+        var wrong = expected.Where(e => !(actual.TryGetValue((e.Kind, e.Row), out var got) && got.SetEquals([e.Verdict])))
+            .Select(e => $"{e.Kind} {e.Row}: expected only {e.Verdict}, got {string.Join(", ", actual.GetValueOrDefault((e.Kind, e.Row)) ?? [])} [{Why(e.Kind, e.Row)}]").ToList();
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
         Assert.DoesNotContain(world.Rechecked["created"]!.AsArray(), c => ((string)c!["kind"]!).StartsWith("EDGE", StringComparison.Ordinal)
             || ((string)c["kind"]!).StartsWith("NAV-GROUND", StringComparison.Ordinal));
     }

@@ -342,7 +342,13 @@ def t1402():
 # Was 32771cec... until bba9a801 (render surfaces by shape). The six states change nine model-less switches
 # and ten collision-only children. Only the switches remain unmeasured for render overlap. The children still
 # participate in contact. Changing only ActualSurfacePredicateUnavailable from 19 to 9 reproduces this digest.
-STATE_ROWS_SHA = "9622243ba119fba58e6016119b5a40aa809909f97d7c55d2b20601a5584972f3"
+# Was 9622243b... until the switch overlap check began to measure placed surfaces (39a063ef). The six rows and the
+# (empty) predicates are unchanged. Two coverage lines differ: "state-overlap changed obstructing references" names
+# the nine model-less switches by their reason (no model path) in place of the withheld-check note, and the new
+# "state-overlap placed surface pairs" line says how many pairs were measured (none here) and how many placements
+# lacked usable bounds (8).
+STATE_ROWS_SHA = "f4fe88bdc2c7bef8c37e7521bac6c10ea79e317b54d8d032a6005183d18c00c7"
+STATE_ROWS = 6
 
 
 def t1403():
@@ -353,6 +359,7 @@ def t1403():
     canon = json.dumps({k: L.doc.get(k) for k in ("Conflicts", "Predicates", "Coverage")}, sort_keys=True, ensure_ascii=False)
     got = hashlib.sha256(canon.encode("utf-8")).hexdigest()
     assert got == STATE_ROWS_SHA, f"stateprobe fixture rows sha256 {got}, today's {STATE_ROWS_SHA}"
+    assert len(L.doc.get("Conflicts") or []) == STATE_ROWS and not L.doc.get("Predicates"), "the fixture's row count changed"
     assert '"Triangle"' not in canon and '"OtherTriangle"' not in canon, "a stateprobe row carries a triangle"
 
 

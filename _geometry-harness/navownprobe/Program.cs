@@ -972,11 +972,7 @@ if (cli.FloorCensusPath is { } censusPath)
 // index names no triangle.
 string? TriAt(FormKey nav, int? tri)
 {
-    if (tri is not { } t || !winGeom.TryGetValue(nav, out var w) || t < 0 || t >= w.Geom.Triangles.Count) return null;
-    var g = w.Geom; var x = g.Triangles[t];
-    Vec3 a = g.Vertices[x.A], b = g.Vertices[x.B], c = g.Vertices[x.C];
-    string F(double v) => v.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-    return $"{F(((double)a.X + b.X + c.X) / 3)},{F(((double)a.Y + b.Y + c.Y) / 3)},{F(((double)a.Z + b.Z + c.Z) / 3)}";
+    return tri is { } t && winGeom.TryGetValue(nav, out var w) ? NavBorderLinks.TriangleAt(w.Geom, t) : null;
 }
 
 if (emitPath is not null)
@@ -1103,7 +1099,7 @@ if (emitPath is not null)
                 {
                     var (st, detail) = c.Kind == "NAV-GROUND" ? ground.Recheck(FormKey.Factory(r.FormKey), r.Displaced)
                         : other is null ? (PhysicalState.Unmeasured, "The original result has no target triangle.")
-                        : border.Recheck(c.Kind, FormKey.Factory(r.FormKey), FormKey.Factory(other), otherTri, r.Triangle, r.SourceEdge);
+                        : border.Recheck(c.Kind, FormKey.Factory(r.FormKey), FormKey.Factory(other), otherTri, r.Triangle, r.SourceEdge, r.At);
                     predicates.Add(new Predicate(c.Kind, c.A, c.B, r.FormKey, other, st, detail, otherTri));
                 }
             }

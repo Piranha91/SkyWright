@@ -138,12 +138,24 @@ internal static class CheckStatusWords
             parts.Add($"{skipped:N0} changes involved only editor markers.");
         if (pairs.UnjudgeableTotal > 0)
         {
-            var reasons = pairs.Unjudgeable!.Select(g => g.Key switch
+            // Each saved reason in a modder's words. A reason this does not know is shown as saved and never called a
+            // geometry fault: a pair too large for the scan's limits or behind an unread switch has whole models.
+            static string PairCause(string reason) => reason switch
             {
-                "self_intersecting_or_self_touching_mesh" => $"{g.Value:N0} involved a model that touches or cuts through itself",
-                "inconsistent_surface_orientation" => $"{g.Value:N0} involved faces pointing in inconsistent directions",
-                _ => $"{g.Value:N0} had incomplete geometry ({g.Key})"
-            });
+                "self_intersecting_or_self_touching_mesh" => "involved a model that touches or cuts through itself",
+                "inconsistent_surface_orientation" => "involved faces pointing in inconsistent directions",
+                "the enable chain could not be resolved" => "depended on a switch SkyWright could not follow",
+                "the pair lacks two eligible placed models" => "lacked a usable model for one of the two objects",
+                _ when reason.Contains("budget", StringComparison.Ordinal) || reason.Contains("time", StringComparison.OrdinalIgnoreCase)
+                    => "were too large to compare within this scan's limits",
+                _ when reason.Contains("empty_mesh", StringComparison.Ordinal) || reason.Contains("null_mesh", StringComparison.Ordinal)
+                    => "had a model with no surface to compare",
+                _ when reason.Contains("unreadable vertices", StringComparison.Ordinal) || reason.Contains("incomplete triangles", StringComparison.Ordinal)
+                    || reason.Contains("decode no vertices", StringComparison.Ordinal) => "had incomplete geometry",
+                _ => $"could not be compared ({reason.TrimEnd('.')})"
+            };
+            var reasons = pairs.Unjudgeable!.Where(g => g.Value > 0).GroupBy(g => PairCause(g.Key))
+                .Select(g => $"{g.Sum(x => x.Value):N0} {g.Key}");
             parts.Add($"SkyWright could not check {pairs.UnjudgeableTotal:N0} more pairs. {string.Join(". ", reasons)}.");
         }
         if (pairs.Note is { Length: > 0 } note) parts.Add(note);
@@ -795,7 +807,10 @@ internal sealed class BundleConflicts
                 else foreach (var (path, contactLine) in contacts)
                     foreach (string detail in CheckStatusWords.ContactLines(contactLine))
                         lines.Add($"{Path.GetFileName(path)} — {detail}");
-                lines.AddRange(surfaces.Values);
+                // The same rule for the surface measurements: each output's own sentence, named when there are several.
+                if (surfaces.Count <= 1) lines.AddRange(surfaces.Values);
+                else foreach (var (path, surfaceLine) in surfaces)
+                    lines.Add($"{Path.GetFileName(path)} — {surfaceLine}");
             }
             if (AccessRows.IsAccessCheck(check))
             {

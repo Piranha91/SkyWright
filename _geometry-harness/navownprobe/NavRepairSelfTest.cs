@@ -62,6 +62,27 @@ static class NavRepairSelfTest
             return State("EDGE-ONEWAY", 0) == PhysicalState.Unmeasured ? null : "ambiguous edge credited";
         });
 
+        Case("a cut or re-pointed edge is read from the same triangle", () =>
+        {
+            // The earlier result: G's triangle 0, edge 1, linked H's triangle 7, whose edges did not lie along it.
+            var (nav, g, h) = Pair();
+            string at = NavBorderLinks.TriangleAt(nav[g].Geom, 0)!;
+            static PhysicalState Ask(NavBorderLinks l, FormKey g, FormKey h, string kind, string? where) => l.Recheck(kind, g, h, 7, 0, 1, where).State;
+            Dictionary<FormKey, WinningNav> With(FormKey k, int flags) => new(nav)
+                { [k] = nav[k] with { Geom = nav[k].Geom with { Triangles = nav[k].Geom.Triangles.Select((t, i) => i == 0 ? t with { Flags = flags } : t).ToArray() } } };
+            var repointed = NavBorderLinks.Find(nav, Tol);                  // it now links triangle 0, which lies along it and links back
+            if (Ask(repointed, g, h, "EDGE-NOMATCH", at) != PhysicalState.Gone || Ask(repointed, g, h, "EDGE-ONEWAY", at) != PhysicalState.Gone)
+                return "a re-pointed edge was not read";
+            if (Ask(repointed, g, h, "EDGE-NOMATCH", null) != PhysicalState.Unmeasured
+                || Ask(repointed, g, h, "EDGE-NOMATCH", "5.00,5.00,0.00") != PhysicalState.Unmeasured)
+                return "a triangle that is not where the earlier one was is credited";
+            if (Ask(repointed, g, h, "EDGE-NOMATCH", at[..at.LastIndexOf(',')] + ",200.00") != PhysicalState.Gone) return "a ground move hid the triangle";
+            if (Ask(NavBorderLinks.Find(With(g, 0), Tol), g, h, "EDGE-NOMATCH", at) != PhysicalState.Gone) return "a cut edge was not read";
+            var noReturn = NavBorderLinks.Find(With(h, 0), Tol);            // H's edge no longer links back
+            return Ask(noReturn, g, h, "EDGE-ONEWAY", at) == PhysicalState.Holds && Ask(noReturn, g, h, "EDGE-NOMATCH", at) == PhysicalState.Gone
+                ? null : "an edge with no return link is credited as two-way";
+        });
+
         Case("ground follows terrain without losing an entrance or its return", () =>
         {
             var (nav, g, h) = Pair();

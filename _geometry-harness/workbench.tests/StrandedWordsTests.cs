@@ -17,7 +17,11 @@ public sealed class StrandedWordsTests
         Assert.True(check.Held);
         Assert.Equal("Distance from NPC walking ground", ProbeNames.Title(id));
         Assert.Contains("NPC", check.Title);
-        Assert.Equal(ProbeNames.HeldWhy(id), new Launcher().WhyNotHere(check));
+        // The greyed tile reads the registry's sentence and the Details page says it in its own words
+        // (LauncherUiTests: never the registry's quoted). Both must state the same limit.
+        Assert.Equal(check.HeldReason, new Launcher().WhyNotHere(check));
+        Assert.Contains("none of four", check.HeldReason);
+        Assert.NotEqual(check.HeldReason, ProbeNames.HeldWhy(id));
         Assert.Contains("none of four", Launcher.HeldReasonOf(id));
         Assert.Contains("NPC", ProbeNames.Says(id));
     }

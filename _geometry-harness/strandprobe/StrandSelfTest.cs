@@ -366,6 +366,15 @@ static class StrandSelfTest
         Line("KS27b", "without the patch it is reported; with the patch, --base reads its row Gone",
              noPatch.Rows.FirstOrDefault(x => x.Ref == s27)?.Verdict.State != StrandedState.Reported ? "not reported without the patch"
              : pred27 is null ? "no predicate for its row" : pred27.Physical != PhysicalState.Gone ? $"predicate {pred27.Physical}" : null);
+        // KS27c: a repair is credited only clear of the reach's margin, as a report is made only clear of it
+        static NavDistance At(double d) => new("measured", null, d, d, 0, null, null);
+        Line("KS27c", "a rescan calls it repaired at 137 u, not at 138 to 150 u; a trigger inside the band is repaired",
+             StrandedRule.ClearlyWithinReach(false, At(137)) && !StrandedRule.ClearlyWithinReach(false, At(138))
+             && !StrandedRule.ClearlyWithinReach(false, At(150)) && !StrandedRule.ClearlyWithinReach(false, At(151))
+             && StrandedRule.ClearlyWithinReach(true, At(0)) && !StrandedRule.ClearlyWithinReach(true, At(1))
+             && !StrandedRule.ClearlyWithinReach(false, new("refused", "no navmesh", null, null, null, null, null))
+             && StrandedRule.NearReach(At(144)) == "144 u from walkable ground, within 12 u of the 150 u reach: closer than the navmesh can be told from the reach"
+             ? null : "the margin is not applied");
         // KS30: a Dawnguard.esm light under Dragonborn.esm's raised navmesh (neither masters the other): no row, both the game's
         // own files; guard KS30g: the same light under SfB3.esp's raised navmesh: reported
         var gs = new Build(GS); var gd = new Build(GD); var gb = new Build(GB); var g3 = new Build(G3); var gc = new Build(GC);

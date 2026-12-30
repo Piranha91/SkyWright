@@ -47,6 +47,8 @@ static class DoorEmit
     }
 
     // The original destination has to lead back. A filtered or missing pair proves no repair.
+    public const string ElsewhereAndBack = "The door has another destination here, and that far door leads back to it.";
+
     public static List<Predicate> Predicates(ConflictFile baseFile, DoorResult here)
     {
         var plugins = here.Names.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -64,8 +66,13 @@ static class DoorEmit
                     ? (PhysicalState.Unmeasured, "The door is outside the selected cells.")
                     : !doors.TryGetValue(n.FormKey, out var row)
                     ? (PhysicalState.Unmeasured, "The source door or its destination was missing.")
+                    // The same door with another destination: when that far door leads back, the door works both ways
+                    // here, so the earlier broken pair is not present. This is also how a pair made by re-targeting a
+                    // door reads under the order without the mod that re-targeted it. Anything else proves no return.
                     : !string.Equals(row.FarDoor.ToString(), destination, StringComparison.OrdinalIgnoreCase)
-                    ? (PhysicalState.Unmeasured, "The door no longer has the same destination.")
+                    ? row.Pair is { State: DoorState.NoRow, Reason: LoadDoorRule.LeadsBack }
+                        ? (PhysicalState.Gone, ElsewhereAndBack)
+                        : (PhysicalState.Unmeasured, "The door no longer has the same destination.")
                     : row.Pair.State == DoorState.Reported
                     ? (PhysicalState.Holds, row.PairWinState)
                     : row.Pair is { State: DoorState.NoRow, Reason: LoadDoorRule.LeadsBack }

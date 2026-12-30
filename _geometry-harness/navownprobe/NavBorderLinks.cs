@@ -45,11 +45,27 @@ sealed class NavBorderLinks
     /// triangle edge that uses it.</summary>
     public readonly Dictionary<(FormKey Src, FormKey Target, int Tri), CandidateResult> Candidates = new();
     public long LinkFieldPastTable, LedgeLinks, OpenEdges;
+    // The navmeshes these links were read from, so an edge a repair cut or re-pointed can be read as it is now.
+    IReadOnlyDictionary<FormKey, WinningNav>? _nav;
+
+    /// <summary>Where a triangle is: its centre, to two decimals. A finding carries it so that a later scan can tell the
+    /// same triangle from another that only has its number.</summary>
+    public static string? TriangleAt(NavmeshGeometry g, int t)
+    {
+        if (t < 0 || t >= g.Triangles.Count) return null;
+        var x = g.Triangles[t];
+        Vec3 a = g.Vertices[x.A], b = g.Vertices[x.B], c = g.Vertices[x.C];
+        static string F(double v) => v.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        return $"{F(((double)a.X + b.X + c.X) / 3)},{F(((double)a.Y + b.Y + c.Y) / 3)},{F(((double)a.Z + b.Z + c.Z) / 3)}";
+    }
+    // A ground repair moves a navmesh's vertices up or down only, so the same triangle keeps its place in plan.
+    static bool SamePlan(string? was, string? now) => was is not null && now is not null
+        && was.Split(',') is [var x, var y, _] && now.Split(',') is [var nx, var ny, _] && x == nx && y == ny;
 
     public static NavBorderLinks Find(IReadOnlyDictionary<FormKey, WinningNav> nav, EdgeTolerance tol, EdgeTolerance? unproven = null)
     {
         var wide = unproven ?? tol;
-        var r = new NavBorderLinks();
+        var r = new NavBorderLinks { _nav = nav };
         var idx = new OpenEdgeIndex(nav);
         r.OpenEdges = idx.Count;
         CandidateResult Cands(WinningNav w, FormKey self, Vec3 a, Vec3 b)
@@ -133,7 +149,7 @@ sealed class NavBorderLinks
         return r;
     }
 
-    public (PhysicalState State, string Detail) Recheck(string kind, FormKey src, FormKey target, int? tri, int? sourceTri, int? edge)
+    public (PhysicalState State, string Detail) Recheck(string kind, FormKey src, FormKey target, int? tri, int? sourceTri, int? edge, string? at = null)
     {
         if (Rows.Any(x => x.Tier == "finding" && x.Kind == kind && x.Src == src && x.Target == target
             && x.TargetTri == tri && (sourceTri is null || x.SrcTri == sourceTri) && (edge is null || x.Edge == edge)))
@@ -142,6 +158,21 @@ sealed class NavBorderLinks
             return (PhysicalState.Unmeasured, "The earlier result does not identify both triangles and the source edge.");
         var seen = Judged.Where(x => x.Src == src && x.Tri == sourceTri && x.Edge == edge
             && x.Target == target && x.TargetTri == tri).Take(2).ToList();
+        if (seen.Count == 0 && edge is >= 0 and <= 2 && _nav is not null && _nav.TryGetValue(src, out var w)
+            && SamePlan(at, TriangleAt(w.Geom, sourceTri.Value)))
+        {
+            // The edge no longer links that triangle, which is what a repair does: it cuts the link or points it at
+            // the triangle that lies along the edge. This is the same edge of the same triangle, so read what it is now.
+            if (!NavBorderMatch.EdgeIsLink(w.Geom.Triangles[sourceTri.Value], edge.Value))
+                return (PhysicalState.Gone, "The edge no longer links another navmesh.");
+            var now = Judged.Where(x => x.Src == src && x.Tri == sourceTri && x.Edge == edge).Take(2).ToList();
+            if (now.Count != 1) return (PhysicalState.Unmeasured, "The edge links elsewhere now, and that link could not be judged.");
+            if (!now[0].Matched) return (PhysicalState.Holds, "The edge now links another triangle that does not lie along it.");
+            if (kind == "EDGE-ONEWAY" && !now[0].Reciprocal)
+                return (PhysicalState.Holds, "The edge now links another triangle, which does not link back.");
+            return (PhysicalState.Gone, kind == "EDGE-ONEWAY" ? "The edge now links a triangle that lies along it and links back."
+                : "The edge now links a triangle that lies along it.");
+        }
         if (seen.Count != 1) return (PhysicalState.Unmeasured, "The original navigation link could not be matched uniquely.");
         if (!seen[0].Matched) return (PhysicalState.Unmeasured, "The edges are outside the verified matching tolerance.");
         if (kind == "EDGE-ONEWAY" && !seen[0].Reciprocal)
