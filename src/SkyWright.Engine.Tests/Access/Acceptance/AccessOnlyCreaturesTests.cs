@@ -10,7 +10,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 /// person among those sent, or with one of them unread, is judged as before, whoever stands in the room.</summary>
 public class AccessOnlyCreaturesTests
 {
-    static readonly AccessObjectUsers Skeevers = new(AccessUsersKind.CreaturesOnly, [new("000F01:Us.esm", "Skeever", AccessUserTie.DefaultPackageList, AccessUserWay.Link)]);
+    internal static readonly AccessObjectUsers Skeevers = new(AccessUsersKind.CreaturesOnly, [new("000F01:Us.esm", "Skeever", AccessUserTie.DefaultPackageList, AccessUserWay.Link)]);
 
     /// <summary>A hall with a guest and a chair, whose way a mod's wall closes.</summary>
     static (Scene S, FixtureRef Chair, FixturePlugin Mod) Hall(string prefix)

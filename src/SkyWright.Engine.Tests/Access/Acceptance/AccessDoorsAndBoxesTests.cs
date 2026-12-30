@@ -139,4 +139,89 @@ public class AccessDoorsAndBoxesTests(ITestOutputHelper output)
             output.WriteLine($"{name} {w.Name}: the strict body goes on otherwise from {stopped} of {built.Samples.Count} places"); if (file == "test-measured.json") Assert.True(stopped > 0, "the boxes stood in no way");
         }
     }
+
+    // ---- one use does not change another's answer ----
+
+    /// <summary>The setups of a source with the uses of every room in another order, or some of them alone.</summary>
+    sealed class Ordered(IAccessSceneSource of, Func<IReadOnlyList<AccessCandidateUse>, IReadOnlyList<AccessCandidateUse>> order) : IAccessSceneSource
+    {
+        AccessArmBuild In(AccessArmBuild b) => b.View is { } v ? b with { View = new View(v, order) } : b;
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => In(of.Build(arm, undo));
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => In(of.Build(arm, undo, baseline));
+
+        sealed class View(IAccessArmView of, Func<IReadOnlyList<AccessCandidateUse>, IReadOnlyList<AccessCandidateUse>> order) : IAccessArmView
+        {
+            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => order(of.Uses(cell));
+            public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) => order(of.UsesOf(cell));
+            public AccessScene? Scene(string cell) => of.Scene(cell);
+            public IReadOnlyList<string> Cells => of.Cells;
+            public AccessPlayableHeights? PlayableHeights => of.PlayableHeights;
+            public IReadOnlyList<AccessArrival> Arrivals(string cell) => of.Arrivals(cell);
+            public bool? LeadsOutdoors(string cell) => of.LeadsOutdoors(cell);
+            public string? CellOf(FormKey reference) => of.CellOf(reference);
+            public IReadOnlyList<string>? RoomsBeyond(string cell) => of.RoomsBeyond(cell);
+            public AccessAtLoad? AtLoad(FormKey reference) => of.AtLoad(reference);
+            public AccessUnreadSwitch? SwitchUnread(FormKey reference) => of.SwitchUnread(reference);
+            public IReadOnlyList<AccessSwitchNotRead>? SwitchesNotRead => of.SwitchesNotRead;
+            public string Name(FormKey reference) => of.Name(reference);
+            public string Place(string cell) => of.Place(cell);
+            public string? WinnerPlugin(FormKey reference) => of.WinnerPlugin(reference);
+            public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) => of.ActorsOf(use);
+        }
+    }
+
+    /// <summary>Two markers beyond one and two walls a mod adds, an invisible box, and a door that stands in one of two gaps between them and the guest. The far marker's search registers changes the near one has no part in. Judged in the
+    /// order of the records, in the other order, and each alone, with the door in either position first, each use has one row and rests on one list of setups and rooms.</summary>
+    [Theory, InlineData("Dbo", true), InlineData("Dbp", false)]
+    public void The_order_in_which_uses_are_judged_changes_no_answer(string name, bool openFirst)
+    {
+        (Dictionary<string, string> Rows, Dictionary<string, string> On, List<string> Order) Judge(Func<IReadOnlyList<AccessCandidateUse>, IReadOnlyList<AccessCandidateUse>> order)
+        {
+            using var s = new Scene(name); var m = s.F.Master; var room = s.F.Room("Room"); m.Solid(room, new(384, 384, -16), new(768, 768, 16)); m.Navmesh(room, NavShape.Grid(0, 0, 768, 768, 0, 64));
+            FormKey idle = s.F.IdleMarker("Idle"), bare = s.F.BareStatic("Bare");
+            var far = m.Place(room, idle, new(128, 392, 0)); var near = m.Place(room, idle, new(392, 392, 0)); m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(700, 200, 0));
+            (Vector3, Vector3) across = (new(-6, -72, 0), new(6, 72, 160)), away = (new(-6, -72, 600), new(6, 72, 760));
+            m.DoorOf(room, s.F.DoorWith("Leaf", AccessDoorPoseTests.Door(across, openFirst ? away : across, openFirst ? across : away)), new(600, 500, 0), 0, true);
+            var mod = s.F.Plugin("Mod"); mod.Solid(room, new(480, 384, 0), new(16, 832, 256)); mod.Solid(room, new(256, 384, 0), new(16, 832, 256)); mod.Marker(room, bare, new(560, 384, 100), new(12, 832, 200));
+            var input = s.Input(Cal.Test, [m, mod]); var on = new Dictionary<string, string>(); var judged = new List<string>();
+            string Who(string target) => target == far.Key.ToString() ? "far" : target == near.Key.ToString() ? "near" : target;
+            var r = NpcAccessCheck.Run(input with { Scenes = new Ordered(input.Scenes!, order) }, new NpcAccessOptions { RestsOn = (u, its) => { judged.Add(Who(u.Target)); on[Who(u.Target)] = string.Join("\n", its.Select(x => x.Arm + " @ " + x.Cell)); } });
+            string Row(AccessUseResult u)
+            {
+                string key = AccessIdentity.Use(u.Use); var its = r.Measurements.Where(x => AccessIdentity.Same.Equals(x.UseKey, key)).ToList(); string text = AccessJson.Write(u) + AccessJson.Write(its);
+                for (int i = 0; i < its.Count; i++) text = text.Replace($"\"{its[i].Id}\"", $"\"its {i}\"", StringComparison.Ordinal);
+                return text;
+            }
+            foreach (var u in r.Uses) output.WriteLine($"{Who(u.Use.Target)} {u.Outcome.Kind} {u.Outcome.Reason?.Code} repairs {u.Repairs.Count} rests on {on.GetValueOrDefault(Who(u.Use.Target))?.Split('\n').Length}");
+            return (r.Uses.ToDictionary(u => Who(u.Use.Target), Row), on, judged.Distinct().ToList());
+        }
+        var asRead = Judge(u => u); var back = Judge(u => [.. u.Reverse()]);
+        Assert.Equal(2, asRead.Order.Count); Assert.Equal(asRead.Order.AsEnumerable().Reverse(), back.Order);
+        foreach (string which in asRead.Order)
+        {
+            int at = asRead.Order.IndexOf(which); var alone = Judge(u => u.Count > at ? [u[at]] : u); Assert.Equal([which], alone.Order);
+            foreach (var other in new[] { back, alone }) { Assert.Equal(asRead.Rows[which], other.Rows[which]); Assert.Equal(asRead.On[which], other.On[which]); }
+        }
+    }
+
+    // ---- no walk for animals ----
+
+    /// <summary>A chair only animals are sent to, in a hall with a guest, a door in two positions and an unsettled box: no reach is worked out for it and it is judged in no position of the door and with no box. With a person among its users it is.</summary>
+    [Theory, InlineData(AccessUsersKind.CreaturesOnly, false), InlineData(AccessUsersKind.People, true)]
+    public void No_way_is_searched_to_an_object_only_animals_are_sent_to(AccessUsersKind sent, bool walked)
+    {
+        using var s = new Scene("Dbw" + (walked ? "a" : "b")); var hall = s.BuildHall(outsideDoor: false); var m = s.F.Master;
+        m.Wall(hall, new(512, 0), new(512, 64)); m.Wall(hall, new(512, 192), new(512, 320)); m.Wall(hall, new(512, 448), new(512, 512));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; m.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0));
+        (Vector3, Vector3) At(float y) => (new(-6, y - 72, 0), new(6, y + 72, 160));
+        m.DoorOf(hall, s.F.DoorWith("Leaf", AccessDoorPoseTests.Door(At(128), At(128), At(-128))), new(512, 256, 0), 0, true);
+        var mod = s.F.Plugin("Mod"); mod.Marker(hall, s.F.BareStatic("Bare"), new(700, 60, 60), new(40, 40, 120));
+        s.UseHook = u => u.Use.Target == chair.Key.ToString() ? u with { Users = AccessOnlyCreaturesTests.Skeevers with { Kind = sent } } : u;
+        var grounds = new List<AccessNpcGround>();
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod], testFile: "test-diagnostic-solids.json"), new NpcAccessOptions { GroundBuilt = grounds.Add });
+        var u = Assert.Single(r.Uses); int reaches = grounds.Sum(g => g.Work.Values.Sum(w => w.Reaches)); var rooms = r.SearchWork.Rooms;
+        output.WriteLine($"{u.Outcome.Kind} grounds {grounds.Count} reaches {reaches} doors {rooms.Sum(x => x.DoorPositionJudgings)} boxes {rooms.Sum(x => x.UsesJudgedWithBoxes)}");
+        Assert.Equal(walked, u.Outcome.Kind != AccessOutcomeKind.OnlyCreatures); Assert.NotEmpty(grounds);
+        Assert.Equal((walked, walked, walked), (reaches > 0, rooms.Sum(x => x.DoorPositionJudgings) > 0, rooms.Sum(x => x.UsesJudgedWithBoxes) > 0));
+    }
 }
