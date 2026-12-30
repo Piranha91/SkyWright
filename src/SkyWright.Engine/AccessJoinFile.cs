@@ -159,7 +159,7 @@ public static class AccessJoinFile
     {
         const string Then = ", so nothing in the file is read; make the bundle again to write it.";
         for (int i = 0; i < j.NotSettled.Count; i++)
-            if (j.NotSettled[i] switch { null => "is empty", { Use: null } => "does not say which object it is with", { Outcome: null } => "has no result", { Outcome.Reason: null } => "gives no reason", _ => null } is { } gap)
+            if (j.NotSettled[i] switch { null => "is empty", { Use: null } => "does not say which object it is with", { Outcome: null } => "has no result", { Outcome.Reason: null } => "gives no reason", { Outcome: { } o } when AccessDoorPoseWords.LimitMisplaced(o) => "does not say what was found with its doors where they stood", _ => null } is { } gap)
                 return $"Interaction {i + 1} of the {j.NotSettled.Count} not settled in the saved access findings file {gap}{Then}";
         foreach (var (lines, check) in new[] { (j.NpcCoverage, "NPC"), (j.PlayerCoverage, "player") })
             if (lines is null || lines.Any(l => l?.NotAssessed is null)) return $"The {check} check's counts of interactions not settled are missing from the saved access findings file{Then}";

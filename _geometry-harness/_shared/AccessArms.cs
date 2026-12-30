@@ -303,7 +303,10 @@ public static class AccessArmCompare
     /// <summary>A placement record's content, positions to 0.01 u and angles to 0.0001 rad (a re-save that moves a reference by
     /// less does not change where anything stands for a check on a 16 u grid).</summary>
     public static string RefToken(PlacedRef r, AccessLockRecord? lk) => FormattableString.Invariant(
-        $"{r.Base} {r.Position.X:F2},{r.Position.Y:F2},{r.Position.Z:F2} {r.Rotation.X:F4},{r.Rotation.Y:F4},{r.Rotation.Z:F4} {r.Scale:0.###} {r.Primitive} {r.CollisionLayerIndex} {r.InitiallyDisabled} {r.EnableParent} {r.EnableParentOpposite} {r.Teleport?.Door} {r.Teleport?.Arrival} {lk}");
+        $"{r.Base} {r.Position.X:F2},{r.Position.Y:F2},{r.Position.Z:F2} {r.Rotation.X:F4},{r.Rotation.Y:F4},{r.Rotation.Z:F4} {r.Scale:0.###} {r.Primitive} {r.CollisionLayerIndex} {r.InitiallyDisabled} {r.EnableParent} {r.EnableParentOpposite} {r.Teleport?.Door} {r.Teleport?.Arrival} {lk}") + StartsOpen(r);
+
+    /// <summary>That a reference starts open, with what else its record says can move it; empty for every other.</summary>
+    public static string StartsOpen(PlacedRef r) => !r.OpenByDefault ? "" : $" starts open {string.Join("+", r.Scripts ?? [])} {string.Join("+", (r.ActivateParents ?? []).Select(a => a.Reference))}";
 
     /// <summary>What differs between two versions of one placement: base, position (beyond 0.01 u), rotation (beyond 0.0001
     /// rad), scale, primitive, collision layer, enable state, door link, lock. Empty: the same placement to those tolerances.</summary>
@@ -320,6 +323,7 @@ public static class AccessArmCompare
         if (a.InitiallyDisabled != b.InitiallyDisabled || a.EnableParent != b.EnableParent || a.EnableParentOpposite != b.EnableParentOpposite) f.Add("enable state");
         if (!Equals(a.Teleport, b.Teleport)) f.Add("door link");
         if (!Equals(la, lb)) f.Add("lock");
+        if (StartsOpen(a) != StartsOpen(b)) f.Add(a.OpenByDefault != b.OpenByDefault ? "starts open" : "what opens it");
         return f;
     }
 
@@ -331,7 +335,8 @@ public static class AccessArmCompare
                      || PlacementChanges(x.Ref, x.Lock, y.Ref, y.Lock).Count > 0).ToList();
 
     public static string BaseToken(AccessBaseRecord b) =>
-        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"));
+        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"))
+        + (b.Scripts.Count == 0 ? "" : "|" + string.Join("+", b.Scripts));
 
     /// <summary>The grid square (4096 u) a point stands in.</summary>
     public static (int X, int Y) GridOf(float x, float y) => ((int)MathF.Floor(x / 4096f), (int)MathF.Floor(y / 4096f));

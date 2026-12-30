@@ -12,7 +12,7 @@ public class AccessJointWarningTests
 {
     static AccessCheckFile File(AccessCheckResult npc) => new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ResultText = AccessJson.Write(npc) };
     static readonly AccessCheckFile NoPlayer = new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "The player check was not planned in this run, so its uses are not in this view." };
-    static AccessJoinSaved Save(AccessCheckResult npc, AccessNames? names) => AccessJoinStep.Make(File(npc), NoPlayer, [], names ?? AccessNames.None);
+    internal static AccessJoinSaved Save(AccessCheckResult npc, AccessNames? names) => AccessJoinStep.Make(File(npc), NoPlayer, [], names ?? AccessNames.None);
 
     /// <summary>The saved recheck of one saved scan against another whose file is first changed by <paramref name="edit"/>.</summary>
     static string Text(AccessCheckResult before, AccessCheckResult after, AccessNames? names = null, IReadOnlyList<string>? fix = null, Action<JsonObject>? edit = null)

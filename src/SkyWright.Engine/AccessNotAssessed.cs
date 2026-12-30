@@ -169,6 +169,8 @@ public enum NotAssessedCode
     UndoLeavesObjects,
     /// <summary>A room the use's verdict rests on holds an object of which the records do not decide whether it is there when the room loads: the chain of enable parents it hangs on cannot be read to its end.</summary>
     ObjectPresenceUnread,
+    /// <summary>A door that starts open stands on what the use rests on, and where it stands after a load is not settled (<see cref="AccessDoorPoseWords"/>).</summary>
+    NpcDoorPositionOpen,
     BaselineNotMeasured,
     OutdoorTarget,
     EntrySideSenseUnmeasured,
@@ -195,6 +197,11 @@ public sealed record NotAssessedReason
 
     /// <summary>Read from a file that does not say, in a way this version can read, how the object of a head-room reason lies to a way to the target: the reason claims no way (<see cref="Earlier"/>).</summary>
     readonly bool earlier;
+
+    /// <summary>Whether what the reason says is read from the records, the target's own markers and the navmesh alone, so that no door makes it false wherever it stands. Set where the reason is made, by what is read for it there; it is neither
+    /// saved nor part of what makes two reasons one. A reason that is not marked may hang on a door.</summary>
+    internal bool WhereverDoorsStand { get; private init; }
+    internal NotAssessedReason HoldsWhereverDoorsStand() => this with { WhereverDoorsStand = true };
 
     NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts, (string, string)? form, bool earlier = false)
     { Code = code; Parts = parts; this.form = form; this.earlier = earlier; }
@@ -229,6 +236,8 @@ public sealed record NotAssessedReason
         var door = AccessDoorWords.Take(code, dict);
         // whether it was asked of the place the object is used at, and not of a start
         var used = AccessUsePointWords.Take(code, dict);
+        // why a door's position is not settled
+        var stands = AccessDoorPoseWords.Take(code, dict);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
         if (code == NotAssessedCode.NpcWallUnmeasured && dict.ContainsKey(AtUsePart)) want.Add(AtUsePart);
@@ -246,6 +255,11 @@ public sealed record NotAssessedReason
         {
             form = AccessDoorWords.Words(code, form ?? Templates[code], door) ?? form;
             foreach (var (n, v) in door) dict.Add(n, v);
+        }
+        if (stands is { } st)
+        {
+            form = AccessDoorPoseWords.Words(st.Why, st.Detail);
+            dict.Add(AccessDoorPoseWords.Stands, st.Why); if (st.Detail is { } said) dict.Add(AccessDoorPoseWords.Detail, said);
         }
         if (used is not null)
         {
@@ -403,7 +417,7 @@ public sealed record NotAssessedReason
     /// use, which keeps both. The solid is told apart by its reference, which <c>object</c> holds beside the name, never by the sentence; another measurement of it is another reason.</summary>
     internal static NotAssessedReason? One(NotAssessedReason a, NotAssessedReason b)
     {
-        if (a.Equals(b)) return a;
+        if (a.Equals(b)) return a.WhereverDoorsStand ? b : a;
         if (a.Code != NotAssessedCode.NpcWallUnmeasured || b.Code != a.Code) return null;
         static HashSet<KeyValuePair<string, string>> Measured(NotAssessedReason r) => r.Parts.Where(p => p.Key is not ("met" or AtUsePart)).ToHashSet();
         if (!Measured(a).SetEquals(Measured(b)) || (a.Parts.GetValueOrDefault("met") ?? b.Parts.GetValueOrDefault("met")) is not { } met) return null;
@@ -815,6 +829,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NavmeshBorderMismatch] = ("a gap at the border of the navmesh of {mod}", "distance", "how far apart the two navmeshes end"),
         [NotAssessedCode.UndoNotPerformed] = ("that undoing {unit} failed", "name of the use", "which use it would have brought back"),
         [NotAssessedCode.UndoLeavesObjects] = ("that undoing {unit} would {left}", "name of the use", "which use it might have brought back"),
+        [NotAssessedCode.NpcDoorPositionOpen] = ("that the open position of {object} was not settled", "reason for that", "where the door stands"),
         [NotAssessedCode.ObjectPresenceUnread] = ("that the switch of {object} could not be read", "name of the switch", "which switch it was"),
         [NotAssessedCode.BaselineNotMeasured] = ("that a setup listed under {mod} could not be built: {why}", "description of that setup", "whether {target} was within reach before"),
         [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
@@ -864,6 +879,7 @@ public sealed record NotAssessedReason
             if (AccessDoorWords.Damage(c, parts) is { } damage) throw new System.Text.Json.JsonException($"A saved reason holds a fact of a door that no scan writes: {damage}.");
             // so is where a reason is about: read on, a value nobody writes would turn a use point into an NPC's start that an earlier scan had recorded
             if (AccessUsePointWords.Damage(c, parts) is { } place) throw new System.Text.Json.JsonException($"A saved reason holds a place that no scan writes: {place}.");
+            if (AccessDoorPoseWords.Damage(c, parts) is { } position) throw new System.Text.Json.JsonException($"A saved reason holds a door's position that no scan writes: {position}.");
             // the 0 an earlier version saved here stood for an object with no navmesh under the line down its middle, and as well for one it had measured nothing of
             bool zero = c == NotAssessedCode.NpcWallUnmeasured && parts.GetValueOrDefault("width") == "0";
             // a solid saved before the result told on what ground it is named
@@ -978,6 +994,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NavmeshBorderMismatch] = ["mod", "place", "distance"],
         [NotAssessedCode.UndoNotPerformed] = ["unit", "target", "why"],
         [NotAssessedCode.UndoLeavesObjects] = ["unit", "mod", "left", "target"],
+        [NotAssessedCode.NpcDoorPositionOpen] = ["object", "mod", "place"],
         [NotAssessedCode.ObjectPresenceUnread] = ["object", "mod", "place", "switch", "setup", "target"],
         [NotAssessedCode.BaselineNotMeasured] = ["setup", "why"],
         [NotAssessedCode.OutdoorTarget] = ["target", "place"],
@@ -1237,6 +1254,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.UndoLeavesObjects] = (
             "For {target}, not tried: undoing {unit} ({mod}) would {left}.",
             "Whether that would bring {target} back depends on what the game does with an object whose switch is gone or hangs on itself, which this scan does not know."),
+        [NotAssessedCode.NpcDoorPositionOpen] = AccessDoorPoseWords.Words(AccessDoorPoseWords.Unread, null),
         [NotAssessedCode.ObjectPresenceUnread] = (
             "The way to {target} rests on {place}, where {setup} {object} ({mod}) is switched on and off by {switch}.",
             "Whether {object} is there when that room loads is not known, so whether {target} can be used is not known either."),
@@ -1277,7 +1295,7 @@ public static class NotAssessedOrder
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWalkEndsBetweenBodies, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcOtherWayUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread, NotAssessedCode.NpcDefaultHeightMissing, NotAssessedCode.NpcNarrowingUnmeasured,
-        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcOnlyCreatures, NotAssessedCode.NpcListEmpty, NotAssessedCode.NpcPresenceUnread, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead, NotAssessedCode.NpcNotAPerson, NotAssessedCode.NpcKindUnread, NotAssessedCode.NpcNoPersonBefore,
+        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NpcDoorPositionOpen, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcOnlyCreatures, NotAssessedCode.NpcListEmpty, NotAssessedCode.NpcPresenceUnread, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead, NotAssessedCode.NpcNotAPerson, NotAssessedCode.NpcKindUnread, NotAssessedCode.NpcNoPersonBefore,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
         NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,
@@ -1304,7 +1322,8 @@ public static class NotAssessedOrder
         for (int i = 0; i < all.Count; i++)
             for (int j = all.Count - 1; j > i; j--)
                 if (all[i].Step == all[j].Step && NotAssessedReason.One(all[i].Reason, all[j].Reason) is { } one) { all[i] = (all[i].Step, one); all.RemoveAt(j); }
-        return all.OrderBy(w => steps.IndexOf(w.Step))
+        // what the reasons were found with is said after them
+        return all.OrderBy(w => AccessDoorPoseWords.IsLimit(w.Reason) ? 1 : 0).ThenBy(w => steps.IndexOf(w.Step))
                   .ThenBy(w => NamesSpecific(w.Reason) ? 0 : 1)
                   .ThenBy(w => Rank(w.Reason.Code))
                   .ThenBy(w => w.Reason.Sentence, StringComparer.Ordinal)
@@ -1504,6 +1523,16 @@ public static class AccessSentences
         $"This covers the walk to {target} from where NPCs come in through {doors}, and no more.",
         "Whether a certain NPC comes in there depends on that NPC's own way to the door.");
 
+    /// <summary>A start that reaches the target with an unsettled door in one of its positions and is not proved in all of them: neither counted nor denied.</summary>
+    public static AccessSentence StartsPastDoor(string starts, string target, string door, string mod, int others) => new(
+        $"The check proved a way to {target} from {starts} with {door} from {mod}{(others == 0 ? "" : others == 1 ? " and 1 other door" : $" and {others} other doors")} in one position, but not in every position.",
+        $"Where {(others == 0 ? "the door stands" : "these doors stand")} after a load is not settled, so that way is not counted.");
+
+    /// <summary>For a loss whose repairs are not the same in every position of an unsettled door: a repair that one position alone gave is not listed.</summary>
+    public static AccessSentence RepairPastDoor(string door, string mod, int others) => new(
+        $"Which changes would open the way depends on {door} from {mod}{(others == 0 ? "" : others == 1 ? " and 1 other door" : $" and {others} other doors")}: a change found to open it with {(others == 0 ? "the door" : "them")} in one position was not found to open it in every position.",
+        $"Where {(others == 0 ? "the door stands" : "these doors stand")} after a load is not settled, so that change is not listed as a repair.");
+
     public static string ListHoldsNoNpc(string list, string target) => $"The records name {list} for {target}; the list holds no NPC, so there is no body to judge there.";
 
     /// <summary>What a result for the NPCs in a room leaves out: an NPC a record ties to the target who starts elsewhere. Where the same action on the target has a row for that NPC, the row is named, with why it is
@@ -1515,12 +1544,12 @@ public static class AccessSentences
         string tie = owner && namedBy is not null ? $"owns {target} and is named for it by {namedBy}" : owner ? $"owns {target}" : $"is named for {target}{(namedBy is null ? "" : $" by {namedBy}")}";
         string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and {(outdoors ? "is placed outdoors" : $"{(atLoad == AccessAtLoad.On ? "starts" : "is placed")} in {startsIn}")}.")}";
         // every row of that NPC is reported: one through each package, and one of them may be assessed where another is not, or was not measured because the mods change when the target is there
-        string One(AccessOutcome o) => o is { Kind: AccessOutcomeKind.NotAssessed, Reason: { } why } ? $"is not assessed there: {why.Sentence}"
+        string One(AccessOutcome o) => o is { Kind: AccessOutcomeKind.NotAssessed, Reason: not null } ? $"is not assessed there: {AccessDoorPoseWords.WhyNot(o)}"
             : o.Kind == AccessOutcomeKind.StateChanged ? AccessStanding.TargetChanged(name, target) : "is assessed there.";
         return own.Count == 1 ? new(starts, $"{name} has a row of its own; it {One(own[0].Outcome)}")
             : own.Count > 1 ? new(starts, $"{name} has {own.Count} rows of its own. {string.Join(" ", own.Select(r => $"Through {r.Package ?? "no package"} it {One(r.Outcome)}"))}")
             : walked?.Outcome is { } o ? new(starts, (namedBy is null ? $"No package or quest alias read in this scan sends {name} there for this action. " : "")
-                + (walked.HasAWay ? $"The way from there is clear for {name}; that {name} takes it is not said." : o == AccessOutcomeKind.StateChanged ? $"The way from there {AccessStanding.TargetChanged(name, target)}" : o == AccessOutcomeKind.NotAssessed ? $"The way from there is not assessed: {walked.Why!.Sentence}" : $"The way from there was measured and is blocked for {name}."))
+                + (walked.HasAWay ? $"The way from there is clear for {name}; that {name} takes it is not said." : o == AccessOutcomeKind.StateChanged ? $"The way from there {AccessStanding.TargetChanged(name, target)}" : o == AccessOutcomeKind.NotAssessed ? $"The way from there is not assessed: {walked.WhyNot}" : $"The way from there was measured and is blocked for {name}."))
             : new(starts, (startsIn is null ? $"This result says nothing about {(room is null ? "" : "a walk of ")}{name}" : $"The walk of {name} from there was not followed, so this result says nothing about {(room is null ? name : "that walk")}")
                 + (room == true ? $"; the head room it asks for takes the height of {name} into account." : "."));
     }

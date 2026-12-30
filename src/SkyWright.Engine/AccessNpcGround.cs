@@ -431,13 +431,7 @@ public sealed partial class AccessNpcGround
                     _samples.Add(new AccessGroundSample(i, j, new Vector3(x, y, z), tri));
                 }
         }
-        foreach (var t in scene.Collision.Triangles)
-        {
-            var lo = Vector3.Min(t.A, Vector3.Min(t.B, t.C)); var hi = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
-            _owners[t.Owner] = _owners.TryGetValue(t.Owner, out var o)
-                ? (Vector3.Min(o.Min, lo), Vector3.Max(o.Max, hi), o.Layers.Contains(t.Layer) ? o.Layers : [.. o.Layers, t.Layer])
-                : (lo, hi, [t.Layer]);
-        }
+        ReadOwners();
         // a load door is where an NPC goes through, not a wall in its way
         _portals = scene.LoadDoors.Select(d => d.Ref).ToHashSet();
         _plan = new AccessPlanTriangles(_stored.Values.Select(n => (n.A, n.B, n.C)));
@@ -454,6 +448,138 @@ public sealed partial class AccessNpcGround
         room.Strips();
         (_adj, _comp, _comps, _byTri) = (room._adj, room._comp, room._comps, room._byTri);
         SavedMoves = room.SavedMoves; Table = room.Table;
+    }
+
+    /// <summary>The same walking ground with some solids standing otherwise (a door in another position): the samples, the navmesh and the thin strips are the room's. Whether a body may stand on a sample, gets
+    /// along the line to a neighbour, and which solids cross that line, is asked of <paramref name="room"/> too, but for the samples near a solid that is not the same in both: those are tested here.</summary>
+    public AccessNpcGround(AccessNpcGround room, AccessScene scene, AccessNpcMoveStore moves)
+    {
+        if (!ReferenceEquals(moves.Scene, scene) || !ReferenceEquals(moves.Calibration, room._cal))
+            throw new ArgumentException("The saved NPC moves belong to another room or calibration; this is a fault in SkyWright, please report it.", nameof(moves));
+        if (!ReferenceEquals(scene.Navmeshes, room.Scene.Navmeshes) || scene.Refs.Count != room.Scene.Refs.Count)
+            throw new ArgumentException("The walking ground of one room was asked for another; this is a fault in SkyWright, please report it.", nameof(scene));
+        Scene = scene; _cal = room._cal; Walker = room.Walker; _moves = moves; _owners = new();
+        _samples = room._samples; _at = room._at; _stored = room._stored; _all = room._all;
+        (_minX, _minY, _maxX, _maxY) = (room._minX, room._minY, room._maxX, room._maxY);
+        _portals = room._portals; _plan = room._plan;
+        room.Strips();
+        (_adj, _comp, _comps, _byTri) = (room._adj, room._comp, room._comps, room._byTri);
+        ReadOwners();
+        _asStored = room;
+    }
+
+    void ReadOwners()
+    {
+        foreach (var t in Scene.Collision.Triangles)
+        {
+            var lo = Vector3.Min(t.A, Vector3.Min(t.B, t.C)); var hi = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
+            _owners[t.Owner] = _owners.TryGetValue(t.Owner, out var o)
+                ? (Vector3.Min(o.Min, lo), Vector3.Max(o.Max, hi), o.Layers.Contains(t.Layer) ? o.Layers : [.. o.Layers, t.Layer])
+                : (lo, hi, [t.Layer]);
+        }
+    }
+
+    // ---- the room as another ground has it ----
+    readonly AccessNpcGround? _asStored;
+    List<(Vector2 Min, Vector2 Max)>? _solidsMoved, _solidsOtherwise;
+    sbyte[]? _alikeSolids, _alikeAnswers;
+
+    /// <summary>How far beyond a solid that is not the same a sample is tested again: the step to a neighbour and the widest body, and a unit.</summary>
+    static float RoundMoved(float widest) => Step + widest + 1;
+
+    /// <summary>Where the solids stand that are not triangle for triangle the same in both grounds: as they are here and as they are there.</summary>
+    List<(Vector2 Min, Vector2 Max)> SolidsMoved()
+    {
+        var here = Scene.Collision.Triangles.ToLookup(t => t.Owner); var there = _asStored!.Scene.Collision.Triangles.ToLookup(t => t.Owner);
+        return Around(_owners.Keys.Union(_asStored._owners.Keys).Where(o => !here[o].SequenceEqual(there[o])));
+    }
+
+    List<(Vector2 Min, Vector2 Max)> Around(IEnumerable<int> owners)
+    {
+        float r = RoundMoved(Round);
+        return [.. owners.SelectMany(o => new[] { Bounds(o), _asStored!.Bounds(o) }).OfType<(Vector3 Min, Vector3 Max)>().Select(b => (new Vector2(b.Min.X - r, b.Min.Y - r), new Vector2(b.Max.X + r, b.Max.Y + r)))];
+    }
+
+    bool Clear(int k, List<(Vector2 Min, Vector2 Max)> of, ref sbyte[]? known)
+    {
+        known ??= new sbyte[_samples.Count];
+        if (known[k] != 0) return known[k] > 0;
+        var p = _samples[k].P;
+        bool far = !of.Any(b => p.X >= b.Min.X && p.X <= b.Max.X && p.Y >= b.Min.Y && p.Y <= b.Max.Y);
+        known[k] = far ? (sbyte)1 : (sbyte)-1;
+        return far;
+    }
+
+    /// <summary>Whether the solids round a sample are the same in the ground this one was made from.</summary>
+    bool SameSolids(int k) => _asStored is not null && Clear(k, _solidsMoved ??= SolidsMoved(), ref _alikeSolids);
+
+    /// <summary>The same, and each of those solids stops an NPC in one where it does in the other, so that a body's test there gives one answer in both.</summary>
+    bool SameAnswers(int k)
+    {
+        if (_asStored is not { } room || !SameSolids(k)) return false;
+        return Clear(k, SolidsOtherwise(room), ref _alikeAnswers);
+    }
+
+    List<(Vector2 Min, Vector2 Max)> SolidsOtherwise(AccessNpcGround room)
+    {
+        if (_solidsOtherwise is null)
+        {
+            bool all = AnyWall != room.AnyWall || WallsStop != room.WallsStop || Body(AccessPass.Strict) != room.Body(AccessPass.Strict) || Body(AccessPass.Generous) != room.Body(AccessPass.Generous)
+                || !Scene.Unread.Select(u => u.Ref).SequenceEqual(room.Scene.Unread.Select(u => u.Ref));
+            _solidsOtherwise = all ? [(new Vector2(float.MinValue), new Vector2(float.MaxValue))] : AnyWall ? [] : Around(_owners.Keys.Intersect(room._owners.Keys).Where(o => WallFor(o) != room.WallFor(o)));
+        }
+        return _solidsOtherwise;
+    }
+
+    /// <summary>Whether a body no wider than the widest meets the same at a place in both grounds.</summary>
+    bool SamePlace(Vector3 p)
+    {
+        if (_asStored is not { } room || _solidsOtherwise is null) return false;
+        return !_solidsMoved!.Concat(_solidsOtherwise).Any(b => p.X >= b.Min.X && p.X <= b.Max.X && p.Y >= b.Min.Y && p.Y <= b.Max.Y);
+    }
+
+    /// <summary>Whether what lies along a straight line of the raster is the same in both grounds.</summary>
+    bool SameLine(Vector3 a, Vector3 b)
+    {
+        if (_asStored is not { } room) return false;
+        _solidsMoved ??= SolidsMoved();
+        return !_solidsMoved.Concat(SolidsOtherwise(room)).Any(x => MathF.Min(a.X, b.X) <= x.Max.X && MathF.Max(a.X, b.X) >= x.Min.X && MathF.Min(a.Y, b.Y) <= x.Max.Y && MathF.Max(a.Y, b.Y) >= x.Min.Y);
+    }
+
+    /// <summary>Whether every move out of a node of the room table is the same in both grounds: the steps to the neighbours; the crossings of a break in the navmesh, which go straight on along the raster however far;
+    /// and the thin strips it borders, with all a body steps out to from them.</summary>
+    bool SameMoves(int node)
+    {
+        if (_asStored is not { } room) return false;
+        if (node >= _samples.Count) return SameStrip(node - _samples.Count, room);
+        if (!SameAnswers(node)) return false;
+        var p = _samples[node].P;
+        foreach (var b in _solidsMoved!) if (OnRay(b)) return false;
+        foreach (var b in _solidsOtherwise!) if (OnRay(b)) return false;
+        foreach (int id in StripsAt(node)) if (!SameStrip(id, room)) return false;
+        return true;
+        bool OnRay((Vector2 Min, Vector2 Max) b) => p.X >= b.Min.X && p.X <= b.Max.X || p.Y >= b.Min.Y && p.Y <= b.Max.Y;
+    }
+
+    bool SameStrip(int id, AccessNpcGround room)
+    {
+        if (_sameStrips.TryGetValue(id, out bool known)) return known;
+        _solidsMoved ??= SolidsMoved(); var otherwise = SolidsOtherwise(room);
+        var (tris, edges) = _comps![id];
+        Vector2 lo = new(float.MaxValue), hi = new(float.MinValue);
+        foreach (var t in tris.Concat(edges.Select(e => e.Item2)))
+            foreach (var v in new[] { _stored[t].A, _stored[t].B, _stored[t].C }) { lo = Vector2.Min(lo, new(v.X, v.Y)); hi = Vector2.Max(hi, new(v.X, v.Y)); }
+        return _sameStrips[id] = !_solidsMoved.Concat(otherwise).Any(b => lo.X <= b.Max.X && hi.X >= b.Min.X && lo.Y <= b.Max.Y && hi.Y >= b.Min.Y);
+    }
+    readonly Dictionary<int, bool> _sameStrips = new();
+
+    /// <summary>The moves out of a node by this ground's own table, for a ground made from it.</summary>
+    int[] MovesFrom(int node, AccessNpcMoveRules rules)
+    {
+        rules = rules with { Solids = Solids };
+        Strips();
+        var table = _moves.Tables.TryGetValue(rules, out var t) ? t : _moves.Tables[rules] = new AccessNpcRoomTable(_samples.Count, _comps!.Count);
+        return table.MovesFrom(node, n => OutOf(n, rules, Passable(rules.Body.Pass, rules.Unread)));
     }
 
     static Vec3 V(Vector3 v) => new(v.X, v.Y, v.Z);
@@ -584,7 +710,7 @@ public sealed partial class AccessNpcGround
 
     /// <summary>The steps out of a sample the links and the step allow, each with every solid that crosses it: read from the collision once,
     /// whichever solid is asked about.</summary>
-    (int To, int[] Crossed)[] StepsFrom(int k) => (_stepsFrom ??= new (int, int[])[]?[_samples.Count])[k] ??=
+    (int To, int[] Crossed)[] StepsFrom(int k) => (_stepsFrom ??= new (int, int[])[]?[_samples.Count])[k] ??= SameSolids(k) ? _asStored!.StepsFrom(k) :
         [.. Neighbours(k).Where(n => Body(AccessPass.Generous).StepsUp(MathF.Abs(_samples[n].P.Z - _samples[k].P.Z)) && MayStep(k, n, AccessPass.Generous)).Select(n => (n, Crossing(k, n)))];
     (int To, int[] Crossed)[]?[]? _stepsFrom;
 
@@ -941,6 +1067,7 @@ public sealed partial class AccessNpcGround
     {
         if (NoSolidStops(pass)) return [];
         float r = MathF.Max(radius ?? Body(pass).Radius, 1e-3f);
+        if (r <= Round && SamePlace(p)) return _asStored!.RunsAt(p, pass, except, radius);
         var key = (p, pass, except ?? -1, r);
         if (_runsAt.TryGetValue(key, out var hit)) return hit;
         // an object left out that has no part in the body's space there changes nothing
@@ -1068,8 +1195,10 @@ public sealed partial class AccessNpcGround
             // over a top too deep to see its sides from, the generous body reads whether it is over a solid that goes down past
             // its feet: whether an NPC climbs such a top is not known, so no loss is claimed from it
             if (pass == AccessPass.Generous && body.Floats(lowest - feet) && stands.Any(p => Within(shape, p))) lowest = feet;
-            bool stops = body.Stops(under, top, feet, lowest);
-            bool floating = body.Floats(lowest - feet);
+            // a door in all its positions at once grounds nothing: what it holds up hangs, and is no step, where the door stands otherwise
+            bool never = Scene.InEveryPosition.Count > 0 && shape.Any(x => Scene.InEveryPosition.Contains(x.Owner));
+            bool stops = body.Stops(under, top, feet, lowest) || never && top > feet && !body.WalksUnder(under - feet);
+            bool floating = never || body.Floats(lowest - feet);
             // the objects named: for a floating run every object of it; else those with a part whose own top is above the step
             var named = !stops ? [] : ps.Where(x => floating || !body.StepsUp(x.Hi - feet)).Select(x => x.Owner).Distinct().Order().ToList();
             runs.Add(new AccessBodyRun(under, top, stops, named,
@@ -1450,7 +1579,7 @@ public sealed partial class AccessNpcGround
     {
         if (_passable.TryGetValue((pass, unread), out var p)) return p;
         PassableBuilt++;
-        p = new Footing(_samples.Count, k => !StoppersAt(_samples[k].P, pass, null, unread).Any());
+        p = new Footing(_samples.Count, k => SameAnswers(k) ? _asStored!.Passable(pass, unread)[k] : !StoppersAt(_samples[k].P, pass, null, unread).Any());
         if (!Tabled) for (int k = 0; k < _samples.Count; k++) _ = p[k];
         return _passable[(pass, unread)] = p;
     }
@@ -2181,6 +2310,7 @@ public sealed partial class AccessNpcGround
     int[] OutOf(int node, AccessNpcMoveRules rules, Footing ok, Func<int, bool>? wanted = null)
     {
         var pass = rules.Body.Pass;
+        if (wanted is null && SameMoves(node)) return _asStored!.MovesFrom(node, rules);
         if (node >= _samples.Count) return [.. ExitsOf(node - _samples.Count, pass, rules.Unread, ok)];
         Check(pass);
         var work = _work[pass];
@@ -2189,7 +2319,8 @@ public sealed partial class AccessNpcGround
         var key = (rules.Body, rules.Unread, rules.Solids);
         var beside = _moves.Beside.TryGetValue(key, out var known) ? known : _moves.Beside[key] = new sbyte[]?[_samples.Count];
         int[] neighbours = [.. Neighbours(node)];
-        var clear = beside[node] ??= new sbyte[neighbours.Length];
+        // the answers of a line that is the same in both grounds are one list, whichever of them asks first
+        var clear = beside[node] ??= SameAnswers(node) ? _asStored!.LinesFrom(node, rules.Body, rules.Unread, neighbours.Length) : new sbyte[neighbours.Length];
         for (int at = 0; at < neighbours.Length; at++)
         {
             int n = neighbours[at];
@@ -2211,6 +2342,19 @@ public sealed partial class AccessNpcGround
             foreach (var (n, _) in Gaps(node, pass, rules.Unread)) if (!to.Contains(n)) to.Add(n);
         }
         return to.ToArray();
+    }
+
+    /// <summary>Whether a body stands on a sample, and the samples it goes on to from there.</summary>
+    internal (bool Stands, int[] To) StepOf(int k, AccessPass pass, bool unread)
+    {
+        var ok = Passable(pass, unread);
+        return (ok[k], [.. OutOf(k, new AccessNpcMoveRules(Body(pass), unread, pass, pass == AccessPass.Generous, true, Solids), ok).Order()]);
+    }
+
+    sbyte[] LinesFrom(int node, AccessNpcBody body, bool unread, int neighbours)
+    {
+        var key = (body, unread, Solids);
+        return (_moves.Beside.TryGetValue(key, out var known) ? known : _moves.Beside[key] = new sbyte[]?[_samples.Count])[node] ??= new sbyte[neighbours];
     }
 
     /// <summary>The ground any of several reaches of this ground holds.</summary>
@@ -2310,15 +2454,7 @@ public sealed partial class AccessNpcGround
                 {
                     if (wanted?.Invoke(n) == false || !ok[n]) continue;
                     var t = _samples[n];
-                    float width = 0, missing = 0;
-                    float len = Vector2.Distance(new(s.P.X, s.P.Y), new(t.P.X, t.P.Y));
-                    for (float u = 0.5f; u < len; u += 1)
-                    {
-                        var p = Vector3.Lerp(s.P, t.P, u / len);
-                        if (OnNavmesh(p, body)) continue;
-                        width += 1;
-                        if (Standing(p.X, p.Y, p.Z, Body(pass)) is null) { missing += 1; if (!pits) break; }
-                    }
+                    var (width, missing) = Under(k, n, pass, body, pits);
                     if ((pits || missing == 0) && width > 0 && (any || GapCrossed(width, pass)) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width, missing, step);
                 }
                 if (land.Count > 0) break;
@@ -2328,6 +2464,28 @@ public sealed partial class AccessNpcGround
             }
         }
     }
+
+    /// <summary>The units of the straight line between two samples that are not over navmesh within the step of <paramref name="body"/>, and those of them with nothing under them to stand on; without <paramref name="pits"/> it is read up to
+    /// the first of these. Each line is read once: the search for what limits a walk comes back to it for every use, and a ground made from another takes it from there where no solid that is not the same stands by it.</summary>
+    (float Width, float Missing) Under(int k, int n, AccessPass pass, AccessNpcBody body, bool pits)
+    {
+        if (_under.TryGetValue((k, n, pass, body.StepUp, pits), out var known)) return known;
+        Vector3 a = _samples[k].P, b = _samples[n].P;
+        if (SameLine(a, b)) return _under[(k, n, pass, body.StepUp, pits)] = _asStored!.Under(k, n, pass, body, pits);
+        float width = 0, missing = 0, len = Vector2.Distance(new(a.X, a.Y), new(b.X, b.Y));
+        for (float u = 0.5f; u < len; u += 1)
+        {
+            var p = Vector3.Lerp(a, b, u / len);
+            if (OnNavmesh(p, body)) continue;
+            width += 1;
+            if (Standing(p.X, p.Y, p.Z, Body(pass)) is null) { missing += 1; if (!pits) break; }
+        }
+        return _under[(k, n, pass, body.StepUp, pits)] = (width, missing);
+    }
+    readonly Dictionary<(int From, int To, AccessPass Pass, float Step, bool Pits), (float Width, float Missing)> _under = new();
+
+    /// <summary>Every crossing out of a sample, over a missing floor too.</summary>
+    internal IReadOnlyList<(int To, float Width, float Missing, float Step)> OverBreaks(int k, AccessPass pass) => [.. Crossings(k, pass, true, any: true, pits: true)];
 
     /// <summary>Whether a straight gap of any width leads on from a sample: the calibration's band of widths speaks for it.</summary>
     bool StraightGap(int k, AccessPass pass) => Gaps(k, pass, true, any: true).Any();

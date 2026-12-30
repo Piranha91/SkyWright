@@ -20,7 +20,11 @@ public sealed record AccessTriangle(Vector3 A, Vector3 B, Vector3 C, string Laye
 /// furniture entries it declares, whether the collision was read in full, and who provides the file. Null from an
 /// <see cref="AccessMeshReader"/> means the model could not be read at all.</summary>
 public sealed record AccessMeshFacts(IReadOnlyList<AccessBox> Collision, IReadOnlyList<AccessTriangle> Triangles,
-                                     IReadOnlyList<FurnitureEntry> Entries, bool CollisionComplete, string Provider);
+                                     IReadOnlyList<FurnitureEntry> Entries, bool CollisionComplete, string Provider)
+{
+    /// <summary>For a door that starts open: where the solid parts stand at the ends of the model's animations, worked out when first asked for. Null: this reader does not tell.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Func<AccessDoorPoses>? DoorPoses { get; init; }
+}
 
 /// <summary>Reads a model by its path (as a record names it). The probe passes the load order's winning files; a test passes
 /// synthetic facts.</summary>
@@ -205,6 +209,17 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     /// <summary>The rooms its answer rests on where the walk was measured beside the use and not in a row: a saved answer is used again only while they are as they were, and as much of them is scanned.</summary>
     public IReadOnlyList<string> Rooms { get; init; } = [];
 
+    /// <summary>The door positions <see cref="Why"/> was found in, where it holds for no others (<see cref="AccessDoorPoseWords.FoundIn"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public NotAssessedReason? FoundIn
+    {
+        get => _foundIn;
+        init => _foundIn = value is null || AccessDoorPoseWords.IsLimit(value) && value.Parts[AccessDoorPoseWords.Stands] != AccessDoorPoseWords.Wherever ? value : throw new ArgumentException("a walk names no door position its reason was found in");
+    }
+    readonly NotAssessedReason? _foundIn;
+
+    /// <summary>Why the walk is not assessed, with the door positions that was found in.</summary>
+    internal string? WhyNot => Why is null ? null : Why.Sentence + (FoundIn is { } limit ? " " + limit.Sentence : "");
+
     /// <summary>The answer is that of the NPC's own row, which reports a blocked walk itself.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool OwnRow { get; init; }
 
@@ -321,10 +336,10 @@ public static class AccessStanding
     }
 
     /// <summary>The answer of a named NPC from what was measured for this action on this target: one that is not assessed leaves it open, one that is not accessible comes before one that is. Nothing measured: null.</summary>
-    public static (AccessOutcomeKind? Outcome, NotAssessedReason? Why) Of(IEnumerable<AccessOutcome> own)
+    public static (AccessOutcomeKind? Outcome, NotAssessedReason? Why, NotAssessedReason? FoundIn) Of(IEnumerable<AccessOutcome> own)
     {
         var o = own.OrderBy(x => x.Kind switch { AccessOutcomeKind.NotAssessed => 0, AccessOutcomeKind.StateChanged or AccessOutcomeKind.OnlyCreatures => 1, AccessOutcomeKind.PreservedWithLostOption => 3, AccessOutcomeKind.Accessible => 4, _ => 2 }).FirstOrDefault();
-        return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null);
+        return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null, o is null ? null : AccessDoorPoseWords.FoundIn(o));
     }
 
     public static string? Headline(AccessUseResult u) => Said(u) is { Count: > 0 } said ? string.Join(" ", said.Select(s => s.Text)) : null;
@@ -374,7 +389,7 @@ public static class AccessStanding
         {
             AccessOutcomeKind.StateChanged => $"{tie} The walk of {n.Name}{from} {TargetChanged(n.Name, target)}",
             null => $"{tie} The walk of {n.Name}{from} was not checked, because " + (n.StartsIn is null ? $"no plugin of this load order places {n.Name}, so there is no start to walk from." : "the scan has no answer for it."),
-            AccessOutcomeKind.NotAssessed => $"{tie} The walk of {n.Name}{from} is not assessed: {n.Why?.Sentence}",
+            AccessOutcomeKind.NotAssessed => $"{tie} The walk of {n.Name}{from} is not assessed: {n.WhyNot}",
             _ => $"{tie} The walk of {n.Name}{from} was measured and is blocked" + (n.OwnRow ? "; the result of its own says where." : n.Outcome == AccessOutcomeKind.AlreadyOutOfReachBefore ? ", and was already blocked before these mods."
                 : n.WasOpenBefore ? " with these mods; it was open in the load order it was compared with. SkyWright did not look for what blocks it." : "."),
         };

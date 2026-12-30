@@ -40,6 +40,8 @@ public sealed record FixtureMesh(IReadOnlyList<FixtureBox> Collision, IReadOnlyL
                                  string Provider = "AxMeshes.bsa")
 {
     public IReadOnlyList<FixtureTriangle> Triangles { get; init; } = [];
+    /// <summary>For a door: where its solid parts stand at the ends of its animations (null: not told).</summary>
+    public Func<SkyWright.Engine.AccessDoorPoses>? DoorPoses { get; init; }
 }
 
 /// <summary>A navmesh's triangles before writing: three vertices each, a deleted flag, and which shared edges keep no stored
@@ -647,6 +649,14 @@ public sealed partial class AccessFixture
         if (bounds is { } b)
             s.ObjectBounds = BoundsOf(b);
         return AddBase(s);
+    }
+
+    /// <summary>A door that leads nowhere, whose model the table holds as given, with <paramref name="script"/> on its base record.</summary>
+    public FormKey DoorWith(string name, FixtureMesh mesh, string? script = null)
+    {
+        var d = new Door(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = Mesh(name.ToLowerInvariant(), mesh) } };
+        if (script is not null) { d.VirtualMachineAdapter = new VirtualMachineAdapter(); d.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = script }); }
+        return AddBase(d);
     }
 
     /// <summary>A static whose model the table holds as given (a bridge, a ledge, a shutter of any shape).</summary>

@@ -13,7 +13,7 @@ public class AccessRoomsAskedTests
     /// <summary>The hall with its door from outdoors at its west end and chair01 by its east wall; a plugin's wall across the
     /// hall at x 820 (floor to 256 u) cuts the guest, placed at x 200 and sent to the chair, off from it. A second room, Far
     /// (512 x 512) with a chair of its own, has its own door from outdoors and a load door into the hall's east part (arrival at 960, 128).</summary>
-    static (Scene S, FixtureRoom Hall, FixtureRoom Far, FixturePlugin Block) Build(string prefix)
+    internal static (Scene S, FixtureRoom Hall, FixtureRoom Far, FixturePlugin Block) Build(string prefix)
     {
         var s = new Scene(prefix);
         var hall = s.BuildHall();

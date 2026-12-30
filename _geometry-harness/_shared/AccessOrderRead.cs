@@ -625,7 +625,8 @@ public sealed partial class AccessOrderRead
             ? (new Vector3(bb.First.X, bb.First.Y, bb.First.Z), new Vector3(bb.Second.X, bb.Second.Y, bb.Second.Z)) : null;
         var markers = rec is IFurnitureGetter f ? Markers(f) : [];
         bool markerFlag = ((uint)rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0;
-        return new AccessBaseRecord(rec.FormKey, type, rec.EditorID, string.IsNullOrEmpty(model) ? null : model, markerFlag, markers, bounds, plugin);
+        return new AccessBaseRecord(rec.FormKey, type, rec.EditorID, string.IsNullOrEmpty(model) ? null : model, markerFlag, markers, bounds, plugin)
+        { Scripts = rec is IDoorGetter { VirtualMachineAdapter: { } vm } ? vm.Scripts.Select(s => s.Name).ToList() : [] };
     }
 
     /// <summary>A furniture record's markers (Mutagen's Furniture.Markers, one per marker index the record states).</summary>
@@ -965,14 +966,13 @@ public sealed partial class AccessOrderRead
             if (!r.Presence.Enabled || r.Ref.RecordType == "PlacedNpc") continue;
             string k = r.Ref.FormKey.ToString();
             if (r.Base is { Model: not null } || r.Ref.Primitive is not null)
-                u[(AccessUnitKind.Solid, k)] = FormattableString.Invariant($"{r.Ref.Base} {r.Ref.Position} {r.Ref.Rotation} {r.Ref.Scale:0.###} {r.Ref.Primitive} {r.Ref.CollisionLayerIndex} {(r.Base?.Model is { } m && shape is not null ? shape(m) : "")}");
+                u[(AccessUnitKind.Solid, k)] = FormattableString.Invariant($"{r.Ref.Base} {r.Ref.Position} {r.Ref.Rotation} {r.Ref.Scale:0.###} {r.Ref.Primitive} {r.Ref.CollisionLayerIndex}{AccessArmCompare.StartsOpen(r.Ref)} {(r.Base?.Model is { } m && shape is not null ? shape(m) : "")}");
             if (r.Base is { } b) u[(AccessUnitKind.BaseRecord, b.Key.ToString())] = BaseToken(b);
         }
         return u;
     }
 
-    static string BaseToken(AccessBaseRecord b) =>
-        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"));
+    static string BaseToken(AccessBaseRecord b) => AccessArmCompare.BaseToken(b);
 
     /// <summary>What <see cref="NavToken"/> leaves out of a navmesh and the check goes by: the corners as they are stored (the token rounds them, and so does a <see cref="Vec3"/>'s own text), digested, and the triangle each door belongs to.
     /// A place to stand can lie on a corner, and an NPC reaches a load door from its own triangle.</summary>
@@ -996,7 +996,8 @@ public sealed partial class AccessOrderRead
         {
             var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)
             { Switch = r.Presence.Resolved ? null : SwitchUnread(r.Ref.FormKey), NoBody = r.Base is null && r.Ref.Base is { } none && _otherBases.Contains(none),
-              Owner = _owners.TryGetValue((r.P, r.Ref.FormKey), out var owned) ? owned.By : null, OwnerRead = true };
+              Owner = _owners.TryGetValue((r.P, r.Ref.FormKey), out var owned) ? owned.By : null, OwnerRead = true,
+              Scripts = r.Base is { RecordType: "Door" } door ? [.. r.Ref.Scripts ?? [], .. door.Scripts] : [] };
             if (r.Ref.RecordType != "PlacedNpc") return input;
             var h = ActorHeightOf(r.Ref, v.Set);
             return input with { ActorHeight = h, ActorHeightFactor = h.Factor };

@@ -218,7 +218,7 @@ public static class AccessRecheck
         var o = now.Outcome;
         if (o.Kind == AccessOutcomeKind.Accessible && unknown is not null) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, $"{NotKnown}its way was measured open, and an object that may close it may be there. {unknown}");
         if (o.Kind == AccessOutcomeKind.Accessible) return Said(LikelyAgain.Open, UseStatus.WorksAgain, "No longer lost: its way was measured open. Which change had closed it was never confirmed.");
-        if (o.Kind == AccessOutcomeKind.NotAssessed) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + (o.Reason?.Sentence ?? "it was not settled."));
+        if (o.Kind == AccessOutcomeKind.NotAssessed) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + (AccessDoorPoseWords.WhyNot(o) ?? "it was not settled."));
         // the object itself changed, as for a use with a proved cause: that says nothing of what had closed its way
         if (Changed(row, now, words) is { } changed) return Said(LikelyAgain.Gone, UseStatus.NoLongerPresent, NeverConfirmed) with { UseWhy = changed };
         if (!AccessCauses.IsLoss(now))
@@ -265,7 +265,7 @@ public static class AccessRecheck
         // the row says the same whoever asks; a warning puts the step in the modder's words (AccessWords.Member)
         string stops = $"it now stops at {o.Step}";
         RowStatus As(CauseStatus cause, string? why = null) =>
-            new(cause, works ? UseStatus.WorksAgain : settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured, works ? null : settled ? stops : o.Reason?.Sentence ?? "The scan gives no reason why the use was not measured.")
+            new(cause, works ? UseStatus.WorksAgain : settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured, works ? null : settled ? stops : AccessDoorPoseWords.WhyNot(o) ?? "The scan gives no reason why the use was not measured.")
             { LastFailingStep = settled && cause != CauseStatus.NotMeasured ? o.Step : row.Outcome.Step, CauseWhy = why };
         bool known = row.Cause != AccessIdentity.UnknownCause;
         var (blocks, likely) = settled && found is not null ? AccessCauses.Standing(found, row.Use.Target, known ? row.Cause : null) : (false, null);

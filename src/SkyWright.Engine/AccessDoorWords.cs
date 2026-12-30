@@ -7,7 +7,7 @@ namespace SkyWright.Engine;
 public static class AccessDoorWords
 {
     public const string Door = "isdoor", Loads = "loads", Starts = "starts", Lock = "lock", Level = "locklevel", Key = "lockkey", Levelled = "locklevelled", Owner = "doorowner";
-    public const string Yes = "yes", No = "no", Closed = "closed", Open = "open", None = "none", Recorded = "recorded", NotRead = "not read";
+    public const string Yes = "yes", No = "no", Closed = "closed", Open = "open", Opened = "open, judged there", None = "none", Recorded = "recorded", NotRead = "not read";
     static readonly string[] All = [Door, Loads, Starts, Lock, Level, Key, Levelled, Owner];
 
     /// <summary>The level the records store for a lock that needs a key (<see cref="AccessLockRecord"/>).</summary>
@@ -24,7 +24,7 @@ public static class AccessDoorWords
         if (r.BaseType != "Door") return [(Door, No)];
         bool loads = r.Role == AccessRefRole.LoadDoor;
         var d = loads ? scene.LoadDoors.FirstOrDefault(x => x.Ref == w)?.Record : scene.Doors.FirstOrDefault(x => x.Ref == w);
-        (string, string)[] its = [(Door, Yes), (Loads, loads ? Yes : No), (Starts, d is null ? NotRead : d.OpenByDefault ? Open : Closed),
+        (string, string)[] its = [(Door, Yes), (Loads, loads ? Yes : No), (Starts, d is null ? NotRead : !d.OpenByDefault ? Closed : d.Moved ? Opened : Open),
             (Lock, d is null ? NotRead : d.Lock is null ? None : Recorded), (Owner, d is not { OwnerRead: true } ? NotRead : d.Owner?.ToString() ?? None)];
         return d?.Lock is not { } l ? its : [.. its, (Level, l.Level.ToString(CultureInfo.InvariantCulture)), (Key, l.Key?.ToString() ?? None), (Levelled, l.Leveled ? Yes : No)];
     }
@@ -52,7 +52,7 @@ public static class AccessDoorWords
         if (!d.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(want)) return $"{string.Join(", ", d.Keys)} do not go together";
         return d.FirstOrDefault(p => !(p.Key switch
         {
-            Door => p.Value is Yes or No or NotRead, Loads or Levelled => p.Value is Yes or No, Starts => p.Value is Closed or Open or NotRead, Lock => p.Value is None or Recorded or NotRead,
+            Door => p.Value is Yes or No or NotRead, Loads or Levelled => p.Value is Yes or No, Starts => p.Value is Closed or Open or Opened or NotRead, Lock => p.Value is None or Recorded or NotRead,
             Level => byte.TryParse(p.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _), Key => p.Value == None || Record(p.Value), _ => p.Value is None or NotRead || Record(p.Value),
         })) is { Key: not null } bad ? $"{bad.Key} is '{bad.Value}'" : null;
     }
@@ -72,11 +72,13 @@ public static class AccessDoorWords
         {
             Closed => " Its record has the door start closed" + (locked is not null ? $" and {locked}." : d[Lock] == None ? " and puts no lock on it." : "; w" + LockUnread),
             Open => " Its record has the door start open, but this check read its collision as the model file stores it and did not move the door to its open position.",
+            Opened => " The door is judged where its record says it stands open after a load.",
             _ => " Whether the door starts open or closed could not be read from its record.",
         };
         if (d[Starts] != Closed) starts += locked is not null ? $" The record {locked}." : d[Lock] == NotRead ? " W" + LockUnread : "";
         string owner = d[Owner] switch { None => "", NotRead => " Whether the door has an owner could not be read.", _ => " The record also gives the door an owner, which this check did not take into account." };
-        string open = d[Starts] == Open ? "With the door in its open position, this check did not measure whether " + (whole ? "the way to {target} is clear for {actor}." : "NPCs get past it.")
+        string open = d[Starts] == Opened ? whole ? "Whether {actor} gets past the open door to {target} depends on how the game moves a body of that race and sex at an object that deep." : "Whether NPCs get past the open door depends on how the game moves them there, or on another way round it."
+            : d[Starts] == Open ? "With the door in its open position, this check did not measure whether " + (whole ? "the way to {target} is clear for {actor}." : "NPCs get past it.")
             : locked is not null ? "This check does not decide whether " + (whole ? "the lock keeps {actor} from reaching {target}." : "the lock stops NPCs, or whether they find another way.")
             : whole ? "Whether the door lets {actor} through to {target} depends on whether it is opened, which this check does not decide."
             : "Whether NPCs get past it depends on whether the door is opened or they find another way, which this check does not decide.";
