@@ -137,7 +137,8 @@ public sealed partial class AccessOrderRead
     }
 
     /// <summary>The rooms with an object whose users differ here from those in <paramref name="other"/> in anything a result saves of them (their kind, who they are and whether they are there at load, by which record and what way, what was
-    /// not read), though nothing in the room itself differs. An object that no link, package, owner or other record names has no user in either.</summary>
+    /// not read), though nothing in the room itself differs. An object that no link, package, owner or other record names has no user in either.
+    /// The comparison of two setups leaves this out of what differs in the room itself: a change of whom the records send changes no way there, so the NPC check judges the room again and the player check does not.</summary>
     public IReadOnlySet<FormKey> RoomsWhereUsersDiffer(AccessOrderRead other)
     {
         static IEnumerable<FormKey> Sent(AccessOrderRead o) { var ix = o.Users(); return ix.Into.Keys.Concat(ix.TargetedBy.Keys).Concat(o._namedBy.Keys).Concat(o._owners.Keys.Select(k => k.Item2)); }

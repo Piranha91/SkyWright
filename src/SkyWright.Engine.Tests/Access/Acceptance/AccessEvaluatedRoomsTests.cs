@@ -176,17 +176,19 @@ public class AccessEvaluatedRoomsTests
         Assert.Equal(whole.Count + (change.Contains("door brings", StringComparison.Ordinal) ? 1 : 0), r.RoomsCompared);
     }
 
-    // a skeever in Loft is linked to a chair in Barn; the mod takes the link away and changes nothing in Barn
+    // a skeever in Loft is linked to a chair in Barn, by a package that takes that from its template; the mod takes the link or the template's target away and changes nothing in Barn, so the player's ways there are not read again
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_changed_link_alone_has_the_room_of_the_linked_object_judged(bool unlinked)
+    [InlineData("the link", true)]
+    [InlineData("the package's template", true)]
+    [InlineData("nothing", false)]
+    public void A_change_of_who_is_sent_alone_has_the_room_of_the_object_judged(string what, bool changed)
     {
         using var v = new Village(); var its = v.S.Linked(v.Loft, v.BarnChairs[0].Key);
-        var held = its.Placed.DeepCopy(); if (unlinked) held.LinkedReferences.Clear(); v.Sel.Cell(v.Loft).Persistent.Add(held);
+        var held = its.Placed.DeepCopy(); if (what == "the link") held.LinkedReferences.Clear(); v.Sel.Cell(v.Loft).Persistent.Add(held);
+        var template = its.Template.DeepCopy(); if (what == "the package's template") template.Data.Clear(); v.Sel.Mod.Packages.Add(template);
         var d = v.Compare(); var r = AccessEvaluatedRooms.Of(d); string barn = v.Barn.Cell.ToString();
         Assert.Equal(AccessUsersKind.CreaturesOnly, d.Previous.Read.UsersOf(v.BarnChairs[0].Key).Kind);
-        Assert.DoesNotContain(barn, r.Differing.Keys); Assert.Equal(unlinked, r.NpcRooms.Contains(barn));
+        Assert.DoesNotContain(barn, r.Differing.Keys); Assert.Equal(changed, r.NpcRooms.Contains(barn));
     }
 
     [Theory, MemberData(nameof(Changes))]
