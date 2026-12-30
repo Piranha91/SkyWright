@@ -626,7 +626,7 @@ public sealed partial class AccessOrderRead
         var markers = rec is IFurnitureGetter f ? Markers(f) : [];
         bool markerFlag = ((uint)rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0;
         return new AccessBaseRecord(rec.FormKey, type, rec.EditorID, string.IsNullOrEmpty(model) ? null : model, markerFlag, markers, bounds, plugin)
-        { Deleted = rec.IsDeleted, Scripts = rec is IDoorGetter { VirtualMachineAdapter: { } vm } ? vm.Scripts.Select(s => s.Name).ToList() : [] };
+        { InteractionKeyword = (rec as IFurnitureGetter)?.InteractionKeyword.FormKeyNullable is { IsNull: false } need ? need : null, Deleted = rec.IsDeleted, Scripts = rec is IDoorGetter { VirtualMachineAdapter: { } vm } ? vm.Scripts.Select(s => s.Name).ToList() : [] };
     }
 
     /// <summary>A furniture record's markers (Mutagen's Furniture.Markers, one per marker index the record states).</summary>

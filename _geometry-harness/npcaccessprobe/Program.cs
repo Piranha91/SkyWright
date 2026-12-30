@@ -113,11 +113,13 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
     Console.WriteLine("npcaccessprobe --undo-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR (--cells A,B | --cells-file FILE) [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]");
     Console.WriteLine("npcaccessprobe --end-states --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]");
     Console.WriteLine("npcaccessprobe --one-way-links --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--saved-results DIR]");
+    Console.WriteLine("npcaccessprobe --diagnostic-rooms --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR --primitive-solidity FILE [--rooms-file FILE] [--saved-results DIR]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
 try
 {
+    if (args[0] == "--diagnostic-rooms") return NpcDiagnosticRun.Run(args);
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
     bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, undoCost = false, endStates = false, oneWay = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
     var extra = new HashSet<string>(StringComparer.Ordinal); var fixes = new List<string>();

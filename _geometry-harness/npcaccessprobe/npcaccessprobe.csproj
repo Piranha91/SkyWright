@@ -21,6 +21,7 @@
     <Compile Include="..\_shared\AccessOrderUndo.cs" Link="AccessOrderUndo.cs" />
     <Compile Include="..\_shared\AccessOrderFactions.cs" Link="AccessOrderFactions.cs" />
     <Compile Include="..\_shared\AccessOrderUsers.cs" Link="AccessOrderUsers.cs" />
+    <Compile Include="..\_shared\AccessOrderFurniture.cs" Link="AccessOrderFurniture.cs" />
     <Compile Include="..\_shared\AccessArmOrders.cs" Link="AccessArmOrders.cs" />
     <Compile Include="..\_shared\AccessArms.cs" Link="AccessArms.cs" />
     <Compile Include="..\_shared\AccessArmDifferences.cs" Link="AccessArmDifferences.cs" />
@@ -70,5 +71,8 @@
     <Compile Include="..\_shared\PlacementHistory.cs" Link="PlacementHistory.cs" />
     <Compile Include="..\_shared\DeletionHistory.cs" Link="DeletionHistory.cs" />
     <Compile Include="..\_shared\StateArm.cs" Link="StateArm.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="diagnostic-rooms.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

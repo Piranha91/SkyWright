@@ -54,6 +54,7 @@
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderUndo.cs" Link="Harness\AccessOrderUndo.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderFactions.cs" Link="Harness\AccessOrderFactions.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderUsers.cs" Link="Harness\AccessOrderUsers.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessOrderFurniture.cs" Link="Harness\AccessOrderFurniture.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArmOrders.cs" Link="Harness\AccessArmOrders.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArms.cs" Link="Harness\AccessArms.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArmDifferences.cs" Link="Harness\AccessArmDifferences.cs" />

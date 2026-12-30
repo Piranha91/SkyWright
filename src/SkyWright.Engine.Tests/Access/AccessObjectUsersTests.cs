@@ -588,4 +588,19 @@ public class AccessObjectUsersTests
         Assert.Equal(AccessUsersKind.People, o.Users(null, adds).Kind);
         Assert.Equal(before, o.Users(null, adds, removes));
     }
+
+    [Theory]
+    [InlineData(false, false, true)]    // creatures are sent to one of the kind, nobody to the other, and the record asks for no kind of actor
+    [InlineData(true, false, false)]    // a person is sent to another of the kind
+    [InlineData(false, true, false)]    // the record asks for a person, whoever is sent
+    public void Furniture_is_of_creatures_only_where_no_person_is_sent_to_any_of_its_kind(bool person, bool asksForPeople, bool expected)
+    {
+        using var o = new Order(); var kind = o.F.Chair("Port"); if (asksForPeople) o.M.Mod.Furniture.Single(f => f.FormKey == kind).InteractionKeyword.SetTo(FormKey.Factory("013794:Skyrim.esm"));
+        var named = o.Marker(kind); var unnamed = o.Marker(kind); var other = o.Marker(kind); var patrol = o.Patrol();
+        var rat = o.Creature("Rat"); Order.Holds(rat, patrol); Order.Link(o.Put(rat), named.Key);
+        if (person) { var guard = o.Person("Guard"); Order.Holds(guard, patrol); Order.Link(o.Put(guard), other.Key); }
+        var read = o.Read();
+        Assert.Equal(AccessUsersKind.NotNamed, read.UsersOf(unnamed.Key).Kind);
+        Assert.Equal(expected, read.FurnitureOfCreatures(unnamed.Key));
+    }
 }
