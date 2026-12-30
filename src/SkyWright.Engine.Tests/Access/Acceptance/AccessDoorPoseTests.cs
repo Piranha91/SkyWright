@@ -273,6 +273,8 @@ public class AccessDoorPoseTests(Xunit.Abstractions.ITestOutputHelper output)
         foreach (var u in both.Concat(both.Select(u => AccessJson.Read<AccessUseResult>(AccessJson.Write(u)))))
         {
             Assert.Equal((Clear, AccessAssessment.Unchanged), (Said(u), u.Assessment));
+            Assert.True(u.Furniture?.Holds(AccessActions.Sit));
+            Assert.Equal(AccessJson.Write(open.Furniture!), AccessJson.Write(u.Furniture!));
             Assert.Equal([new AccessStart(AccessStartKind.DoorArrival, by.Key.ToString())], u.ReachedFrom);
             Assert.Equal(2, u.Covers.Count);
             Assert.StartsWith("This covers the walk to ", u.Covers[0], StringComparison.Ordinal);

@@ -178,7 +178,10 @@ sealed partial class NpcAccessRun
     internal static readonly string[] Decided = [nameof(AccessUseResult.Outcome), nameof(AccessUseResult.PreviousState), nameof(AccessUseResult.WayNotProved), nameof(AccessUseResult.Comparisons), nameof(AccessUseResult.Notes),
         nameof(AccessUseResult.ReachedFrom), nameof(AccessUseResult.Covers), nameof(AccessUseResult.DependsOn), nameof(AccessUseResult.Repairs), nameof(AccessUseResult.WorkedTogether), nameof(AccessUseResult.Needed), nameof(AccessUseResult.Search),
         nameof(AccessUseResult.ObstacleDepth), nameof(AccessUseResult.WalkedPastHeadRoom), nameof(AccessUseResult.Assessment),
-        nameof(AccessUseResult.NotReachedFrom), nameof(AccessUseResult.StartsNotOneNpc)], NotYetSet = [nameof(AccessUseResult.BySetup), nameof(AccessUseResult.NamedElsewhere), nameof(AccessUseResult.UsersNotReaching), nameof(AccessUseResult.DoorsNotInEveryCombination)];
+        nameof(AccessUseResult.NotReachedFrom), nameof(AccessUseResult.StartsNotOneNpc)], NotYetSet = [nameof(AccessUseResult.BySetup), nameof(AccessUseResult.NamedElsewhere), nameof(AccessUseResult.UsersNotReaching),
+        nameof(AccessUseResult.DoorsNotInEveryCombination),
+        // The use receives the candidate's furniture facts once, after trying the door positions.
+        nameof(AccessUseResult.Furniture)];
 
     string StartsPastDoor(AccessCandidateUse c, IReadOnlyList<AccessStart> starts, IReadOnlyList<(string Cell, AccessDoorQuestion Door)> doors)
     {

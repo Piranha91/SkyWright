@@ -30,7 +30,7 @@ public class AccessUnsettledBoxTests(ITestOutputHelper output)
         public bool Names(int box) => Use.Outcome.Reason?.Parts.GetValueOrDefault("boxes")?.Contains(Boxes[box] + " from ", StringComparison.Ordinal) == true;
     }
 
-    Said Run(IReadOnlyList<Thing> things, float turn = 0, Vector3 move = default, Vector2? island = null, AccessCalibration? cal = null, List<(string Arm, int Undone)>? builds = null)
+    Said Run(IReadOnlyList<Thing> things, float turn = 0, Vector3 move = default, Vector2? island = null, AccessCalibration? cal = null, List<(string Arm, int Undone)>? builds = null, bool seat = false)
     {
         using var s = new Scene("Aub"); var m = s.F.Master; var by = SpatialOverlap.RefrRotation(new Vec3(0, 0, turn));
         Vector3 W(Vector3 p) => Vector3.Transform(p, by) + move;
@@ -44,7 +44,8 @@ public class AccessUnsettledBoxTests(ITestOutputHelper output)
             nav.AddGrid(x, y, x + 64, y + 64, 0);
         }
         m.Navmesh(room, nav);
-        s.Focus(s.L(m.Place(room, s.F.IdleMarker("Idle"), W(At), turn), "idle"));
+        s.Focus(seat ? s.L(m.Place(room, s.F.Chair(), W(At), turn + MathF.PI), "seat")
+                     : s.L(m.Place(room, s.F.IdleMarker("Idle"), W(At), turn), "idle"));
         s.L(m.Actor(room, s.F.Npc("Guest").Npc, W(Guest)), "guest");
         var mod = s.F.Plugin("Mod"); s.L(mod.Solid(room, W(new(700, 60, 0)), new Vector3(8, 8, 8)), "crate");
         var bare = s.F.BareStatic("Bare"); var boxes = new List<string>();
@@ -328,7 +329,7 @@ public class AccessUnsettledBoxTests(ITestOutputHelper output)
     public void A_withheld_use_carries_nothing_the_walk_without_the_box_found()
     {
         string[] whose = ["Use", "Cell", "EvidenceClass", "OriginName", "TargetName", "PlaceName", "TargetPlugin", "SpeaksFor", "SpeaksForNotRead", "SpeaksForPossible", "FactionMembersRead", "CreaturesNotJudged",
-                          "MannequinsNotJudged", "DeadNotJudged", "HeadRoom", "Users"];                                                                          // who and what is asked about, from the records
+                          "MannequinsNotJudged", "DeadNotJudged", "HeadRoom", "Users", "Furniture"];                                                                          // who and what is asked about, from the records
         string[] said = ["Outcome", "Assessment"];                                                                                                     // the withheld answer
         string[] none = ["BySetup", "Repairs", "Needed", "Search", "Notes", "WorkedTogether", "PreviousState", "ObstacleDepth", "WalkedPastHeadRoom", "WayNotProved", "Comparisons", "ReachedFrom", "DependsOn",
                          "Covers", "NotTraced", "NamedElsewhere", "NotReachedFrom", "StartsNotOneNpc", "UsersNotReaching", "DoorsNotInEveryCombination"];                                                                                     // what a walk found
@@ -342,6 +343,18 @@ public class AccessUnsettledBoxTests(ITestOutputHelper output)
             foreach (var n in none) Assert.True(parts[n].GetValue(u) is null or System.Collections.ICollection { Count: 0 }, n);
             Assert.Equal((AccessOutcomeKind.NotAssessed, AccessAssessment.Unassessed), (u.Outcome.Kind, u.Assessment));
         }
+    }
+
+    [Fact]
+    public void The_same_seat_entry_is_recorded_even_when_a_box_leaves_the_walk_open()
+    {
+        var clear = Run([], seat: true).Use;
+        Assert.Equal(AccessOutcomeKind.Accessible, clear.Outcome.Kind);
+        Assert.True(clear.Furniture?.Holds(AccessActions.Sit));
+        var open = Run([Across(0, 120)], seat: true);
+        Withheld(open);
+        Assert.Empty(open.Use.ReachedFrom);
+        Assert.Equal(AccessJson.Write(clear.Furniture!), AccessJson.Write(open.Use.Furniture!));
     }
 
     /// <summary>A warning rechecked after the wall is moved away: with an unsettled box now across the way the use is not said to work again, by the saved file or by the recheck; without the box it is.</summary>
