@@ -1495,6 +1495,8 @@ public static class AccessSentences
                 AccessStartGap.NoPlaceForSure => $"the check found a usable starting point there only when it treated uncertain places as open, so no way to {target} was confirmed from it",
                 AccessStartGap.NoWayFound => $"no way to {target} was found from there",
                 AccessStartGap.NotAtTheObject => $"the way found from there ends near {target}, with the last step not confirmed",
+                AccessStartGap.InOneDoorPosition => $"the check found a way to {target} from there with the doors in one position, but could not confirm one for every position the doors might be in after loading",
+                AccessStartGap.HangsOnDoor => $"the check could not confirm a way to {target} from there for every position the doors might be in after loading",
                 _ => $"the check found a way to {target} from there only when it treated uncertain passages as open",
             })).Select(g =>
         {
@@ -1554,6 +1556,11 @@ public static class AccessSentences
     public static AccessSentence StartsPastDoor(string starts, string target, string door, string mod, int others) => new(
         $"The check proved a way to {target} from {starts} with {door} from {mod}{(others == 0 ? "" : others == 1 ? " and 1 other door" : $" and {others} other doors")} in one position, but not in every position.",
         $"Where {(others == 0 ? "the door stands" : "these doors stand")} after a load is not settled, so that way is not counted.");
+
+    /// <summary>Beside a clear way with a start no way was confirmed from, where the doors were judged as first taken and all in every position at once: that is not every combination, and no door is known to matter.</summary>
+    public static string DoorsNotInEveryCombination(int doors, string target) => doors == 1
+        ? $"The check read 1 door whose position after loading is not settled. It tested it in one position, and in a layout with every position occupied at once. Another position might allow a route to {target} from the starting points not shown to reach it."
+        : $"The check read {doors} doors whose position after loading is not settled. It tested them in one position each, and in a layout with every position occupied at once. Other combinations might allow a route to {target} from the starting points not shown to reach it.";
 
     /// <summary>For a loss whose repairs are not the same in every position of an unsettled door: a repair that one position alone gave is not listed.</summary>
     public static AccessSentence RepairPastDoor(string door, string mod, int others) => new(

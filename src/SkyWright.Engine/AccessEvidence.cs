@@ -31,8 +31,10 @@ public enum AccessStartKind { DoorArrival, PlacedActor, NamedActor }
 public sealed record AccessStart(AccessStartKind Kind, string Subject);
 
 /// <summary>Why a start is not among those a clear way was found from. <c>NoPlace</c>: no body has a place to stand there. <c>NoPlaceForSure</c>: one that is given every allowance has, the one a clear way is proved for has none.
-/// <c>OnlyWithAllowance</c>: the walk gets there only with every allowance. <c>NoWayFound</c>: not even then. <c>NotAtTheObject</c>: the proved walk comes to the ground around the object, and a later step was not shown from there.</summary>
-public enum AccessStartGap { NoPlace, NoPlaceForSure, OnlyWithAllowance, NoWayFound, NotAtTheObject }
+/// <c>OnlyWithAllowance</c>: the walk gets there only with every allowance. <c>NoWayFound</c>: not even then. <c>NotAtTheObject</c>: the proved walk comes to the ground around the object, and a later step was not shown from there.
+/// <c>InOneDoorPosition</c>: the proved walk gets there with the doors in question in one position that was judged, and not in every one. <c>HangsOnDoor</c>: no position that was judged proves it, and they do not agree on what it falls short by: it is
+/// not the same in each, or one of them says nothing of this start. What it falls short by in the same way each time is said by its own kind.</summary>
+public enum AccessStartGap { NoPlace, NoPlaceForSure, OnlyWithAllowance, NoWayFound, NotAtTheObject, InOneDoorPosition, HangsOnDoor }
 
 /// <summary>A start that was judged for a use another start gets to, and did not get there itself: that a use is clear from one start says nothing of this one.</summary>
 public sealed record AccessStartNotReaching(AccessStartKind Kind, string Subject, AccessStartGap Gap);

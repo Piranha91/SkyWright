@@ -234,6 +234,22 @@ public class AccessDoorPoseTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(new AccessHeadRoomBasis("body", 1, 100, true, null), there.HeadRoom);
         Assert.Equal((null, null, null, null, null), (there.ObstacleDepth, there.WalkedPastHeadRoom, there.PreviousState, there.Outcome.Note, there.Outcome.TiedToNobody));
         Assert.Equal(["shared"], there.Notes); Assert.Equal(["covers"], there.Covers); Assert.Equal([new AccessStart(AccessStartKind.DoorArrival, "0000B0:M.esm")], there.ReachedFrom);
+        // of a clear use: got there from in both, short of it alike in both, got there from in one alone, short of it otherwise in each, and said by one alone: a start one of them says nothing of is no agreement
+        static AccessStart At(string id) => new(AccessStartKind.PlacedActor, id + ":M.esm"); static AccessStartNotReaching Not(string id, AccessStartGap gap) => new(AccessStartKind.PlacedActor, id + ":M.esm", gap);
+        static AccessUseResult Starts(int i) => One(i) with
+        {
+            Outcome = new(AccessOutcomeKind.Accessible, AccessStep.OnTheWay) { UsersNotJudged = "whom" }, Users = new(AccessUsersKind.NotRead, []), ReachedFrom = i == 1 ? [At("0000C1"), At("0000C3")] : [At("0000C1")],
+            NotReachedFrom = i == 1 ? [Not("0000C2", AccessStartGap.NoPlace), Not("0000C4", AccessStartGap.NoPlace), Not("0000C5", AccessStartGap.NoWayFound)] : [Not("0000C4", AccessStartGap.NoWayFound), Not("0000C3", AccessStartGap.NoWayFound), Not("0000C2", AccessStartGap.NoPlace)],
+            StartsNotOneNpc = i == 1 ? [new("0000C5:M.esm", AccessStartFill.NotRead)] : [new("0000C2:M.esm", AccessStartFill.LevelledList)],
+        };
+        foreach (var each in new[] { new[] { Starts(1), Starts(2) }, [Starts(2), Starts(1)] })
+        {
+            var x = NpcAccessRun.Shared(each); Assert.Equal([At("0000C1")], x.ReachedFrom); Assert.Equal((new AccessObjectUsers(AccessUsersKind.NotRead, []), "whom"), (x.Users, x.Outcome.UsersNotJudged));
+            Assert.Equal([Not("0000C2", AccessStartGap.NoPlace), Not("0000C3", AccessStartGap.InOneDoorPosition), Not("0000C4", AccessStartGap.HangsOnDoor), Not("0000C5", AccessStartGap.HangsOnDoor)], x.NotReachedFrom);
+            Assert.Equal([new AccessStartNotOneNpc("0000C2:M.esm", AccessStartFill.LevelledList), new("0000C5:M.esm", AccessStartFill.NotRead)], x.StartsNotOneNpc);
+        }
+        // a use that is not clear says of no start that it fell short, and keeps those that got there in both
+        Assert.Equal((null, null), (there.NotReachedFrom, there.StartsNotOneNpc));
         Assert.Equal(typeof(AccessUseResult).GetProperties().Where(p => p.SetMethod is not null).Select(p => p.Name).Order(StringComparer.Ordinal),
                      NpcAccessRun.OfTheRecords.Concat(NpcAccessRun.Decided).Concat(NpcAccessRun.NotYetSet).Order(StringComparer.Ordinal));
     }
@@ -277,7 +293,9 @@ public class AccessDoorPoseTests(Xunit.Abstractions.ITestOutputHelper output)
         var u = Judge(s);
         Assert.Equal(Clear, Said(u));
         Assert.Equal([new AccessStart(AccessStartKind.DoorArrival, here.Key.ToString())], u.ReachedFrom);
-        Assert.Contains(" and 3 other doors in one position, but not in every position. Where these doors stand after a load is not settled, so that way is not counted.", u.Covers[^1], StringComparison.Ordinal);
+        Assert.Contains(" and 3 other doors in one position, but not in every position. Where these doors stand after a load is not settled, so that way is not counted.", u.Covers[^2], StringComparison.Ordinal);
+        // and, of the use, that not every combination was judged: once, with the four doors counted
+        Assert.Equal(4, u.DoorsNotInEveryCombination); Assert.Single(u.Covers, c => c.StartsWith("The check read ", StringComparison.Ordinal)); Assert.StartsWith("The check read 4 doors whose position after loading is not settled. ", u.Covers[^1], StringComparison.Ordinal);
     }
 
     /// <summary>Clear in each position, but from another start in each: nothing is shared, so nothing is said, and nothing of the first position is kept. The same where the door has a third position with both starts, so that each two share one and all three none.</summary>

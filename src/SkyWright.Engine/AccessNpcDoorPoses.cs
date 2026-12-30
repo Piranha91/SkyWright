@@ -85,7 +85,7 @@ sealed partial class NpcAccessRun
     /// <summary>What a result says of its use whatever was walked: from the records alone, one in every position. Of a result judged in several positions these are taken as they are (<see cref="Shared"/>).</summary>
     internal static readonly string[] OfTheRecords = [nameof(AccessUseResult.Use), nameof(AccessUseResult.Cell), nameof(AccessUseResult.EvidenceClass), nameof(AccessUseResult.OriginName), nameof(AccessUseResult.TargetName),
         nameof(AccessUseResult.PlaceName), nameof(AccessUseResult.TargetPlugin), nameof(AccessUseResult.NotTraced), nameof(AccessUseResult.SpeaksFor), nameof(AccessUseResult.SpeaksForNotRead), nameof(AccessUseResult.FactionMembersRead),
-        nameof(AccessUseResult.SpeaksForPossible), nameof(AccessUseResult.CreaturesNotJudged), nameof(AccessUseResult.MannequinsNotJudged), nameof(AccessUseResult.DeadNotJudged),
+        nameof(AccessUseResult.SpeaksForPossible), nameof(AccessUseResult.CreaturesNotJudged), nameof(AccessUseResult.MannequinsNotJudged), nameof(AccessUseResult.DeadNotJudged), nameof(AccessUseResult.Users),
         // whom the head room is judged for is read from the NPCs' records and heights before anything is walked
         nameof(AccessUseResult.HeadRoom)];
 
@@ -93,14 +93,16 @@ sealed partial class NpcAccessRun
     static AccessUseResult Bare(AccessUseResult r, AccessOutcome o) => new(r.Use, r.Cell, o, [], [], [], null, r.EvidenceClass, [])
     {
         OriginName = r.OriginName, TargetName = r.TargetName, PlaceName = r.PlaceName, TargetPlugin = r.TargetPlugin, NotTraced = r.NotTraced, SpeaksFor = r.SpeaksFor, SpeaksForNotRead = r.SpeaksForNotRead,
-        FactionMembersRead = r.FactionMembersRead, SpeaksForPossible = r.SpeaksForPossible, CreaturesNotJudged = r.CreaturesNotJudged, MannequinsNotJudged = r.MannequinsNotJudged, DeadNotJudged = r.DeadNotJudged, Assessment = r.Assessment, HeadRoom = r.HeadRoom,
+        FactionMembersRead = r.FactionMembersRead, SpeaksForPossible = r.SpeaksForPossible, CreaturesNotJudged = r.CreaturesNotJudged, MannequinsNotJudged = r.MannequinsNotJudged, DeadNotJudged = r.DeadNotJudged, Assessment = r.Assessment, HeadRoom = r.HeadRoom, Users = r.Users,
     };
 
     /// <summary>One answer given in several positions of <paramref name="doors"/>, with what was found beside it in every one of them alone.</summary>
-    AccessUseResult InCommon(AccessCandidateUse c, IReadOnlyList<AccessUseResult> each, IReadOnlyList<(string Cell, AccessDoorQuestion Door)> doors)
+    AccessUseResult InCommon(AccessCandidateUse c, IReadOnlyList<AccessUseResult> each, IReadOnlyList<(string Cell, AccessDoorQuestion Door)> doors, bool everyOne = true)
     {
         var view = Arm(AccessArms.Combined).View!; var d = doors[0].Door;
         var both = Shared(each, AccessSentences.RepairPastDoor(view.Name(d.Key), d.Plugin, doors.Count - 1).Text); var alone = each.SelectMany(r => r.ReachedFrom).Distinct().Except(both.ReachedFrom).ToList();
+        // of a start that fell short with every door in all of its positions at once nothing is proved for the combinations between: said once, of the use
+        both = both with { DoorsNotInEveryCombination = !everyOne && both.NotReachedFrom is not null ? doors.Count : null };
         if (alone.Count == 0) return both;
         var covers = CoverOf(c, both.ReachedFrom);
         return both with { Covers = both.Outcome.Kind == AccessOutcomeKind.Accessible ? [.. covers, StartsPastDoor(c, alone, doors)] : covers };
@@ -108,7 +110,9 @@ sealed partial class NpcAccessRun
 
     /// <summary>What several results of one use say alike, where they give one answer (<see cref="SameAnswer"/>: its kind, step, reason and mods are taken from the first): whichever comes first, the same is said. A list keeps what all of them hold, and a single value stands where all of them give it.
     /// A repair is kept where all of them found it for the same step, with the same strength and the same unknown, and it restores what it restored in all of them; what any search left open stays said, and where one found a repair another did not,
-    /// <paramref name="hangs"/> is said. The measurements a repair cites are those of the first position, whose table is saved.</summary>
+    /// <paramref name="hangs"/> is said. The measurements a repair cites are those of the first position, whose table is saved.
+    /// Of a clear use each start is said once: got there from in every position, short of it in one and the same way in every position, got there from in one position alone, or else, where they do not agree on what it fell short by or one of them
+    /// says nothing of it, hanging on the doors.</summary>
     internal static AccessUseResult Shared(IReadOnlyList<AccessUseResult> each, string? hangs = null)
     {
         var a = each[0]; var rest = each.Skip(1).ToList();
@@ -128,10 +132,18 @@ sealed partial class NpcAccessRun
                 NavmeshesBefore = same.All(y => (y.NavmeshesBefore ?? []).SequenceEqual(x.NavmeshesBefore ?? [])) ? x.NavmeshesBefore : null,
             };
         }
+        bool starts = a.Outcome.Kind == AccessOutcomeKind.Accessible && AccessActors.IsToken(a.Use.ActorOrClass);
+        var not = !starts ? [] : each.SelectMany(r => r.ReachedFrom.Concat((r.NotReachedFrom ?? []).Select(n => new AccessStart(n.Kind, n.Subject)))).Distinct().Where(s => !each.All(r => r.ReachedFrom.Contains(s)))
+            .Select(s =>
+            {
+                var gaps = each.Select(r => r.NotReachedFrom?.FirstOrDefault(n => n.Kind == s.Kind && n.Subject == s.Subject)?.Gap).Distinct().ToList();
+                return new AccessStartNotReaching(s.Kind, s.Subject, each.Any(r => r.ReachedFrom.Contains(s)) ? AccessStartGap.InOneDoorPosition : gaps is [{ } one] ? one : AccessStartGap.HangsOnDoor);
+            }).OrderBy(n => n.Kind).ThenBy(n => n.Subject, StringComparer.Ordinal).ToList();
+        var fills = !starts ? [] : each.SelectMany(r => r.StartsNotOneNpc ?? []).DistinctBy(f => f.Subject).OrderBy(f => f.Subject, StringComparer.Ordinal).ToList();
         bool repaired = Same(r => r.Repairs.Select(Key)) && Same(r => r.WorkedTogether.Select(Tried));
         var o = new AccessOutcome(a.Outcome.Kind, a.Outcome.Step, a.Outcome.Reason, a.Outcome.Mod)
         {
-            AlsoWithheldBy = All(r => r.Outcome.AlsoWithheldBy), Conditions = All(r => r.Outcome.Conditions), TiedToNobody = One(r => r.Outcome.TiedToNobody), OtherMod = a.Outcome.OtherMod, Note = One(r => r.Outcome.Note), Move = One(r => r.Outcome.Move),
+            AlsoWithheldBy = All(r => r.Outcome.AlsoWithheldBy), Conditions = All(r => r.Outcome.Conditions), TiedToNobody = One(r => r.Outcome.TiedToNobody), UsersNotJudged = One(r => r.Outcome.UsersNotJudged), OtherMod = a.Outcome.OtherMod, Note = One(r => r.Outcome.Note), Move = One(r => r.Outcome.Move),
         };
         return Bare(a, o) with
         {
@@ -139,6 +151,7 @@ sealed partial class NpcAccessRun
             Comparisons = All(r => r.Comparisons), Notes = All(r => r.Notes), ReachedFrom = All(r => r.ReachedFrom), Covers = All(r => r.Covers), DependsOn = All(r => r.DependsOn),
             Repairs = [.. a.Repairs.Where(x => rest.All(r => r.Repairs.Any(y => Key(x) == Key(y)))).Select(Common)], WorkedTogether = [.. a.WorkedTogether.Where(x => rest.All(r => r.WorkedTogether.Any(y => Tried(x) == Tried(y))))],
             Needed = repaired ? [.. a.Needed.Where(x => rest.All(r => r.Needed.Any(y => Need(x) == Need(y))))] : [], Search = Searched([.. each.Select(r => r.Search).OfType<RepairSearch>()], repaired, hangs),
+            NotReachedFrom = not.Count > 0 ? not : null, StartsNotOneNpc = fills.Count > 0 ? fills : null,
             ObstacleDepth = One(r => r.ObstacleDepth), WalkedPastHeadRoom = One(r => r.WalkedPastHeadRoom),
         };
     }
@@ -164,7 +177,8 @@ sealed partial class NpcAccessRun
     /// <summary>The fields <see cref="Shared"/> decides, beside those <see cref="OfTheRecords"/>; and those no judging has set yet when positions are compared.</summary>
     internal static readonly string[] Decided = [nameof(AccessUseResult.Outcome), nameof(AccessUseResult.PreviousState), nameof(AccessUseResult.WayNotProved), nameof(AccessUseResult.Comparisons), nameof(AccessUseResult.Notes),
         nameof(AccessUseResult.ReachedFrom), nameof(AccessUseResult.Covers), nameof(AccessUseResult.DependsOn), nameof(AccessUseResult.Repairs), nameof(AccessUseResult.WorkedTogether), nameof(AccessUseResult.Needed), nameof(AccessUseResult.Search),
-        nameof(AccessUseResult.ObstacleDepth), nameof(AccessUseResult.WalkedPastHeadRoom), nameof(AccessUseResult.Assessment)], NotYetSet = [nameof(AccessUseResult.BySetup), nameof(AccessUseResult.NamedElsewhere)];
+        nameof(AccessUseResult.ObstacleDepth), nameof(AccessUseResult.WalkedPastHeadRoom), nameof(AccessUseResult.Assessment),
+        nameof(AccessUseResult.NotReachedFrom), nameof(AccessUseResult.StartsNotOneNpc)], NotYetSet = [nameof(AccessUseResult.BySetup), nameof(AccessUseResult.NamedElsewhere), nameof(AccessUseResult.UsersNotReaching), nameof(AccessUseResult.DoorsNotInEveryCombination)];
 
     string StartsPastDoor(AccessCandidateUse c, IReadOnlyList<AccessStart> starts, IReadOnlyList<(string Cell, AccessDoorQuestion Door)> doors)
     {
@@ -216,7 +230,7 @@ sealed partial class NpcAccessRun
                         bool last = all == 2; var other = At(last ? Pick(asked.Select(d => (d.Door.Key, d.Door.Poses - 1))) : new(new Dictionary<FormKey, int>(), true));
                         if (Grew()) continue;
                         if (!OneAnswer([done, other])) return Open(asked[0], n > 1 ? n : 0, [done, other]);
-                        kept = InCommon(c, [done, other], asked);
+                        kept = InCommon(c, [done, other], asked, everyOne: last);
                         // a use lost against an earlier setup with every door in all positions at once need not be lost against it in each combination
                         if (!last) kept = kept with { Comparisons = [.. kept.Comparisons.Where(x => x.Verdict == AccessComparisonVerdict.NoLoss)] };
                     }
@@ -285,7 +299,7 @@ sealed partial class NpcAccessRun
             var common = each.Skip(1).Aggregate(Of(each[0]), (s, r) => s.Intersect(Of(r))).Where(x => !limits || HangsOnNoDoor(x.Item2));
             var outcome = NotAssessedOrder.Outcome(ActorClass.Npc, [(AccessStep.OnTheWay, NotAssessedReason.Of(NotAssessedCode.NpcDoorPositionOpen, [.. parts])), .. common]);
             var alike = Shared(each);
-            return Bare(done, outcome with { TiedToNobody = done.Outcome.TiedToNobody }) with
+            return Bare(done, outcome with { TiedToNobody = done.Outcome.TiedToNobody, UsersNotJudged = done.Outcome.UsersNotJudged }) with
             {
                 Assessment = AccessAssessment.Unassessed, Covers = CoverOf(c, []), PreviousState = alike.PreviousState,
             };

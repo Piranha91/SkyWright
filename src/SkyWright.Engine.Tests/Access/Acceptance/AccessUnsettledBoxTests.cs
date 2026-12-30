@@ -328,10 +328,10 @@ public class AccessUnsettledBoxTests(ITestOutputHelper output)
     public void A_withheld_use_carries_nothing_the_walk_without_the_box_found()
     {
         string[] whose = ["Use", "Cell", "EvidenceClass", "OriginName", "TargetName", "PlaceName", "TargetPlugin", "SpeaksFor", "SpeaksForNotRead", "SpeaksForPossible", "FactionMembersRead", "CreaturesNotJudged",
-                          "MannequinsNotJudged", "DeadNotJudged", "HeadRoom"];                                                                          // who and what is asked about, from the records
+                          "MannequinsNotJudged", "DeadNotJudged", "HeadRoom", "Users"];                                                                          // who and what is asked about, from the records
         string[] said = ["Outcome", "Assessment"];                                                                                                     // the withheld answer
         string[] none = ["BySetup", "Repairs", "Needed", "Search", "Notes", "WorkedTogether", "PreviousState", "ObstacleDepth", "WalkedPastHeadRoom", "WayNotProved", "Comparisons", "ReachedFrom", "DependsOn",
-                         "Covers", "NotTraced", "NamedElsewhere"];                                                                                     // what a walk found
+                         "Covers", "NotTraced", "NamedElsewhere", "NotReachedFrom", "StartsNotOneNpc", "UsersNotReaching", "DoorsNotInEveryCombination"];                                                                                     // what a walk found
         var parts = typeof(AccessUseResult).GetProperties().Where(p => p.CanWrite).ToDictionary(p => p.Name);
         Assert.Equal(parts.Keys.Order(StringComparer.Ordinal), whose.Concat(said).Concat(none).Order(StringComparer.Ordinal));
         AccessUseResult clear = Run([]).Use, open = Run([Across(0, 120)]).Use, lost = Run([Wall(256)]).Use, stepped = Run([Wall(), Step()]).Use;

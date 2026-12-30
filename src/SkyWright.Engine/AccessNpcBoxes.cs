@@ -174,7 +174,7 @@ sealed partial class NpcAccessRun
         {
             string key = AccessIdentity.Use(c.Use); _measurements.RemoveAll(m => AccessIdentity.Same.Equals(m.UseKey, key));
             var why = BoxWhy(boxes, carries, c);
-            return NotJudgedFor(c, why) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, why) { TiedToNobody = done.Outcome.TiedToNobody }, HeadRoom = done.HeadRoom };
+            return NotJudgedFor(c, why) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, why) { TiedToNobody = done.Outcome.TiedToNobody, UsersNotJudged = done.Outcome.UsersNotJudged }, HeadRoom = done.HeadRoom };
         }
     }
 

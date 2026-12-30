@@ -140,6 +140,162 @@ public class AccessDoorsAndBoxesTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>The joined file of this check alone, written and opened again. The player check was not run, so the view is of one check and is not verified, which is no refusal: it holds the check's own uses.</summary>
+    static AccessJoinResult Opened(AccessCheckResult r)
+    {
+        var read = AccessJoinFile.Read(AccessJoinFile.Write(AccessOnlyCreaturesTests.Saved(r))); Assert.Null(read.Refusal); var j = read.Saved!.Join;
+        Assert.Equal((false, 0), (j.Verified, j.Refusals.Count)); Assert.Equal([AccessCheckKind.NpcAccess], j.Checks); Assert.Contains(AccessJoin.OneCheckOnly, j.View, StringComparison.Ordinal);
+        return j;
+    }
+
+    // ---- each start once, whatever the doors do ----
+
+    /// <summary>Two rooms joined by a load door; the hall is cut by two walls with a gap each. NPCs come in between the walls, the chair stands beyond the second and the guest before the first, whose gap the door shuts in one of
+    /// its two positions. One more NPC is walled in. The records send the guest and the walled-in NPC to the chair.</summary>
+    static (AccessCheckResult Result, AccessUseResult Use, string Arrival, string Guest, string Inside) Starts(string name, bool openFirst, int doors = 1, bool unread = false)
+    {
+        using var s = new Scene(name); var m = s.F.Master; FixtureRoom hall = s.L(s.F.Room("Hall")), side = s.L(s.F.Room("Side"));
+        foreach (var r in new[] { hall, side }) m.Floor(r, 0, 0, 1024, 512);
+        foreach (float x in new[] { 384f, 640f }) { m.Wall(hall, new(x, 0), new(x, 192)); m.Wall(hall, new(x, 320), new(x, 512)); }
+        m.Wall(hall, new(40, 360), new(180, 360)); m.Wall(hall, new(180, 360), new(180, 500)); m.Wall(hall, new(180, 500), new(40, 500)); m.Wall(hall, new(40, 500), new(40, 360));
+        float up = Scene.FacingYaw(new(0, 1));
+        var (here, there) = m.LoadDoors(hall, new(512, 8, 0), up, new(512, 64, 0), side, new(512, 8, 0), up, new(512, 64, 0));
+        m.Navmesh(hall, NavShape.Grid(0, 0, 1024, 512, 0).DoorAt(new(512, 32), here.Key)); m.Navmesh(side, NavShape.Grid(0, 0, 1024, 512, 0).DoorAt(new(512, 32), there.Key));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var guest = s.L(m.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest"); var inside = s.L(m.Actor(hall, s.F.Npc("Inside").Npc, new Vector3(110, 430, 0)), "inside");
+        (Vector3, Vector3) across = (new(-6, -72, 0), new(6, 72, 160)), away = (new(-6, -72, 600), new(6, 72, 760));
+        for (int i = 0; i < doors; i++) m.DoorOf(hall, s.F.DoorWith("Leaf" + i, AccessDoorPoseTests.Door(across, openFirst ? away : across, openFirst ? across : away)), new(384, 256, 0), 0, true);
+        var mod = s.F.Plugin("Mod"); if (unread) AccessRealScenesTests.Hang(mod, mod.Solid(hall, new Vector3(800, 80, 0), new Vector3(32, 32, 120)), new FormKey(m.Key, 0xABCDE));
+        var sent = new AccessObjectUsers(AccessUsersKind.People, []) { People = [.. new[] { guest, inside }.Select(a => new AccessPersonUser(a.Key.ToString(), s.Name(a), AccessUserTie.Package, AccessUserWay.Link, AccessAtLoad.On))] };
+        s.UseHook = u => u.Use.Target == chair.Key.ToString() ? u with { Users = sent } : u;
+        var result = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod], testFile: "test-diagnostic-solids.json"));
+        return (result, result.Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)), here.Key.ToString(), guest.Key.ToString(), inside.Key.ToString());
+    }
+
+    /// <summary>The way in from the other room is proved in both positions of the door, the guest's in one alone, and the walled-in NPC has none in either. Each is said once: the first as a start of the clear way, the guest as one
+    /// proved with the door in one position, never as one no way was found for, and the last as in both. The users who did not get there are worked out from that. The result opens again, and says the same in either order of the positions.</summary>
+    [Fact]
+    public void Every_start_is_said_once_whichever_position_of_the_door_comes_first()
+    {
+        var both = new[] { Starts("Dbs", true), Starts("Dbs", false) };
+        foreach (var x in both)
+        {
+            output.WriteLine(AccessStanding.Headline(x.Use) ?? "no headline");
+            Assert.Equal(AccessOutcomeKind.Accessible, x.Use.Outcome.Kind);
+            Assert.Equal([new AccessStart(AccessStartKind.DoorArrival, x.Arrival)], x.Use.ReachedFrom);
+            Assert.Equal(new[] { (x.Guest, AccessStartGap.InOneDoorPosition), (x.Inside, AccessStartGap.NoWayFound) }.Order(), (x.Use.NotReachedFrom ?? []).Select(n => (n.Subject, n.Gap)).Order());
+            Assert.Equal(new[] { (x.Guest, AccessStartGap.InOneDoorPosition), (x.Inside, AccessStartGap.NoWayFound) }.Order(), (x.Use.UsersNotReaching ?? []).Select(n => (n.Actor, n.Gap)).Order());
+            Assert.Null(AccessStanding.Contradiction(x.Result));
+            var again = AccessJson.Read<AccessCheckResult>(AccessJson.Write(x.Result)); Assert.Null(AccessStanding.Contradiction(again));
+            var j = Opened(x.Result); Assert.Equal([], j.NotSettled.Where(n => n.Use.Equals(x.Use.Use)));
+            string line = AccessObjects.InRoomOnly(Assert.Single(j.ClearInRoom!, c => c.Use.Equals(x.Use.Use)), AccessNames.None); output.WriteLine("LINE " + line);
+            Assert.EndsWith(": The approach is clear from a door of this room. It was not shown to be clear in every door position for any of the 2 NPCs who start in it. The records identify DbsGuest as a user of DbsChair. DbsGuest starts in this room, and the check found a way to DbsChair from there with the doors in one position, but could not confirm one for every position the doors might be in after loading. "
+                            + "The records identify DbsInside as a user of DbsChair. DbsInside starts in this room, and no way to DbsChair was found from there.", line, StringComparison.Ordinal);
+        }
+        Assert.Equal(AccessJson.Write(both[0].Use), AccessJson.Write(both[1].Use));
+    }
+
+    /// <summary>Four such doors, with more ways to stand than are judged one by one: they are judged as first taken and all in every position at once. The walled-in NPC falls short in the same way both times, and that way is said of
+    /// it, as without a door, and no word of a door, which nothing here ties to it. The guest got there once. That not every combination was judged is said once, of the use.</summary>
+    [Fact]
+    public void A_start_short_in_the_same_way_in_every_judging_keeps_its_own_reason()
+    {
+        var x = Starts("Dbt", true, doors: 4);
+        Assert.Equal([new AccessStart(AccessStartKind.DoorArrival, x.Arrival)], x.Use.ReachedFrom);
+        Assert.Equal(new[] { (x.Guest, AccessStartGap.InOneDoorPosition), (x.Inside, AccessStartGap.NoWayFound) }.Order(), (x.Use.NotReachedFrom ?? []).Select(n => (n.Subject, n.Gap)).Order()); Assert.Null(AccessStanding.Contradiction(x.Result));
+        Assert.Equal("DbtChair in a room from DbtMaster.esm (reference 0000400C in DbtMaster.esm): The approach is clear from a door of this room. It was not shown to be clear in every door position for any of the 2 NPCs who start in it. "
+                   + "The records identify DbtGuest as a user of DbtChair. DbtGuest starts in this room, and the check found a way to DbtChair from there with the doors in one position, but could not confirm one for every position the doors might be in after loading. "
+                   + "The records identify DbtInside as a user of DbtChair. DbtInside starts in this room, and no way to DbtChair was found from there. The check read 4 doors whose position after loading is not settled. It tested them in one position each, and in a layout with every position occupied at once. Other combinations might allow a route to DbtChair from the starting points not shown to reach it.", AccessObjects.InRoomOnly(Assert.Single(Opened(x.Result).ClearInRoom!, c => c.Use.Equals(x.Use.Use)), AccessNames.None));
+        // a field of the row, there after reopening too; with one door of two positions every combination was judged
+        Assert.Equal((4, 4), (x.Use.DoorsNotInEveryCombination, AccessJson.Read<AccessCheckResult>(AccessJson.Write(x.Result)).Uses.Single(u => u.Use.Equals(x.Use.Use)).DoorsNotInEveryCombination)); Assert.Null(Starts("Dbs", true).Use.DoorsNotInEveryCombination);
+        Assert.Single(x.Use.Covers, $"The check read 4 doors whose position after loading is not settled. It tested them in one position each, and in a layout with every position occupied at once. Other combinations might allow a route to DbtChair ({x.Use.Use.Target}) from the starting points not shown to reach it.");
+        // it stands beside starts that fell short of a clear way alone
+        AccessCheckResult With(AccessUseResult u) => x.Result with { Uses = [.. x.Result.Uses.Select(r => r.Use.Equals(x.Use.Use) ? u : r)] };
+        Assert.NotNull(AccessStanding.Contradiction(With(x.Use with { NotReachedFrom = null, StartsNotOneNpc = null, UsersNotReaching = null }))); Assert.NotNull(AccessStanding.Contradiction(With(x.Use with { DoorsNotInEveryCombination = 0 })));
+    }
+
+    /// <summary>The same four doors, and an object the records do not place for sure: the use is not assessed. It names no start that fell short, so nothing is left of what was not tried for one, neither the number nor the sentence made of it.</summary>
+    [Fact]
+    public void What_an_unread_object_leaves_open_says_nothing_of_the_combinations_not_judged()
+    {
+        var x = Starts("Dbw", true, doors: 4, unread: true); Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.ObjectPresenceUnread), (x.Use.Outcome.Kind, x.Use.Outcome.Reason!.Code));
+        var again = AccessJson.Read<AccessCheckResult>(AccessJson.Write(x.Result)); Assert.Null(AccessStanding.Contradiction(again));
+        foreach (var u in new[] { x.Use, again.Uses.Single(u => u.Use.Equals(x.Use.Use)) })
+        {
+            Assert.Equal((null, null, null, null), (u.DoorsNotInEveryCombination, u.NotReachedFrom, u.StartsNotOneNpc, u.UsersNotReaching));
+            Assert.DoesNotContain(u.Covers, c => c.StartsWith("The check read ", StringComparison.Ordinal));
+        }
+    }
+
+    // ---- whom the records send survives the doors and the boxes ----
+
+    /// <summary>A chair in a hall no NPC stands in, to which NPCs come by a load door alone: whom the records send there is said beside every answer the doors and the boxes give, and never becomes nobody.</summary>
+    (AccessCheckResult Result, AccessUseResult Use) Nobody(string name, AccessObjectUsers sent, bool door, bool box, bool shut)
+    {
+        using var s = new Scene(name); var m = s.F.Master; FixtureRoom hall = s.L(s.F.Room("Hall")), side = s.L(s.F.Room("Side"));
+        foreach (var r in new[] { hall, side }) m.Floor(r, 0, 0, 1024, 512);
+        m.Wall(hall, new(512, 0), new(512, 192)); m.Wall(hall, new(512, 320), new(512, 512)); float up = Scene.FacingYaw(new(0, 1));
+        var (here, there) = m.LoadDoors(hall, new(256, 8, 0), up, new(256, 64, 0), side, new(512, 8, 0), up, new(512, 64, 0));
+        m.Navmesh(hall, NavShape.Grid(0, 0, 1024, 512, 0).DoorAt(new(256, 32), here.Key)); m.Navmesh(side, NavShape.Grid(0, 0, 1024, 512, 0).DoorAt(new(512, 32), there.Key));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        (Vector3, Vector3) across = (new(-6, -72, 0), new(6, 72, 160)), away = (new(-6, 90, 0), new(6, 190, 160));   // along the wall beside the gap, over nobody's way
+        if (door) m.DoorOf(hall, s.F.DoorWith("Leaf", AccessDoorPoseTests.Door(away, away, shut && !box ? across : away with { Item2 = new(8, 190, 160) })), new(512, 256, 0), 0, true);
+        if (box) m.Marker(hall, s.F.BareStatic("Bare"), shut ? new(512, 256, 60) : new(900, 60, 60), new(16, shut ? 144 : 16, 120));
+        s.UseHook = u => u.Use.Target == chair.Key.ToString() ? u with { Users = sent } : u;
+        var result = NpcAccessCheck.Run(s.Input(Cal.Test, [m, s.F.Plugin("Mod")], testFile: "test-diagnostic-solids.json"));
+        var u = result.Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)); var cost = result.SearchWork.Rooms;
+        output.WriteLine($"{name} {sent.Kind} {u.Outcome.Kind} {u.Outcome.Reason?.Code} from {u.ReachedFrom.Count} doors {cost.Sum(x => x.DoorPositionJudgings)} boxes {cost.Sum(x => x.UsesJudgedWithBoxes)} | {s.Sub(u.Outcome.UsersNotJudged ?? u.Outcome.TiedToNobody ?? "NOTHING SAID")}");
+        Assert.Equal((door, box), (cost.Sum(x => x.DoorPositionJudgings) > 0, cost.Sum(x => x.UsesJudgedWithBoxes) > 0));   // of all uses of the scan, those of the load doors too
+        Assert.Equal(0, u.SpeaksFor);   // a known none, no value left out
+        return (result, u);
+    }
+
+    public static TheoryData<AccessUsersKind, bool, bool, bool> WhomAndWhat()
+    {
+        var all = new TheoryData<AccessUsersKind, bool, bool, bool>();
+        foreach (var kind in new[] { AccessUsersKind.NotRead, AccessUsersKind.NotNamed, AccessUsersKind.People }) foreach (var (door, box, shut) in new[] { (true, false, false), (false, true, false), (true, true, false), (true, false, true), (false, true, true), (true, true, true) }) all.Add(kind, door, box, shut);
+        return all;
+    }
+
+    /// <summary>The use is clear, or it is withheld for the door or the box (<paramref name="shut"/>). Its users and what is said of them are those of the same use without a door or a box, in the result, in the result opened again and in the joined file.</summary>
+    [Theory, MemberData(nameof(WhomAndWhat))]
+    public void Whom_the_records_send_is_said_whatever_the_doors_and_boxes_leave(AccessUsersKind kind, bool door, bool box, bool shut)
+    {
+        var sent = new AccessObjectUsers(kind, [])
+        {
+            NotRead = kind == AccessUsersKind.NotRead ? [AccessUsersGap.NamedOtherwise] : [],
+            People = kind == AccessUsersKind.People ? [new AccessPersonUser("000F02:Us.esm", "Lod", AccessUserTie.Package, AccessUserWay.Link, AccessAtLoad.On)] : [],
+        };
+        var (before, plain) = Nobody("Dbu", sent, false, false, false); var (r, u) = Nobody("Dbu", sent, door, box, shut);
+        Assert.Equal((AccessOutcomeKind.Accessible, shut ? AccessOutcomeKind.NotAssessed : AccessOutcomeKind.Accessible), (plain.Outcome.Kind, u.Outcome.Kind));
+        Assert.NotNull(kind == AccessUsersKind.NotNamed ? plain.Outcome.TiedToNobody : plain.Outcome.UsersNotJudged);
+        Assert.Null(AccessStanding.Contradiction(r)); var again = AccessJson.Read<AccessCheckResult>(AccessJson.Write(r)); Assert.Null(AccessStanding.Contradiction(again));
+        foreach (var x in new[] { u, again.Uses.Single(x => x.Use.Equals(u.Use)) })
+            Assert.Equal((sent, plain.Outcome.TiedToNobody, plain.Outcome.UsersNotJudged), (x.Users, x.Outcome.TiedToNobody, x.Outcome.UsersNotJudged));
+        // the line beside the count, as the joined file opened again has it: word for word that of the room without a door or a box
+        static List<(AccessUsersKind?, string)> Line(AccessJoinResult j, AccessUseResult u) => (j.ClearInRoom ?? []).Where(x => x.Use.Equals(u.Use)).Select(x => (x.Users, AccessObjects.InRoomOnly(x, AccessNames.None))).ToList();
+        var j = Opened(r); Assert.Equal(shut ? 1 : 0, j.NotSettled.Count(x => x.Use.Equals(u.Use)));
+        if (kind == AccessUsersKind.NotNamed || shut) Assert.Empty(Line(j, u)); else { Assert.Equal(kind, Assert.Single(Line(j, u)).Item1); Assert.Equal(Line(Opened(before), plain), Line(j, u)); }
+    }
+
+    /// <summary>A clear use with one start that gets there and one that does not, beside an object the records do not place for sure: the use is not assessed, and the row no longer lists who did not get there, which is said of a clear use
+    /// alone. It is saved and opened again without a refusal.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void A_use_an_unread_object_leaves_open_lists_no_start_that_fell_short(bool unread)
+    {
+        using var s = new Scene("Dbv" + (unread ? "a" : "b")); var m = s.F.Master; var hall = s.BuildHall(outsideDoor: false);
+        m.Wall(hall, new(40, 360), new(180, 360)); m.Wall(hall, new(180, 360), new(180, 500)); m.Wall(hall, new(180, 500), new(40, 500)); m.Wall(hall, new(40, 500), new(40, 360));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair); var guest = m.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)); var inside = m.Actor(hall, s.F.Npc("Inside").Npc, new Vector3(110, 430, 0));
+        var mod = s.F.Plugin("Mod"); var crate = mod.Solid(hall, new Vector3(700, 80, 0), new Vector3(32, 32, 120)); if (unread) AccessRealScenesTests.Hang(mod, crate, new FormKey(m.Key, 0xABCDE));
+        s.UseHook = u => u.Use.Target == chair.Key.ToString() ? u with { Actors = u.Actors?.Select(a => a.Actor == inside.Key ? a with { KnownNpc = false } : a).ToList() } : u;
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod], testFile: "test-diagnostic-solids.json")); var u = r.Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        output.WriteLine($"Dbv {u.Outcome.Kind} {u.Outcome.Reason?.Code} reached {u.ReachedFrom.Count} not {u.NotReachedFrom?.Count} fills {u.StartsNotOneNpc?.Count}");
+        if (unread) { Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.ObjectPresenceUnread), (u.Outcome.Kind, u.Outcome.Reason!.Code)); Assert.Equal((null, null, null), (u.NotReachedFrom, u.StartsNotOneNpc, u.UsersNotReaching)); }
+        else { Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind); Assert.Equal([new AccessStart(AccessStartKind.PlacedActor, guest.Key.ToString())], u.ReachedFrom); Assert.Equal([inside.Key.ToString()], u.NotReachedFrom!.Select(x => x.Subject)); Assert.Equal([new AccessStartNotOneNpc(inside.Key.ToString(), AccessStartFill.NotRead)], u.StartsNotOneNpc); }
+        Assert.Null(AccessStanding.Contradiction(r)); Assert.Null(AccessStanding.Contradiction(AccessJson.Read<AccessCheckResult>(AccessJson.Write(r))));
+        Assert.Equal(unread ? 1 : 0, Opened(r).NotSettled.Count(x => x.Use.Equals(u.Use)));
+    }
+
     // ---- one use does not change another's answer ----
 
     /// <summary>The setups of a source with the uses of every room in another order, or some of them alone.</summary>

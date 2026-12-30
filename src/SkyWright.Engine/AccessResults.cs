@@ -132,6 +132,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>For a clear use by the room's NPCs: the starts that were judged and are not among <see cref="ReachedFrom"/>, each with what is known of it. Null: none, or not such a use.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessStartNotReaching>? NotReachedFrom { get; init; }
 
+    /// <summary>Of a clear use with starts no way was confirmed from: how many doors, in the rooms read for it, have a position after a load that is not settled, where they were judged as first taken and all in every position at once, which is not
+    /// every combination. No such door is known to matter. Null: every combination was judged, no door was in question, or a way was confirmed from every start.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? DoorsNotInEveryCombination { get; init; }
+
     /// <summary>The placed starts among <see cref="ReachedFrom"/> and <see cref="NotReachedFrom"/> of a clear use that are not one known NPC's own: a place is no certain person. Null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessStartNotOneNpc>? StartsNotOneNpc { get; init; }
 
@@ -298,6 +302,7 @@ public static class AccessStanding
     {
         const string Unsaid = "does not say of every start for {0} who stands there and whether that start gets there";
         var not = u.NotReachedFrom ?? []; var fills = u.StartsNotOneNpc ?? [];
+        if (u.DoorsNotInEveryCombination is { } doors && (doors < 1 || not.Count == 0)) return "says that not every combination of the doors was tried for {0}, and names no door or no start it matters to";
         if (u.Outcome.Kind != AccessOutcomeKind.Accessible || !AccessActors.IsToken(u.Use.ActorOrClass)) return not.Count + fills.Count > 0 || u.UsersNotReaching is not null ? "lists starts that did not get to {0} beside a result that is no clear way for the NPCs of its room" : null;
         if (not.Any(s => s is not { Subject.Length: > 0 }) || fills.Any(s => s is not { Subject.Length: > 0 }) || u.ReachedFrom.Any(s => s is not { Subject.Length: > 0 })) return Unsaid;
         var got = u.ReachedFrom.Select(s => (s.Kind, s.Subject)).ToList(); var apart = not.Select(s => (s.Kind, s.Subject)).ToList();
@@ -344,12 +349,13 @@ public static class AccessStanding
 
     public static string? Headline(AccessUseResult u) => Said(u) is { Count: > 0 } said ? string.Join(" ", said.Select(s => s.Text)) : null;
 
-    /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it, then each user who starts in the room and did not get there, then whom the records send there where that was not judged. Empty where the use is a full clearance, or none.</summary>
+    /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it, then each user who starts in the room and did not get there, then whom the records send there where that was not judged, then that not every combination of the doors was. The last alone makes no line. Empty where the use is a full clearance, or none.</summary>
     public static IReadOnlyList<(string Text, AccessNamedElsewhere? About)> Said(AccessUseResult u)
     {
         var left = u.NamedElsewhere.Where(n => n.IsSaid).ToList(); if (u.Outcome.Kind != AccessOutcomeKind.Accessible || left.Count == 0 && u.Outcome.UsersNotJudged is null && u.UsersNotReaching is null) return [];
         string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
-        return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n)), .. AccessSentences.UsersNotReaching(u.UsersNotReaching ?? [], target).Select(s => (s, (AccessNamedElsewhere?)null)), .. u.Outcome.UsersNotJudged is { } whose ? [(whose, null)] : Array.Empty<(string, AccessNamedElsewhere?)>()];
+        return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n)), .. AccessSentences.UsersNotReaching(u.UsersNotReaching ?? [], target).Select(s => (s, (AccessNamedElsewhere?)null)), .. u.Outcome.UsersNotJudged is { } whose ? [(whose, null)] : Array.Empty<(string, AccessNamedElsewhere?)>(),
+            .. u.DoorsNotInEveryCombination is { } doors ? [(AccessSentences.DoorsNotInEveryCombination(doors, target), null)] : Array.Empty<(string, AccessNamedElsewhere?)>()];
     }
 
     /// <summary>From where the approach was measured clear, and from where it was not shown to be: the NPCs who start in the room, the starting points a levelled list fills or whose actor was not read, and the doors, each apart.
@@ -373,8 +379,10 @@ public static class AccessStanding
             int n = not[k.Fill].Count(); string other = got[k.Fill].Any() ? "other " : "";
             return n == 1 ? $"{k.With} the {other}{k.One} in it{Of(k.Fill, 1)}" : $"{k.With} any of the {n:N0} {other}{k.Many} in it{Of(k.Fill, n)}";
         }).ToList();
+        // of a start a way was found from with the doors in one position it is not true that none was: what was not shown is a way in every position
+        string every = (u.NotReachedFrom ?? []).Any(s => s is { Kind: AccessStartKind.PlacedActor, Gap: AccessStartGap.InOneDoorPosition }) ? " in every door position" : "";
         return $"The approach is clear {(clear.Count == 1 ? clear[0] : $"{string.Join(", ", clear.SkipLast(1))}, and {clear[^1]}")}."
-            + (open.Count > 0 ? $" It was not shown to be clear {string.Join(" or ", open)}." : nobody);
+            + (open.Count > 0 ? $" It was not shown to be clear{every} {string.Join(" or ", open)}." : nobody);
     }
 
     /// <summary>Why there was no walk to measure where these mods change the target's state.</summary>

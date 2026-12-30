@@ -787,7 +787,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         _restsOn.Add((AccessArms.Combined, c.Cell));
         done = InEveryPosition(c, done);
         Options.RestsOn?.Invoke(c.Use, [.. _restsOn.Order()]);
-        return Undecided(c, done);
+        // the sentence is made of what the row says in the end, so that none is left where an object nobody read takes the clear way back
+        done = Undecided(c, done);
+        return done.DoorsNotInEveryCombination is { } doors ? done with { Covers = [.. done.Covers, AccessSentences.DoorsNotInEveryCombination(doors, Arm(AccessArms.Combined).View!.Name(FormKey.Factory(c.Use.Target)))] } : done;
     }
 
     /// <summary>A use's verdict where a room it rests on holds an object of which the records do not decide whether it is there: not assessed, whatever was measured with the object in the room or out of it.
@@ -822,7 +824,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var outcome = was is { Kind: AccessOutcomeKind.NotAssessed, Reason: { } reason } && reason.Code is not (NotAssessedCode.NotImplemented or NotAssessedCode.NpcNotThereAtLoad or NotAssessedCode.ObjectPresenceUnread)
             ? NotAssessedOrder.Outcome(ActorClass.Npc, [(AccessStep.Start, why), (was.Step, reason), .. was.AlsoWithheldBy.Select(x => (x.Step, x.Reason))])
             : new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why);
-        return done with { Outcome = outcome with { TiedToNobody = was.TiedToNobody, UsersNotJudged = was.UsersNotJudged }, Assessment = AccessAssessment.Unassessed, Repairs = [], Needed = [], Search = null, WorkedTogether = [], Notes = [], WayNotProved = null };
+        return done with { Outcome = outcome with { TiedToNobody = was.TiedToNobody, UsersNotJudged = was.UsersNotJudged }, Assessment = AccessAssessment.Unassessed, Repairs = [], Needed = [], Search = null, WorkedTogether = [], Notes = [], WayNotProved = null, NotReachedFrom = null, StartsNotOneNpc = null, DoorsNotInEveryCombination = null };
     }
 
     /// <summary>That the records do not decide whether <paramref name="there"/> is in its room, with the switch it hangs on and why that cannot be read.</summary>
