@@ -131,7 +131,7 @@ public class AccessDoorWordsTests
     }
 
     /// <summary>What the check records of an object across the only way of a hall, read from the plugins, with the words it had before for everything that is no door.</summary>
-    static (NotAssessedReason Why, AccessOutcomeKind Kind, string Name) Hall(string name, Func<Scene, FixtureRoom, FixtureRef> put)
+    static (NotAssessedReason Why, AccessOutcomeKind Kind, string Name) Hall(string name, Func<Scene, FixtureRoom, FixtureRef> put, Action<Scene, FixtureRoom, AccessCheckInput>? look = null)
     {
         using var s = new Scene(name);
         var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320), outsideDoor: false);
@@ -139,7 +139,8 @@ public class AccessDoorWordsTests
         s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
         var it = put(s, hall); s.L(it, "it");
         var mod = s.F.Plugin("Mod");
-        var u = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod])).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        var input = s.Input(Cal.Shipped, [s.F.Master, mod]); look?.Invoke(s, hall, input);
+        var u = NpcAccessCheck.Run(input).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
         return (u.Outcome.Reason!, u.Outcome.Kind, s.Name(it));
     }
 
@@ -162,6 +163,19 @@ public class AccessDoorWordsTests
         Assert.Equal(("yes", "no", starts, lockSays, owner == "owner" ? by.ToString() : "none"), (P("isdoor"), P("loads"), P("starts"), P("lock"), P("doorowner")));
         if (what == "locked") Assert.Equal(("255", "none", "no"), (P("locklevel"), P("lockkey"), P("locklevelled")));
         Assert.Contains(", a door, stands across the whole of the only way to", x.Why.Sentence, StringComparison.Ordinal);
+    }
+
+    /// <summary>The same door with a record that has it start open, with no lock and no owner. Its model tells no position of its leaf (it has no animation), so the scene holds it as the model stores it and names no other position,
+    /// and the use is not assessed for where the door stands: it is neither said to be shut out by a closed door nor called clear because the door starts open.</summary>
+    [Fact]
+    public void A_door_across_the_way_that_starts_open_leaves_the_use_open_for_where_it_stands()
+    {
+        AccessDoorQuestion? asked = null; AccessDoorFacts? facts = null;
+        var x = Hall("Dwop", (s, hall) => s.F.Master.DoorOf(hall, s.F.InteriorDoorBase, Gap, MathF.PI / 2, startsOpen: true, scale: 2),
+            (s, hall, input) => { var room = input.Scenes!.Build(AccessArms.Combined, []).View!.Scene(hall.Cell.ToString())!; asked = Assert.Single(room.DoorsInQuestion); facts = Assert.Single(room.Doors, d => room.Refs[d.Ref].Key == asked.Key); });
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcDoorPositionOpen, x.Name), (x.Kind, x.Why.Code, x.Why.Parts["object"]));
+        Assert.Equal((1, false), (asked!.Poses, asked.Bounded)); Assert.Equal((true, null, null, true, false), (facts!.OpenByDefault, facts.Lock, facts.Owner, facts.OwnerRead, facts.Moved));
+        Assert.Contains("starts open by its record", x.Why.Sentence, StringComparison.Ordinal); Assert.DoesNotContain("start closed", x.Why.Sentence, StringComparison.Ordinal);
     }
 
     /// <summary>A static as deep as the door and with "Door" in its editor id is no door, and keeps the words every object has.</summary>
