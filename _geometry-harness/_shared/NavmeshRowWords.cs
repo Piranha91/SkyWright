@@ -16,6 +16,9 @@ public static class NavmeshRowWords
         "EDGE-NAV" => "Navmesh edges linked to a navmesh that is not there",
         "EDGE-NOMATCH" => "Navmesh edges linked where they do not line up",
         "EDGE-ONEWAY" => "Navmesh edges linked one way only",
+        "NAV-GROUND" => "Ground moved under a navmesh by another mod",
+        "DELETED" => "Navmesh deleted by a mod",
+        "EMPTIED" => "Navmesh left with no walkable ground",
         _ => Plain(kind),
     };
 

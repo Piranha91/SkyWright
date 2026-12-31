@@ -37,15 +37,15 @@ internal static class ProbeHelp
             """),
 
         ["geometry.navmesh-ownership"] = new(
-            "Looks for lost walkable ground used by NPCs and broken links between navmeshes. Check the route in game to see whether an NPC can still use it.",
+            "Finds navmesh edits that another mod overwrites, and broken links between navmeshes. It does not check whether an NPC needs the lost ground.",
             """
             Each area's navmesh is one record, so when two mods edit the same record, only the later one in the load order counts. If the later mod was not built with the earlier one as a master, the earlier mod's work is lost: a mod that cut a walkway around its new market stall loses it when another mod's navmesh for that street wins.
 
-            The check reads, for every navmesh, which plugins edited it and which one wins. Then it looks for walkable ground that only the losing version had, more than about a person's height beyond the winner's floor, and for something that needs that ground: a character placed there, or a spot a character's daily routine sends them to. A lost edit counts as a finding only when something needs the lost ground.
+            The check reads, for every navmesh, which plugins changed it and which one wins, and measures how much walkable ground only the losing version had. A plugin that carries a navmesh along unchanged is not counted as having edited it.
 
-            It also reports navmeshes a mod deletes or empties, links into a neighbouring navmesh that point at a part the neighbour no longer has, and objects added to an area after its navmesh was last updated (a list for information, not a verdict). Clashes between the base game's own files are not reported.
+            It also reports navmeshes a mod deletes or empties, links into a neighbouring navmesh that point at a part the neighbour no longer has, and navmeshes left above or below the ground because another mod moved the terrain. Clashes between the base game's own files are not reported.
 
-            It does not test whether places are still reachable, so it can miss a lost edit that matters, and a reported loss does not prove anyone gets stuck.
+            The overwrite is measured. Whether anyone needs the lost ground, or gets stuck without it, is not checked here.
             """),
 
         ["geometry.object-overlap"] = new(

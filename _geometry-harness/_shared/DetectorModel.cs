@@ -34,30 +34,44 @@ public static partial class DetectorModel
     }
 
     /// <summary>One navmesh's clobber decision. <paramref name="providers"/> is every plugin that
-    /// supplies the record, in load order — index 0 the definer, last the winner. Returns the
-    /// LATEST provider the winner declares no dependency on (the loser), or null when there is no
-    /// clobber: fewer than three providers, or every intermediate editor is covered by the
-    /// winner's dependency closure.
-    /// <para>Material = the geometry actually differs, decided by the full (verts, tris, content
-    /// hash) triple — an identical triple is a byte-identical forward and reverts nothing. The
-    /// claim encoded here is "no declared dependency", never "cannot have seen": declaring is not
-    /// seeing, and this function does not pretend otherwise.</para></summary>
+    /// supplies the record, in load order — index 0 the definer, last the winner. Returns the LATEST
+    /// editor whose own edit the winner's version leaves out without a declared dependency on it; when
+    /// there is none, the latest undeclared editor whose edit the winner carries whole (Material false);
+    /// null when nobody's edit is in question.
+    /// <para>Each editor is read against the version it was built on: the latest earlier provider it
+    /// declares a dependency on, else the definer's. An editor that supplies that version unchanged
+    /// edited nothing, so it loses nothing, and its copy never stands in front of an earlier editor's
+    /// lost work. A winner that forwards another plugin's version unchanged stands on that plugin's
+    /// dependencies too: what its author built on was taken into account.</para>
+    /// <para>Versions are compared by the full (verts, tris, content hash) triple. The claim encoded
+    /// here is "no declared dependency", never "cannot have seen": declaring is not seeing, and this
+    /// function does not pretend otherwise.</para></summary>
     public static (int Loser, int Winner, bool Material)? FindClobber(
         IReadOnlyList<int> providers,
-        Func<int, int, bool> declaresDependency,          // (winner, editor) -> editor is in winner's closure
+        Func<int, int, bool> declaresDependency,          // (plugin, editor) -> editor is in the plugin's closure
         Func<int, (int V, int T, int H)> sizeBy,          // geometry as supplied BY that provider
         Func<int, int, bool>? wanted = null)              // optional (loser, winner) report filter
     {
         if (providers.Count < 3) return null;             // needs a definer plus two competing editors
         int winner = providers[^1];
+        var final = sizeBy(winner);
+        (int Loser, int Winner, bool Material)? carried = null;
         for (int i = providers.Count - 2; i >= 1; i--)    // index 0 is the original definer
         {
-            int loser = providers[i];
-            if (declaresDependency(winner, loser)) continue;
-            if (wanted is not null && !wanted(loser, winner)) continue;
-            return (loser, winner, sizeBy(loser) != sizeBy(winner));
+            int editor = providers[i];
+            if (wanted is not null && !wanted(editor, winner)) continue;
+            bool accounted = false;                       // by the winner, or by a later plugin whose version the winner forwards
+            for (int j = i + 1; j < providers.Count && !accounted; j++)
+                accounted = sizeBy(providers[j]) == final && declaresDependency(providers[j], editor);
+            if (accounted) continue;
+            int builtOn = i - 1;
+            while (builtOn > 0 && !declaresDependency(editor, providers[builtOn])) builtOn--;
+            var own = sizeBy(editor);
+            if (own == sizeBy(providers[builtOn])) continue;   // an unchanged copy
+            if (own != final) return (editor, winner, true);
+            carried ??= (editor, winner, false);
         }
-        return null;
+        return carried;
     }
 
     /// <summary>Rule 12 applied to CLOBBERED itself: which population does a clobber belong to?
