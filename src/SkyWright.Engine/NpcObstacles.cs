@@ -231,11 +231,20 @@ public sealed class NpcObstacles
     }
 
     /// <summary>The first solid thing, higher than a table, on the straight line between two points: what separates a body from what it uses (-1: none).</summary>
-    public int Between(Vector3 from, Vector3 to, int except)
+    public int Between(Vector3 from, Vector3 to, int except) => Between(from, to, except, NpcContactWhy.None);
+    /// <summary>The same of an object that hangs on a switch that could not be read, and so may not be there.</summary>
+    public int MayStandBetween(Vector3 from, Vector3 to, int except) => Between(from, to, except, NpcContactWhy.PresenceUnread);
+
+    int Between(Vector3 from, Vector3 to, int except, NpcContactWhy open)
     {
-        float z = MathF.Max(from.Z, to.Z - NpcPhysics.SamePlace);
-        Meet(new(from.X, from.Y), new(to.X, to.Y), 1, z + NpcPhysics.SamePlace + 1, z + 100, except, _more);
-        foreach (int id in _more) if (_all[id] is { Open: NpcContactWhy.None } s) return s.T.Owner;
+        var (low, high) = AboveATable(from, to); Meet(new(from.X, from.Y), new(to.X, to.Y), 1, low, high, except, _more);
+        foreach (int id in _more) if (_all[id].Open == open) return _all[id].T.Owner;
         return -1;
+    }
+
+    /// <summary>The heights at which a thing between a body and what it uses separates the two.</summary>
+    internal static (float Low, float High) AboveATable(Vector3 from, Vector3 to)
+    {
+        float z = MathF.Max(from.Z, to.Z - NpcPhysics.SamePlace); return (z + NpcPhysics.SamePlace + 1, z + 100);
     }
 }

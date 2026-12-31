@@ -697,8 +697,9 @@ public static class AccessSceneBuilder
     public static string FactsSha256(AccessMeshFacts f)
     {
         var sb = new StringBuilder();
-        foreach (var b in f.Collision) sb.Append(FormattableString.Invariant($"B {b.Min} {b.Max} {b.Layer}\n"));
+        foreach (var b in f.Collision) sb.Append(FormattableString.Invariant($"B {b.Min} {b.Max} {b.Layer}{(b.Filter is > 0 ? $" {b.Filter:X8}" : "")}\n"));
         foreach (var t in f.Triangles) sb.Append(FormattableString.Invariant($"T {t.A} {t.B} {t.C} {t.Layer}\n"));
+        foreach (var w in f.BodyFilters ?? []) sb.Append("F ").Append(w).Append('\n');
         foreach (var e in f.Entries) sb.Append(FormattableString.Invariant($"E {e.Offset} {e.Heading} {e.AnimationType} {e.EntryPoints}\n"));
         sb.Append(f.CollisionComplete ? "complete\n" : "incomplete\n").Append(f.Provider).Append('\n');
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();

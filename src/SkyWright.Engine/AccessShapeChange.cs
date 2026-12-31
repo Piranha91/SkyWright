@@ -33,6 +33,7 @@ public sealed record AccessShapeChange(string? Whole, IReadOnlyList<AccessTriang
         if (Markers(before) != Markers(after)) return new("its furniture markers differ", []);
         if (!before.Collision.Select(b => (b.Layer, b.Filter)).ToHashSet().SetEquals(after.Collision.Select(b => (b.Layer, b.Filter)))
             && before.Collision.Concat(after.Collision).Any(b => b.Filter is not null)) return new("its collision filter differs", []);
+        if (!(before.BodyFilters ?? []).SequenceEqual(after.BodyFilters ?? [])) return new("its collision filter differs", []);
         var a = Surface(before); var b2 = Surface(after);
         return new(null, Between(a, b2, tolerance));
     }

@@ -71,7 +71,7 @@ public class AccessS2DoorTriangleTests
         Selected(rooms, hall);
     }
 
-    /// <summary>The door's own triangle is so small that one place to stand lies in it, on its tip. A plugin moves the tip by 0.004, less than the token of a navmesh shows, and no place is left: the room is judged for that too.</summary>
+    /// <summary>The door's own triangle lies behind the hall's east wall, so the wall in the break closes the way to it before and after. A plugin moves its tip by 0.004, less than the token of a navmesh shows: that opens nothing, and the room is judged for it all the same.</summary>
     [Fact]
     public void A_room_where_a_corner_of_the_doors_triangle_moved_by_less_than_a_hundredth_is_judged()
     {
@@ -89,13 +89,13 @@ public class AccessS2DoorTriangleTests
             return p;
         }
         var bound = With("Bound", 1032); s.NotSelected.Add(bound); var moved = With("Moved", 1031.996f);
-        const string noPlace = "AlreadyOutOfReachBefore at OnTheWay";
-        Assert.NotEqual(noPlace, Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bound])), door));
+        const string shut = "AlreadyOutOfReachBefore at OnTheWay";
+        Assert.Equal(shut, Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bound])), door));
         var (said, rooms, before, now) = Judged(s, hall, door, bound, moved);
         // nothing but that corner is another
         Assert.Equal(0.004f, before.Vertices.Zip(now.Vertices).Sum(x => MathF.Abs(x.First.X - x.Second.X)), 0.0005f);
         Assert.Equal(before.Triangles, now.Triangles); Assert.Equal(before.DoorTriangles!, now.DoorTriangles!);
-        Assert.Equal(noPlace, said);
+        Assert.Equal(shut, said);
         Selected(rooms, hall);
     }
 

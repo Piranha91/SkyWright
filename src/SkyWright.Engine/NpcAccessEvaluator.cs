@@ -48,7 +48,7 @@ public sealed record NpcFromStart(NpcStart Start, NpcAccessState State, NpcAcces
     public int? Blocker { get; init; }
     /// <summary>For a clear way: the place on the navmesh the object is used from.</summary>
     public Vector3? To { get; init; }
-    /// <summary>The object on the way that may or may not be there, where that leaves the way open.</summary>
+    /// <summary>The object on the way that may or may not be there: one left out of the room leaves the use not assessed, one that stands in it by its own record leaves the way in doubt.</summary>
     public AccessUndecidedRef? InQuestion { get; init; }
 }
 
@@ -288,7 +288,8 @@ public sealed class NpcAccessEvaluator
 
     NpcFromStart From(NpcStart s, NpcInteraction a, int target, List<Goal> goals, NpcBody body, bool name = false)
     {
-        NpcFromStart Say(NpcAccessState state, NpcAccessReason why, int owner = -1, NpcContactWhy contact = NpcContactWhy.None, float length = 0, Vector3? where = null) => new(s, state, why, owner, contact, length, where);
+        NpcFromStart Say(NpcAccessState state, NpcAccessReason why, int owner = -1, NpcContactWhy contact = NpcContactWhy.None, float length = 0, Vector3? where = null) =>
+            new(s, state, why, owner, contact, length, where) { InQuestion = contact == NpcContactWhy.PresenceUnread ? MayBeGone(owner) : null };
         // no ground by the object is so from every start, one that is itself off the navmesh too
         if (goals.Count == 0) return a.Kind == AccessTargetKind.Furniture ? LinksUnread ? Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread) : Say(NpcAccessState.Blocked, NpcAccessReason.OffNavmesh) : Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.LastStretch);
         if (TreeOf(s) is not var (start, tree)) return Say(NpcAccessState.NotAssessed, NpcAccessReason.StartOffNavmesh);
@@ -310,11 +311,12 @@ public sealed class NpcAccessEvaluator
                 continue;
             }
             if (UnreadOn(way) is int unread and >= 0) { maybe ??= Say(NpcAccessState.NotAssessed, NpcAccessReason.ShapeUnread, unread, length: way.Length); continue; }
-            if (InQuestionOn(way) is { } absent) { maybe ??= Undecided(absent, way.Length); continue; }
+            if ((InQuestionOn(way) ?? InQuestionBefore(g.At.P, g.Marker, a.Target)) is { } absent) { maybe ??= Undecided(absent, way.Length); continue; }
             var found = First(doubts, NpcRoom.Clear) is { } u ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.UncertainContact, u.Owner, u.Why, way.Length, u.At)
                 : Narrow(way) is { } strip ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.NarrowNavmesh, length: way.Length, where: strip)
                 : g.Shut && a.Kind == AccessTargetKind.Furniture ? SeatShut(g)
                 : !g.Sure ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.LastStretch, body.Solids.Between(g.At.P, g.Marker, target), length: way.Length, where: g.At.P)
+                : body.Solids.MayStandBetween(g.At.P, g.Marker, target) is int doubt and >= 0 ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.UncertainContact, doubt, NpcContactWhy.PresenceUnread, way.Length, g.At.P)
                 : Say(NpcAccessState.Accessible, NpcAccessReason.Clear, length: way.Length) with { To = g.At.P };
             if (found.State == NpcAccessState.Accessible) return found;
             if (maybe is null || Order(found) < Order(maybe)) maybe = found;
@@ -352,7 +354,6 @@ public sealed class NpcAccessEvaluator
         {
             if (LinksUnread) return Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread);
             int by = body.Solids.Between(g.At.P, g.Marker, target);
-            if (MayBeGone([by]) is { } gone) return Undecided(gone, 0);
             return Say(NpcAccessState.Blocked, NpcAccessReason.SeatFront, by, NpcContactWhy.Solid, where: g.At.P) with { Blocker = Named([by]) };
         }
 
@@ -407,15 +408,20 @@ public sealed class NpcAccessEvaluator
         return false;
     }
 
-    /// <summary>The first of these objects that stands in the way and may not be there.</summary>
-    AccessUndecidedRef? MayBeGone(IEnumerable<int> owners) =>
-        owners.Where(o => o >= 0 && !_scene.Refs[o].PresenceSettled).Select(o => _scene.Undecided.FirstOrDefault(u => u.Key == _scene.Refs[o].Key)).FirstOrDefault(u => u is not null);
+    /// <summary>What is not known of an object that stands in the room by its own record and hangs on a switch that could not be read; null: it is known to be there.</summary>
+    AccessUndecidedRef? MayBeGone(int owner) => owner >= 0 && !_scene.Refs[owner].PresenceSettled ? _scene.Undecided.FirstOrDefault(u => u.Key == _scene.Refs[owner].Key) : null;
 
     /// <summary>The first object on a way that was left out and may be there after all.</summary>
-    AccessUndecidedRef? InQuestionOn(NpcNavGraph.Route way) => _scene.Undecided.Count == 0 ? null
-        : (_absent ??= [.. _scene.Undecided.Where(u => u.Role is AccessRefRole.Solid or AccessRefRole.BoxMarker or AccessRefRole.Door or AccessRefRole.Furniture && _scene.Refs.All(r => r.Key != u.Key))])
-            .FirstOrDefault(u => Meets(way, new(u.Room.Min.X, u.Room.Min.Y, u.Room.Min.Z), new(u.Room.Max.X, u.Room.Max.Y, u.Room.Max.Z)));
+    AccessUndecidedRef? InQuestionOn(NpcNavGraph.Route way) => LeftOut.FirstOrDefault(u => Meets(way, new(u.Room.Min.X, u.Room.Min.Y, u.Room.Min.Z), new(u.Room.Max.X, u.Room.Max.Y, u.Room.Max.Z)));
+    IReadOnlyList<AccessUndecidedRef> LeftOut => _absent ??= [.. _scene.Undecided.Where(u => u.Role is AccessRefRole.Solid or AccessRefRole.BoxMarker or AccessRefRole.Door or AccessRefRole.Furniture && _scene.Refs.All(r => r.Key != u.Key))];
     IReadOnlyList<AccessUndecidedRef>? _absent;
+
+    /// <summary>The first object left out that may stand, higher than a table, between where a walk ends and what is used from there: <see cref="NpcObstacles.Between"/> for what may be there after all.</summary>
+    AccessUndecidedRef? InQuestionBefore(Vector3 from, Vector3 to, FormKey target)
+    {
+        if (LeftOut.Count == 0) return null; var (low, high) = NpcObstacles.AboveATable(from, to);
+        return LeftOut.FirstOrDefault(u => u.Key != target && u.Room.Max.Z >= low && u.Room.Min.Z <= high && Enumerable.Range(0, 33).Any(i => Vector3.Lerp(from, to, i / 32f) is var p && p.X >= u.Room.Min.X - 1 && p.X <= u.Room.Max.X + 1 && p.Y >= u.Room.Min.Y - 1 && p.Y <= u.Room.Max.Y + 1));
+    }
 
     /// <summary>The first shape on a way that could not be read (-1: none).</summary>
     int UnreadOn(NpcNavGraph.Route way)

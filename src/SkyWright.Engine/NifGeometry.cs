@@ -215,7 +215,11 @@ public sealed record CollisionBodyInfo(
     string BodyType, string Layer, bool Solid, bool HasTransform, Vector3 FrameTranslation, bool FrameRotated, bool ChainIdentity,
     int IndexStart, int IndexCount, int VertexCount,
     IReadOnlyList<string> ShapeTypes, IReadOnlyList<string> Unread, Aabb Bounds,
-    string MotionSystem = "", string QualityType = "");
+    string MotionSystem = "", string QualityType = "")
+{
+    /// <summary>The collision filter word beyond the layer (see <see cref="HavokBody.Filter"/>).</summary>
+    public uint? Filter { get; init; }
+}
 
 /// <summary>A flat triangle list: <paramref name="Vertices"/> in model space, <paramref name="Indices"/> in triples.
 /// Deliberately arrays of primitives rather than objects — a load order's worth of meshes is millions of triangles,
@@ -458,7 +462,7 @@ public static class NifGeometry
             unread.AddRange(b.Unread);
             if (b.Solid) cbox = cbox.Union(bb);
             bodies.Add(new CollisionBodyInfo(b.BodyType, b.Layer, b.Solid, b.HasTransform, b.FrameTranslation, b.FrameRotated, IsIdentity(chain),
-                                             start, (ci?.Count ?? 0) - start, b.Vertices.Length, b.ShapeTypes, b.Unread, bb, b.MotionSystem, b.QualityType));
+                                             start, (ci?.Count ?? 0) - start, b.Vertices.Length, b.ShapeTypes, b.Unread, bb, b.MotionSystem, b.QualityType) { Filter = b.Filter });
         }
         var csoup = cv is null ? null : new TriangleSoup(cv.ToArray(), ci!.ToArray(), cm!.ToArray(), cr!.ToArray());
 

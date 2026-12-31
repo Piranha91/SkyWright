@@ -229,7 +229,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         if (room.Scene!.Refs.FirstOrDefault(r => r.Key == a.Target) is { } own) along.Add(new(own.Position.X, own.Position.Y, own.Position.Z));
         var units = NpcRoomChanges.Of(view, room.Scene, earlier, was.Scene!, a.Target, met, along);
         var sets = new Dictionary<string, (NpcAccessState State, string? Generous)>(StringComparer.Ordinal); var repairs = new List<AccessRepair>(); var together = new List<AccessWorkedTogether>(); var better = new List<NpcUndoneNow>(); var untested = new List<NotAssessedReason>();
-        var refused = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> refused = new(StringComparer.Ordinal), leaving = new(StringComparer.Ordinal);
         if (lost) sets[""] = (now.State, Save(use, [], now, at).Generous);
         int tried = 0; bool stopped = false;
         void Try(IReadOnlyList<RepairUnit> set)
@@ -251,6 +251,8 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             {
                 why = (why ?? "it could not be read").TrimEnd('.'); if (set.Count == 1 && u.Arm.LeftWithoutSwitch is not { Count: > 0 }) refused.Add(set[0].Identity);   // one that hangs on another change may still be undone with it
                 if (lost) Save(use, set, null, at, why);
+                // a change that leaves objects without their switch is told of once, not again with every change tried beside it
+                if (u.Arm.LeftWithoutSwitch is { Count: > 0 }) { if (set.Any(x => leaving.Contains(x.Identity))) return; foreach (var x in set) leaving.Add(x.Identity); }
                 string said = string.Join(" and ", set.Select(x => x.Label ?? $"{x.FormKey} of {x.Plugin}"));
                 untested.Add(u.Arm.LeftWithoutSwitch is { Count: > 0 } left ? NotAssessedReason.Of(NotAssessedCode.UndoLeavesObjects, ("unit", said), ("mod", string.Join(" and ", set.Select(x => x.Plugin).Distinct(StringComparer.OrdinalIgnoreCase))),
                         ("left", left.Values.First().Would(k => FormKey.TryFactory(k, out var f) ? view.Name(f) : k)), ("target", target))

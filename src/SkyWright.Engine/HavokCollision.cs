@@ -122,7 +122,11 @@ public sealed record HavokBody(
     string BodyType, string Layer, bool Solid, bool HasTransform, Vector3 FrameTranslation, bool FrameRotated, NiAVObject? Node,
     Vector3[] Vertices, int[] Indices,
     IReadOnlyList<string> ShapeTypes, IReadOnlyList<string> Unread,
-    string MotionSystem = "", string QualityType = "", string?[]? TriangleMaterials = null, float[]? TriangleRadii = null);
+    string MotionSystem = "", string QualityType = "", string?[]? TriangleMaterials = null, float[]? TriangleRadii = null)
+{
+    /// <summary>The body's collision filter word beyond its layer: the flags in the low byte, the group above them; null where the body has none.</summary>
+    public uint? Filter { get; init; }
+}
 
 public sealed record HavokCollisionResult(IReadOnlyList<HavokBody> Bodies, HavokDecodeStats Stats, uint StreamVersion);
 
@@ -268,7 +272,8 @@ public static class HavokCollision
         }
 
         bodies.Add(new HavokBody(body.GetType().Name, layer, solid, hasTransform, frame.Translation, !IsIdentityRotation(frame.Rotation), node,
-                                 verts.ToArray(), idx.ToArray(), shapeTypes.Distinct().ToList(), unread.Distinct().ToList(), motion, quality, sink.Materials.ToArray(), sink.Radii.ToArray()));
+                                 verts.ToArray(), idx.ToArray(), shapeTypes.Distinct().ToList(), unread.Distinct().ToList(), motion, quality, sink.Materials.ToArray(), sink.Radii.ToArray())
+                   { Filter = body is bhkWorldObject { HavokFilter: var word } ? (uint)word.Flags.Value | (uint)word.Group << 8 : null });
     }
 
     static string LayerOf(object body, uint bsver)

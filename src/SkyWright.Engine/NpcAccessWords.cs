@@ -27,7 +27,11 @@ public static class NpcAccessWords
         _ => throw new ArgumentOutOfRangeException(nameof(why), why, "This reason has no words yet; add them here."),
     };
 
+    /// <summary>For a way that something stands on which may not be there: what it hangs on and what that leaves open. Null: it is no such way.</summary>
+    static string? InDoubt(NpcAccessResult r) => r is { State: NpcAccessState.PotentiallyProblematic, By: { Contact: NpcContactWhy.PresenceUnread } by }
+        ? (by.InQuestion is { } q ? q.Said : "an object on the way hangs on a switch that could not be read") + ", so whether it stands on the way when the room loads is not known" : null;
+
     /// <summary>An answer in one line, with what limits it.</summary>
-    public static string Of(NpcAccessResult r) => (r.Missing ?? Of(r.Reason)) + (r.ResidentsOnly ? "; only people already in the room get there" : "")
+    public static string Of(NpcAccessResult r) => (r.Missing ?? InDoubt(r) ?? Of(r.Reason)) + (r.ResidentsOnly ? "; only people already in the room get there" : "")
         + (r.OwnersNotRead.Count > 0 ? $"; whether every owner has room was not checked: {string.Join("; ", r.OwnersNotRead)}" : "");
 }

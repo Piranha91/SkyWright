@@ -1375,6 +1375,7 @@ public sealed partial class AccessOrderRead
         try { entries = MeshAnchor.FurnitureEntries(bytes); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return new AccessShapeRead(path, provider, sha, null, $"the furniture markers could not be read ({ex.Message})"); }
         bool complete = m.CollisionBodies is null ? !m.HasCollision : m.CollisionComplete; // no collision at all is complete: nothing solid
-        return new AccessShapeRead(path, provider, sha, new AccessMeshFacts([], tris, entries, complete, provider ?? "unknown"), null);
+        return new AccessShapeRead(path, provider, sha, new AccessMeshFacts([], tris, entries, complete, provider ?? "unknown")
+            { BodyFilters = m.CollisionBodies?.Any(b => b is { Solid: true, Filter: > 0 }) == true ? [.. m.CollisionBodies.Where(b => b.Solid).Select(b => $"{b.Layer} {b.Filter:X8}")] : null }, null);
     }
 }

@@ -167,14 +167,28 @@ public partial class AccessRealScenesTests
 
     // ---- the walk
 
+    /// <summary>A board over the seat, between it and where a person stands to take it, touches no body on the way. Whether it is there hangs on a switch that cannot be read: the chair is never said to be clear for it.</summary>
+    [Theory]
+    [InlineData(false, NpcAccessState.PotentiallyProblematic)] [InlineData(true, NpcAccessState.NotAssessed)] [InlineData(null, NpcAccessState.Accessible)]
+    public void A_board_before_a_seat_whose_switch_cannot_be_read_leaves_the_use_in_doubt(bool? opposite, NpcAccessState state)
+    {
+        using var s = new Scene("Pw2"); var m = s.F.Master; var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; var south = s.F.Plugin("South");
+        if (opposite is { } o) Hang(south, s.L(south.Solid(hall, new Vector3(960, 428, 70), new Vector3(120, 2, 60)), "board"), new FormKey(m.Key, 0xDEAD), o);
+        foreach (var input in new[] { Inputs(s, [m, south]).Real, s.Input(Cal.Test, [m, south]) })
+        {
+            var u = ByTheRoom(s, NpcAccessCheck.Run(input)); Assert.Equal((state, state == NpcAccessState.PotentiallyProblematic ? NpcContactWhy.PresenceUnread : null), (u.Now!.State, u.Now.Obstacle?.Contact));
+            if (opposite is not null) Assert.Contains("is placed by no plugin of this load order", u.Now.Words);
+        }
+    }
+
     /// <summary>A box in the last opening whose switch cannot be read, for each reason a switch cannot be read, whether the box is left in the room or out of it: the use is not assessed, and the reason names
-    /// the box, its mod, the switch and why.</summary>
+    /// the box, its mod, the switch and why. A box left in by its own record stands on the way: the way may be a problem, which is no loss and blames nobody. One left out may be there after all: the use is not assessed.</summary>
     [Theory]
     [InlineData("missing", false, "is placed by no plugin of this load order")] [InlineData("missing", true, "is placed by no plugin of this load order")]
     [InlineData("deleted", false, "is deleted by a plugin of this load order")] [InlineData("deleted", true, "is deleted by a plugin of this load order")]
     [InlineData("circle", false, "hangs on itself through its own switches")] [InlineData("circle", true, "hangs on itself through its own switches")]
     [InlineData("chain", false, "), which is switched on and off by 00DEAD:")] [InlineData("chain", true, "), which is switched on and off by 00DEAD:")]
-    public void A_box_whose_switch_cannot_be_read_leaves_the_use_not_assessed_and_is_named(string broken, bool opposite, string why)
+    public void A_box_whose_switch_cannot_be_read_leaves_the_way_in_doubt_and_is_named(string broken, bool opposite, string why)
     {
         var (s, hall, _) = DividedHall.Build("Pw1");
         using var _s = s;
@@ -190,13 +204,18 @@ public partial class AccessRealScenesTests
         foreach (var input in new[] { real, fixture })
         {
             var r = NpcAccessCheck.Run(input); var u = ByTheRoom(s, r);
-            NotKnown(s, r, u, why, "is switched on and off by " + s.Sub(parent.ToString()));
+            string[] says = [why, "is switched on and off by " + s.Sub(parent.ToString())];
+            if (u.Now!.State == NpcAccessState.NotAssessed) NotKnown(s, r, u, says);
+            else
+            {
+                Assert.Equal((NpcAccessState.PotentiallyProblematic, NpcContactWhy.PresenceUnread, box.Key.ToString(), AccessOutcomeKind.NoLoss), (u.Now.State, u.Now.Obstacle!.Contact, u.Now.Obstacle.Reference, u.Outcome.Kind));
+                Assert.All(says, x => Assert.Contains(x, s.Sub(u.Now.Words))); Assert.EndsWith("whether it stands on the way when the room loads is not known", u.Now.Words);
+                Assert.Empty(u.Repairs); Assert.Empty(AccessCauses.Findings([r]).Rows); Assert.False(NpcAccessNow.ProvesClear(u.Now));
+            }
             // the saved result lists every object whose switch was not read, by both readers: the box, and the pebble where it hangs on the same chain; and nothing else
             string[] unread = broken is "circle" or "chain" ? [box.Key.ToString(), parent.ToString()] : [box.Key.ToString()];
             var listed = AccessJson.Read<AccessCheckResult>(AccessJson.Write(r)).SwitchesNotRead!;
             Assert.Equal(unread.Order(StringComparer.Ordinal), listed.Select(x => x.Reference)); Assert.Contains(why, listed.Single(x => x.Reference == box.Key.ToString()).Said, StringComparison.Ordinal);
-            Assert.Contains(", where in this load order ", u.Outcome.Reason!.Sentence);
-            if (broken is "missing" or "deleted") Assert.Contains($"rests on {hall.EditorId}, where in this load order {s.Sub(s.F.Name(box))} ({s.Sub(south.FileName)}) is switched", s.Sub(u.Outcome.Reason!.Sentence));
         }
     }
 

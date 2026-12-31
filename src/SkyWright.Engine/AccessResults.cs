@@ -22,6 +22,9 @@ public sealed record AccessTriangle(Vector3 A, Vector3 B, Vector3 C, string Laye
 public sealed record AccessMeshFacts(IReadOnlyList<AccessBox> Collision, IReadOnlyList<AccessTriangle> Triangles,
                                      IReadOnlyList<FurnitureEntry> Entries, bool CollisionComplete, string Provider)
 {
+    /// <summary>The collision filter words beyond the layer of the solid bodies the triangles come from, each with its layer, in order; null where every one is 0 or this reader does not tell.
+    /// The checks do not read what such a word does, so two versions of a model that differ in one are never taken as the same.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<string>? BodyFilters { get; init; }
     /// <summary>For a door that starts open: where the solid parts stand at the ends of the model's animations, worked out when first asked for. Null: this reader does not tell.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public Func<AccessDoorPoses>? DoorPoses { get; init; }
 }

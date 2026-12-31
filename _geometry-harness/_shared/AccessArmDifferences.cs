@@ -59,7 +59,7 @@ public sealed class AccessModelCompare(Func<string, AccessModelFile?> a, Func<st
         if (bytes is null) return _bySource[src.Identity] = ("unreadable:" + src.Identity, new AccessMeshContent(false, $"{src.Identity}|the file could not be read ({err})", true, "", "", "", null, null, null));
         string sha = "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
         AccessMeshContent Compute() => AccessArmCompare.ContentOf(src.Read(bytes));
-        var c = disk is null ? Compute() : disk.GetOrCompute("npcaccessprobe.mesh-access-content", bytes, new { schema = 1 }, null, _ => Compute(), _ => true);
+        var c = disk is null ? Compute() : disk.GetOrCompute("npcaccessprobe.mesh-access-content", bytes, new { schema = 2 }, null, _ => Compute(), _ => true);
         return _bySource[src.Identity] = (sha, c);
     }
 

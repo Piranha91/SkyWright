@@ -17,10 +17,10 @@ namespace HarnessShared;
 
 /// <summary>What a mesh holds that can change access, as the checks read it (plan 12.7): its solid collision (the triangles
 /// and boxes, their placement in the model and whether the collision read was complete: <see cref="Volume"/>), the layer of
-/// each (<see cref="Layers"/>), and its furniture markers (offset, heading, animation, entry points: <see cref="Markers"/>),
+/// each with the rest of its collision filter word (<see cref="Layers"/>), and its furniture markers (offset, heading, animation, entry points: <see cref="Markers"/>),
 /// with the collision's bounds and extent. A model that could not be read keeps why and its file's hash
-/// (<see cref="Why"/>), so it is never taken as unchanged. The collision filter beyond the layer is not read by the checks
-/// (NifGeometry reads the layer only), so it is not here either.</summary>
+/// (<see cref="Why"/>), so it is never taken as unchanged. What the filter word does beyond the layer is not
+/// judged, so a model that differs in it alone is compared and never taken as unchanged.</summary>
 public sealed record AccessMeshContent(bool Read, string Why, bool Solid, string Volume, string Layers, string Markers,
                                        float[]? Min, float[]? Max, float? Extent)
 {
@@ -53,7 +53,8 @@ public static class AccessArmCompare
         }
         void L(string layer) => lay.AppendData(System.Text.Encoding.UTF8.GetBytes(layer + "\n"));
         foreach (var t in f.Triangles) { P(t.A); P(t.B); P(t.C); L(t.Layer); }
-        foreach (var bx in f.Collision) { P(bx.Min); P(bx.Max); L(bx.Layer); }
+        foreach (var bx in f.Collision) { P(bx.Min); P(bx.Max); L(bx.Filter is > 0 ? $"{bx.Layer} {bx.Filter:X8}" : bx.Layer); }
+        foreach (var word in f.BodyFilters ?? []) L("filter " + word);
         vol.AppendData(f.CollisionComplete ? [1] : [0]);
         bool solid = f.Triangles.Count > 0 || f.Collision.Count > 0;
         string markers = f.Entries.Count == 0 ? "" : string.Join(";", f.Entries.Select(e =>
