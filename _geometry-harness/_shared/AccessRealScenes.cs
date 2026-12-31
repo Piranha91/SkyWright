@@ -453,6 +453,10 @@ public sealed class AccessReadArmView : IAccessArmView
         return far.Any(l => l is { Interior: false }) ? true : far.Any(l => l is null) ? null : false;
     }
 
+    List<NavmeshGeometry>? _allNav;
+    /// <summary>The navmesh links that lead into a room from navmesh outside it.</summary>
+    public NpcLinksIn LinksInto(string cell) => Scene(cell) is { } s ? NpcLinksIn.Of(s.Navmeshes.Select(n => n.Geometry.FormKey).ToHashSet(), _allNav ??= [.. _read.NavmeshesOf(_set)]) : new([], new HashSet<FormKey>());
+
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {
         if (_arrivals is null)

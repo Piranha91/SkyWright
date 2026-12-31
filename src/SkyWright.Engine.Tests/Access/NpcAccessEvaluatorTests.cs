@@ -18,6 +18,7 @@ public class NpcAccessEvaluatorTests
     {
         readonly Scene _s = new("Nv"); readonly FixtureRoom _room; readonly float _yaw; readonly Vector3 _shift;
         public AccessFixture F => _s.F; public FixtureRef Chair, Door; public NavShape Nav; public List<FixtureRef> People = []; public bool NoNavmesh;
+        public FixtureRoom Room => _room; public IReadOnlyList<string> OwnersNotRead = [];
         FixtureArmView? _view;
         /// <summary>A door into the room of which it is not known whether it is there.</summary>
         public FormKey? Doubtful;
@@ -34,6 +35,14 @@ public class NpcAccessEvaluatorTests
         public FixtureRef Box(float x, float y, float z, float dx, float dy, float dz, string layer = AccessFixture.Static) => F.Master.Solid(_room, At(x, y, z), new(dx, dy, dz), Turn(0), layer);
         public FixtureRef Put(FormKey what, float x, float y, float z = 0) => F.Master.Place(_room, what, At(x, y, z), Turn(0));
         public void InnerDoor(float x, float y) => F.Master.Place(_room, F.InteriorDoorBase, At(x, y, 0), Turn(MathF.PI / 2));
+        public void Locked(float x, float y) { Box(x, y - 178, 0, 16, 260, 256); Box(x, y + 178, 0, 16, 260, 256); F.Master.DoorOf(_room, F.InteriorDoorBase, At(x, y, 0), Turn(MathF.PI / 2), level: Mutagen.Bethesda.Skyrim.LockLevel.Expert); }
+        /// <summary>A door that stands open in one of two places, and it is not known in which: boxes in the hall's own measures.</summary>
+        public void Swings((Vector3 Min, Vector3 Max) one, (Vector3 Min, Vector3 Max) other)
+        {
+            var mesh = new FixtureMesh([], []) { Triangles = AccessDoorPoseTests.Box(one).Select(t => new FixtureTriangle(t.A, t.B, t.C, t.Layer)).ToList(), DoorPoses = () => new(null, AccessDoorPoseTests.Box(one), AccessDoorPoseTests.Box(other), AccessDoorPoseTests.Box(one), AccessDoorPoseTests.Box(one)) };
+            F.Master.DoorOf(_room, F.DoorWith("Swing" + ++_swings, mesh), At(0, 0, 0), Turn(0), startsOpen: true);
+        }
+        int _swings;
         public void Person(float x, float y) => People.Add(F.Master.Actor(_room, F.Npc("Ulf").Npc, At(x, y, 0)));
         public void SecondDoor(float x, float y, float ax, float ay) => F.Master.LoadDoorOutside(_room, At(x, y, 0), Turn(0), At(ax, ay, 0), new(6000, 5000, 0), 0, new(6064, 5000, 0));
         /// <summary>A collision layer's record, which names only itself: what is on it meets no NPC.</summary>
@@ -47,7 +56,7 @@ public class NpcAccessEvaluatorTests
             Layer(49, CollisionLayer.Flag.NavmeshObstacle); var bare = new Mutagen.Bethesda.Skyrim.Activator(F.Master.NewKey(), AccessFixture.Rel) { EditorID = "NvNavcut" }; F.Master.Mod.Activators.Add(bare);
             F.Master.Marker(_room, bare.FormKey, At(x, y, 64), new(dx, dy, 128), 49, new(0, 0, Turn(0)));
         }
-        public NpcAccessResult Ask(FixtureRef? target = null, FormKey? actor = null)
+        public NpcAccessResult Ask(FixtureRef? target = null, FormKey? actor = null, NpcWalkerKind? walker = null)
         {
             if (_view is null)
             {
@@ -56,8 +65,8 @@ public class NpcAccessEvaluatorTests
                 var build = new FixtureSceneSource(_s, [F.Master], []).Build(AccessArms.Combined, []); _view = (FixtureArmView)build.View!;
             }
             string cell = _room.Cell.ToString(); var it = target ?? Chair; bool seat = it.Key == Chair.Key;
-            var ask = new NpcInteraction(cell, it.Key, seat ? AccessTargetKind.Furniture : AccessTargetKind.LoadDoor, AccessActions.For(seat ? AccessTargetKind.Furniture : AccessTargetKind.LoadDoor, "Sit"), actor is null ? NpcWalkerKind.Anyone : NpcWalkerKind.InRoom, actor);
-            return Assert.Single(NpcAccessEvaluator.Room(new(_view.Scene(cell), null, [.. _view.Arrivals(cell), .. Doubtful is { } doubt ? new[] { new AccessArrival(doubt, At(960, 400, 0), null) { PresenceUnresolved = true } } : []], [.. People.Select(p => p.Key)], null), [ask]));
+            var ask = new NpcInteraction(cell, it.Key, seat ? AccessTargetKind.Furniture : AccessTargetKind.LoadDoor, AccessActions.For(seat ? AccessTargetKind.Furniture : AccessTargetKind.LoadDoor, "Sit"), walker ?? (actor is null ? NpcWalkerKind.Anyone : NpcWalkerKind.InRoom), actor) { OwnersNotRead = OwnersNotRead };
+            return Assert.Single(NpcAccessEvaluator.Room(new(_view.Scene(cell), null, [.. _view.Arrivals(cell), .. Doubtful is { } doubt ? new[] { new AccessArrival(doubt, At(960, 400, 0), null) { PresenceUnresolved = true } } : []], [.. People.Select(p => p.Key)], null) { LinksIn = _view.LinksInto(cell) }, [ask]));
         }
         public void Dispose() => _s.Dispose();
     }
@@ -165,6 +174,71 @@ public class NpcAccessEvaluatorTests
         using (var h = new Hall()) { h.Layer(15); h.Put(h.F.StaticOf("Hedge", new([across with { Layer = AccessFixture.Static }, aside with { Layer = AccessFixture.NonCollidable }], [])), 480, 256); Is(Blocked, NpcAccessReason.NoWayRound, h.Ask()); }
     }
 
+    // ---- a round beam -----------------------------------------------------------------------------------------------------------
+
+    // the temple's beams (houseCARL runs/2026-09-05-floor-offset-in-game): 64 crossed 3 of 3, 63.4 crossed once and climbed twice, 76 refused
+    [Theory]
+    [InlineData(48, 0, 64, PotentiallyProblematic)]
+    [InlineData(63.4f, 0, 64, PotentiallyProblematic)]
+    [InlineData(64, 0, 64, PotentiallyProblematic)]
+    [InlineData(64, 0, 8, PotentiallyProblematic)]       // as coarse as a round thing is given
+    [InlineData(76, 0, 64, Blocked)]
+    [InlineData(40, 16, 64, PotentiallyProblematic)]     // floating as low as was sometimes stepped on
+    [InlineData(40, 24, 64, Blocked)]                    // and as high as was refused
+    public void A_round_beam_is_as_low_as_its_underside_and_as_high_as_its_top(float across, float under, int sides, NpcAccessState state)
+    {
+        foreach (float yaw in new[] { 0, 0.6f })
+        {
+            using var h = new Hall(yaw); h.Put(h.F.StaticOf("Beam", Round(across, under, sides)), 480, 256); var r = h.Ask(); Assert.Equal(state, r.State);
+            if (state != Blocked) Assert.Equal(NpcContactWhy.LowObstacle, r.By!.Contact);
+        }
+    }
+
+    static FixtureMesh Round(float across, float under, int sides)
+    {
+        var t = new List<FixtureTriangle>(); Vector3 P(int i, float y) { var (s, c) = MathF.SinCos(MathF.Tau * i / sides); return new(across / 2 * s, y, under + across / 2 - across / 2 * c); }
+        for (int i = 0; i < sides; i++) { t.Add(new(P(i, -300), P(i, 300), P(i + 1, 300), AccessFixture.Static)); t.Add(new(P(i, -300), P(i + 1, 300), P(i + 1, -300), AccessFixture.Static)); }
+        return new([], []) { Triangles = t };
+    }
+
+    [Fact]    // a slab on a stem out of reach, all one surface: its flat underside is what the body meets, whatever it is joined to
+    public void A_flat_underside_is_not_followed_down()
+    {
+        Vector2[] outline = [new(-4, 0), new(4, 0), new(4, 24), new(30, 24), new(30, 60), new(-30, 60), new(-30, 24), new(-4, 24)]; var t = new List<FixtureTriangle>();
+        for (int i = 0; i < outline.Length; i++)
+        {
+            Vector2 a = outline[i], b = outline[(i + 1) % outline.Length]; Vector3 P(Vector2 p, float y) => new(p.X, y, p.Y);
+            t.Add(new(P(a, -300), P(a, 300), P(b, 300), AccessFixture.Static)); t.Add(new(P(a, -300), P(b, 300), P(b, -300), AccessFixture.Static));
+        }
+        using var h = new Hall(); h.Put(h.F.StaticOf("Table", new([], []) { Triangles = t }), 480, 256); Assert.Equal(Blocked, h.Ask().State);
+    }
+
+    // ---- ledges ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>A platform 100 high in the west, where people come in, and one ledge at y 256 to 320 that leads down to the hall's floor.</summary>
+    static Hall Ledge(float lower = 512)
+    {
+        var h = new Hall(omit: (_, _) => true); h.Nav.AddGrid(0, 0, 448, 512, 100).AddGrid(lower, 0, 1024, 512, 0); h.Box(224, 256, 0, 448, 600, 100);
+        h.Nav.LinkTo(new(448, 256, 100), new(448, 320, 100), h.Room.Navmesh, h.Nav.TriangleAt(new(lower, 256, 0), new(lower, 320, 0)), type: 2); return h;
+    }
+
+    [Fact]
+    public void A_drop_is_walked_where_it_is_free_and_its_landing_too()
+    {
+        using (var h = Ledge()) Is(Accessible, NpcAccessReason.Clear, h.Ask());
+        // the navmesh below begins right under the ledge: one comes down a little further out
+        using (var h = Ledge(448)) Is(Accessible, NpcAccessReason.Clear, h.Ask());
+        // between the ledge and the navmesh below stands a wall
+        using (var h = Ledge()) { h.Box(484, 256, 0, 8, 600, 400); var r = h.Ask(); Is(Blocked, NpcAccessReason.NoWayRound, r); Assert.NotNull(r.By!.Blocker); }
+        // a low ceiling over the ledge's outer side, and something that fills the place below
+        using (var h = Ledge()) { h.Box(500, 256, 180, 30, 600, 40); Is(Blocked, NpcAccessReason.NoWayRound, h.Ask()); }
+        using (var h = Ledge()) { h.Box(560, 256, 0, 120, 600, 90); Is(Blocked, NpcAccessReason.NoWayRound, h.Ask()); }
+        // half of the ledge is shut: the other half is a way round
+        using (var h = Ledge()) { h.Box(484, 226, 0, 8, 126, 400); Is(PotentiallyProblematic, NpcAccessReason.WayRound, h.Ask()); }
+        // nobody climbs back
+        using (var h = Ledge()) { h.Person(900, 400); Assert.NotEqual(Accessible, h.Ask(h.Door).State); }
+    }
+
     // ---- the navmesh ------------------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -269,6 +343,10 @@ public class NpcAccessEvaluatorTests
     {
         using (var h = new Hall()) { var wall = h.Box(792, 256, 0, 34, 100, 256); var r = h.Ask(); Is(Blocked, NpcAccessReason.SeatFront, r); Assert.NotNull(r.By!.Blocker); }
         using (var h = new Hall()) { h.Box(792, 256, 0, 34, 100, 256); h.Box(742, 256, 0, 34, 100, 256); var r = h.Ask(); Is(Blocked, NpcAccessReason.SeatFront, r); Assert.Null(r.By!.Blocker); }
+        // the wall across the hall closes the way too: without the solid before the seat nobody gets there yet
+        using (var h = new Hall()) { h.Box(792, 256, 0, 34, 100, 256); h.Box(300, 256, 0, 32, 600, 256); var r = h.Ask(); Assert.Equal(Blocked, r.State); Assert.Null(r.By!.Blocker); }
+        // nor where the rest of the way leads through a door that is locked
+        using (var h = new Hall()) { h.Box(792, 256, 0, 34, 100, 256); h.Locked(480, 256); var r = h.Ask(); Assert.Equal(Blocked, r.State); Assert.Null(r.By!.Blocker); }
     }
 
     [Fact]    // the front closed tightly, the rear open: the marker allows no taking it from the rear
@@ -302,7 +380,84 @@ public class NpcAccessEvaluatorTests
         using (var h = new Hall()) { h.Nav.OneWayAtX(512, eastward: false); Assert.NotEqual(Accessible, h.Ask().State); }
     }
 
+    [Fact]
+    public void A_door_that_may_stand_in_two_places_is_judged_in_each_and_not_in_both_at_once()
+    {
+        // beside the line on one side or on the other: slid past in either place, and by nobody if it stood in both
+        (Vector3, Vector3) left = (new(456, 257, 0), new(504, 305, 200)), right = (new(456, 207, 0), new(504, 255, 200)), across = (new(476, 180, 0), new(484, 330, 200)), later = (new(676, 180, 0), new(684, 330, 200)), away = (new(476, 180, 900), new(484, 330, 1000));
+        using (var h = new Hall()) { h.Swings(left, right); Is(Accessible, NpcAccessReason.Clear, h.Ask()); }
+        using (var h = new Hall()) { h.Swings(right, left); Is(Accessible, NpcAccessReason.Clear, h.Ask()); }
+        // on the way in one place, or in each: a doubt, whichever is named first
+        foreach (var (a, b) in new[] { (across, away), (away, across), (across, later), (later, across) }) using (var h = new Hall()) { h.Swings(a, b); var r = h.Ask(); Is(PotentiallyProblematic, NpcAccessReason.UncertainContact, r); Assert.Equal(NpcContactWhy.OpenDoor, r.By!.Contact); }
+        // two such doors: each pair of places is a room of its own
+        using (var h = new Hall()) { h.Swings(left, away); h.Swings(away, right); Assert.Equal(PotentiallyProblematic, h.Ask().State); }
+        using (var h = new Hall()) { h.Swings(left, right); h.Swings((new(656, 257, 0), new(704, 305, 200)), (new(656, 207, 0), new(704, 255, 200))); Is(Accessible, NpcAccessReason.Clear, h.Ask()); }
+    }
+
     // ---- starts ------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_person_who_is_not_there_is_not_replaced_by_a_visitor()
+    {
+        var absent = FormKey.Factory("001234:Absent.esp");
+        using (var h = new Hall()) { var r = h.Ask(actor: absent); Is(NotAssessed, NpcAccessReason.NoStart, r); Assert.Empty(r.All); Assert.Contains("001234:Absent.esp", r.Missing); }
+        // one the records send from elsewhere does come in by the door
+        using (var h = new Hall()) Assert.Equal([NpcStartKind.Entrance], h.Ask(actor: absent, walker: NpcWalkerKind.FromElsewhere).All.Select(x => x.Start.Kind));
+    }
+
+    [Fact]
+    public void A_start_that_was_not_found_on_the_navmesh_leaves_a_blocked_way_open()
+    {
+        using (var h = new Hall()) { h.Box(480, 256, 0, 32, 600, 256); h.SecondDoor(1016, 400, 960, 3000); var r = h.Ask(); Is(NotAssessed, NpcAccessReason.StartOffNavmesh, r); Assert.Contains(Blocked, r.All.Select(x => x.State)); }
+        using (var h = new Hall()) { h.SecondDoor(1016, 400, 960, 3000); Is(Accessible, NpcAccessReason.Clear, h.Ask()); }
+        // no ground by the seat is so from any start
+        using (var h = new Hall(omit: (x, _) => x > 600)) { h.SecondDoor(1016, 400, 960, 3000); Is(Blocked, NpcAccessReason.OffNavmesh, h.Ask()); }
+    }
+
+    [Fact]
+    public void Navmesh_outside_that_links_into_the_room_is_a_way_in_and_one_that_is_only_led_to_is_none()
+    {
+        // the room beyond the hall's north side, with its own navmesh
+        static void Beyond(Hall h, bool inward, bool outward, int type = 0)
+        {
+            var room = h.F.Room("Beyond"); Vector3 p = new(512, 512, 0), q = new(576, 512, 0); var far = NavShape.Grid(0, 512, 1024, 1024, 0);
+            int mine = h.Nav.TriangleAt(p, q), its = far.TriangleAt(p, q);
+            if (inward) far.LinkTo(p, q, h.Room.Navmesh, mine, type); if (outward) h.Nav.LinkTo(p, q, room.Navmesh, its); h.F.Master.Navmesh(room, far);
+        }
+        using (var h = new Hall(door: false)) { Beyond(h, true, false); var r = h.Ask(); Is(Accessible, NpcAccessReason.Clear, r); Assert.Equal(NpcStartKind.Link, r.By!.Start.Kind); Assert.False(r.ResidentsOnly); }
+        using (var h = new Hall(door: false)) { Beyond(h, true, true); Is(Accessible, NpcAccessReason.Clear, h.Ask()); }
+        using (var h = new Hall(door: false)) { Beyond(h, true, false, type: 2); Is(Accessible, NpcAccessReason.Clear, h.Ask()); }
+        // the link leads out alone, or up a ledge: nobody comes in by it
+        using (var h = new Hall(door: false)) { Beyond(h, false, true); Is(NotAssessed, NpcAccessReason.NoStart, h.Ask()); }
+        using (var h = new Hall(door: false)) { Beyond(h, true, false, type: 1); Is(NotAssessed, NpcAccessReason.NoStart, h.Ask()); }
+        // beside a door from which the way is shut, the link is the entrance that works; what was read and leads out only leaves the blocked way blocked
+        using (var h = new Hall()) { h.Box(300, 256, 0, 32, 600, 256); Beyond(h, true, false); var r = h.Ask(); Is(Accessible, NpcAccessReason.Clear, r); Assert.Contains(Blocked, r.All.Select(x => x.State)); }
+        using (var h = new Hall()) { h.Box(300, 256, 0, 32, 600, 256); Beyond(h, false, true); Is(Blocked, NpcAccessReason.NoWayRound, h.Ask()); }
+    }
+
+    [Fact]
+    public void A_link_to_navmesh_that_was_not_read_is_named_and_leaves_a_blocked_way_open()
+    {
+        var gone = FormKey.Factory("000ABC:Nv.esm"); void Lost(Hall h) => h.Nav.LinkTo(new(512, 512, 0), new(576, 512, 0), gone, 3);
+        using (var h = new Hall(door: false)) { Lost(h); var r = h.Ask(); Is(NotAssessed, NpcAccessReason.LinksUnread, r); Assert.Contains("000ABC", r.Missing); }
+        using (var h = new Hall()) { Lost(h); h.Box(300, 256, 0, 32, 600, 256); Is(NotAssessed, NpcAccessReason.LinksUnread, h.Ask()); }
+        using (var h = new Hall()) { Lost(h); var r = h.Ask(); Is(Accessible, NpcAccessReason.Clear, r); Assert.Equal([gone], r.LinksUnread); }
+    }
+
+    [Fact]
+    public void An_owner_who_was_not_read_is_told_beside_the_answer_and_does_not_change_it()
+    {
+        using var h = new Hall { OwnersNotRead = ["one member's race could not be read"] }; var r = h.Ask(); Is(Accessible, NpcAccessReason.Clear, r);
+        Assert.Equal(["one member's race could not be read"], r.OwnersNotRead); Assert.Contains("one member's race could not be read", NpcAccessWords.Of(r));
+    }
+
+    [Fact]
+    public void Missing_ground_and_a_solid_in_the_way_are_not_said_alike_and_nobody_is_said_to_be_absent_who_is_not()
+    {
+        Assert.All(Enum.GetValues<NpcAccessReason>(), w => Assert.NotEmpty(NpcAccessWords.Of(w)));
+        Assert.Contains("missing ground", NpcAccessWords.Of(NpcAccessReason.OffNavmesh)); Assert.Contains("solid", NpcAccessWords.Of(NpcAccessReason.NoWayRound));
+        using var h = new Hall(door: false); Assert.Contains("no eligible residents", NpcAccessWords.Of(h.Ask()));
+    }
 
     [Fact]
     public void One_working_entrance_is_enough_and_the_other_is_still_told()

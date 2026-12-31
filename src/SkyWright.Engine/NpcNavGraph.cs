@@ -21,8 +21,10 @@ public sealed class NpcNavGraph
     readonly List<float> _slope = [];
     readonly Dictionary<(int, int), List<int>> _grid = [];
     readonly Dictionary<FormKey, List<int>> _doors = [];
-    /// <summary>Links whose other side is no triangle of this room: the record leads out of what was read.</summary>
-    public int LinksOut { get; }
+    /// <summary>The navmeshes outside this room that its links lead to, and how many of its links lead to no triangle at all.</summary>
+    public IReadOnlySet<FormKey> LinksOut => _out;
+    readonly HashSet<FormKey> _out = [];
+    public int LinksBroken { get; }
     public int Count => _tri.Count;
     public Vector3 Corner(int tri, int i) => _tri[tri][i];
     public Vector3 Middle(int tri) => (_tri[tri][0] + _tri[tri][1] + _tri[tri][2]) / 3;
@@ -53,10 +55,10 @@ public sealed class NpcNavGraph
                     mine[e] = new(-1, false);
                     if (to[e] < 0) continue;
                     if ((t.Flags & (1 << e)) == 0) { if (at.TryGetValue((m.FormKey, to[e]), out int own)) mine[e] = new(own, false); continue; }
-                    if (m.EdgeLinks is not { } table || to[e] >= table.Count) { LinksOut++; continue; }
+                    if (m.EdgeLinks is not { } table || to[e] >= table.Count) { LinksBroken++; continue; }
                     var x = table[to[e]];
                     if (!NavGraph.Traverses(NavGraph.LinkPolicy.Default, x.Type)) continue;
-                    if (at.TryGetValue((x.Mesh, x.TriangleIndex), out int far)) mine[e] = new(far, x.Type == (int)NavGraph.EdgeLinkType.LedgeDown); else LinksOut++;
+                    if (at.TryGetValue((x.Mesh, x.TriangleIndex), out int far)) mine[e] = new(far, x.Type == (int)NavGraph.EdgeLinkType.LedgeDown); else if (all.Any(o => o.FormKey == x.Mesh)) LinksBroken++; else _out.Add(x.Mesh);
                 }
                 _links.Add(mine);
             }

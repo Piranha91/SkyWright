@@ -90,6 +90,8 @@ public sealed class FixtureArmView : IAccessArmView
     public IReadOnlyList<string> RoomsBeyond(string cell) => !Cells.Contains(cell) ? []
         : View(FormKey.Factory(cell)).Refs.Select(r => r.Ref.Teleport is { } tp ? CellOf(tp.Door) ?? (_read.LastOf(tp.Door) is null ? $"beyond {r.Ref.FormKey}" : null) : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
 
+    public NpcLinksIn LinksInto(string cell) => NpcLinksIn.Of(Scene(cell)!.Navmeshes.Select(n => n.Geometry.FormKey).ToHashSet(), _read.NavmeshesOf(_read.Combined));
+
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {
         var res = new List<AccessArrival>();

@@ -727,6 +727,18 @@ public sealed partial class AccessOrderRead
         return new View(cell, set, list, nav, navs, why);
     }
 
+    /// <summary>Every navmesh the set leaves in an interior room, as its records have it, with those of the outdoors where this reading keeps them.</summary>
+    public IEnumerable<NavmeshGeometry> NavmeshesOf(PluginSet set)
+    {
+        foreach (var cell in Cells)
+        {
+            NavView nav; Func<int, FormKey, bool>? without = _undo is { } u ? (p, k) => u.Skip.Contains((p, k)) : null;
+            lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has, without); }
+            foreach (var g in nav.Geo.Values) yield return g;
+        }
+        foreach (var (_, _, _, g) in _extNav.Values) if (g is not null) yield return g;
+    }
+
     (IReadOnlyList<AccessViewNavmesh>, IReadOnlyList<string>) MatchLinks(NavView nav, PluginSet set) =>
         MatchLinks(nav.Geo.Values.Select(g => new AccessViewNavmesh(g, Names[nav.Map[g.FormKey.ToString()]])).ToList(), set.Name);
 

@@ -62,6 +62,8 @@ public static class NpcDiagnosticRun
         var inputs = rooms.Select(c => new NpcRoomInput(view.Scene(c), view.SceneFailures.GetValueOrDefault(c), view.Arrivals(c),
             [.. view.UsesNow(c).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess && AccessActors.IsToken(u.Use.ActorOrClass)).SelectMany(u => u.Actors ?? []).Where(x => x is { Tie: AccessActorTie.Placed, StartsDead: false, NotAPerson: null, Faction: false }).Select(x => x.Actor).Distinct()], view.PlayableHeights)).ToList();
         double readSeconds = read.Elapsed.TotalSeconds;
+        var linked = Stopwatch.StartNew(); for (int i = 0; i < rooms.Count; i++) inputs[i] = inputs[i] with { LinksIn = view.LinksInto(rooms[i]) };
+        Log(I($"   links into the rooms from other navmesh: {inputs.Sum(x => x.LinksIn!.Links.Count)}, looked for in {inputs.Max(x => x.LinksIn!.Read.Count)} navmeshes of interior rooms in {linked.Elapsed.TotalSeconds:0.0} s; the outdoors' navmeshes are not kept in this reading"));
         var results = new IReadOnlyList<NpcAccessResult>[rooms.Count]; var took = new double[rooms.Count]; var judge = Stopwatch.StartNew();
         Parallel.For(0, rooms.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount) }, i =>
         {
@@ -70,13 +72,14 @@ public static class NpcDiagnosticRun
         double judged = judge.Elapsed.TotalSeconds; var all = results.SelectMany(r => r).ToList();
         string Named(int room, int owner) => owner < 0 ? "" : view.Name(inputs[room].Scene!.Refs[owner].Key);
         string At(System.Numerics.Vector3? p) => p is { } x ? I($"{x.X:0} {x.Y:0} {x.Z:0}") : "";
-        File.WriteAllLines(Path.Combine(output, "results.tsv"), new[] { "room\ttarget\tname\tkind\taction\twalker\tstate\treason\tcontact\ton the way\tblocker\tfrom\tlength\twhere\tstarts\tmissing" }.Concat(results.SelectMany((r, i) => r.Select(x =>
-            $"{view.Place(x.Asked.Cell)}\t{x.Asked.Target}\t{view.Name(x.Asked.Target)}\t{x.Asked.Kind}\t{x.Asked.Action}\t{(x.Asked.Walker == NpcWalkerKind.InRoom ? string.Join("; ", x.Asked.People) : x.Asked.Walker.ToString())}\t{x.State}{(x.ResidentsOnly ? " (people in the room only)" : "")}\t{x.Reason}\t{x.By?.Contact}\t{Named(i, x.By?.Owner ?? -1)}\t{Named(i, x.By?.Blocker ?? -1)}\t{x.By?.Start.Kind} {(x.By is { } by ? view.Name(by.Start.Of) : "")}\t{(x.By is { } b ? I($"{b.Length:0}") : "")}\t{At(x.By?.Where)}\t{string.Join(" ", x.All.Select(f => f.State + "/" + f.Reason))}\t{x.Missing}"))));
+        File.WriteAllLines(Path.Combine(output, "results.tsv"), new[] { "room\ttarget\tname\tkind\taction\twalker\tstate\treason\tcontact\ton the way\tblocker\tfrom\tlength\twhere\tstarts\tmissing\towners not read\tin words" }.Concat(results.SelectMany((r, i) => r.Select(x =>
+            $"{view.Place(x.Asked.Cell)}\t{x.Asked.Target}\t{view.Name(x.Asked.Target)}\t{x.Asked.Kind}\t{x.Asked.Action}\t{(x.Asked.Walker == NpcWalkerKind.InRoom ? string.Join("; ", x.Asked.People) : x.Asked.Walker.ToString())}\t{x.State}{(x.ResidentsOnly ? " (people in the room only)" : "")}\t{x.Reason}\t{x.By?.Contact}\t{Named(i, x.By?.Owner ?? -1)}\t{Named(i, x.By?.Blocker ?? -1)}\t{x.By?.Start.Kind} {(x.By is { } by ? view.Name(by.Start.Of) : "")}\t{(x.By is { } b ? I($"{b.Length:0}") : "")}\t{At(x.By?.Where)}\t{string.Join(" ", x.All.Select(f => f.State + "/" + f.Reason))}\t{x.Missing}\t{string.Join("; ", x.OwnersNotRead)}\t{NpcAccessWords.Of(x)}"))));
         string Share(Func<NpcAccessResult, bool> of, IReadOnlyList<NpcAccessResult> among) => I($"{among.Count(of)} ({(among.Count == 0 ? 0 : 100.0 * among.Count(of) / among.Count):0.0} %)");
         string Row(string name, IReadOnlyList<NpcAccessResult> r) => $"   {name,-34} {r.Count,4}: " + string.Join(", ", Enum.GetValues<NpcAccessState>().Select(st => $"{st} {Share(x => x.State == st, r)}"));
         Log(I($"   evaluator: {judged:0.0} s for {rooms.Count} rooms on {Math.Min(8, Environment.ProcessorCount)} threads (longest room {took.Max():0.0} s, {view.Place(rooms[Array.IndexOf(took, took.Max())])}; {took.Sum():0.0} s in all); reading the rooms' shapes {readSeconds:0.0} s"));
         Log(Row("all", all)); Log(Row("to sit or lie", [.. all.Where(x => x.Asked.IsSeat)]));
         foreach (var (r, i) in results.Select((r, i) => (r, i))) Log(Row(view.Place(rooms[i]), r));
+        Log($"   beside these answers: {all.Count(x => x.OwnersNotRead.Count > 0)} with an owner whose body was not read, {all.Count(x => x.OwnersNotRead.Count > 0 && x.State == NpcAccessState.Accessible)} of them Accessible for the bodies that are known");
         foreach (var g in all.GroupBy(x => (x.State, x.Reason, x.By?.Contact)).OrderBy(g => g.Key.State).ThenByDescending(g => g.Count())) Log($"   {g.Count(),4} {g.Key.State} {g.Key.Reason} {g.Key.Contact}");
         return changed.Count > 0 ? 3 : 0;
     }

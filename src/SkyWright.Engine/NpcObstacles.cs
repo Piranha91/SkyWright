@@ -8,7 +8,7 @@ public enum NpcRoom { Clear, Contested, Stopped }
 /// <summary>What a body meets at a place, and the first object that says so (-1: none).</summary>
 public readonly record struct NpcContact(NpcRoom Room, int Owner, NpcContactWhy Why);
 
-public enum NpcContactWhy { None, Solid, LowObstacle, HeadRoom, LayerContact, UnsettledBox, OpenDoor, LockedDoor, PresenceUnread, LooseItem }
+public enum NpcContactWhy { None, Solid, LowObstacle, HeadRoom, LayerContact, UnsettledBox, OpenDoor, LockedDoor, PresenceUnread, LooseItem, Ledge }
 
 /// <summary>The solids of one room as an NPC's body meets them. A closed door that is not locked is no obstacle: an NPC opens it.</summary>
 public sealed class NpcObstacles
@@ -20,6 +20,9 @@ public sealed class NpcObstacles
     readonly List<Solid> _all = [];
     readonly Dictionary<(int, int), List<int>> _grid = [];
     readonly List<int> _large = [];
+    readonly Dictionary<int, List<int>> _of = [];
+    /// <summary>The object taken away (-1: none).</summary>
+    readonly int _gone = -1;
     readonly float _stop, _pass;
 
     public NpcObstacles(AccessScene scene, float bodyScale)
@@ -46,10 +49,14 @@ public sealed class NpcObstacles
     }
     readonly int[] _asked; int _ask;
 
+    NpcObstacles(NpcObstacles of, int gone) { (_all, _grid, _large, _of, _stop, _pass, _box, _foot, _gone) = (of._all, of._grid, of._large, of._of, of._stop, of._pass, of._box, of._foot, gone); _asked = new int[_all.Count]; }
+    /// <summary>The same room with one object taken away.</summary>
+    public NpcObstacles Without(int owner) => new(this, owner);
+
     void Add(AccessWorldTriangle t, NpcContactWhy open)
     {
         int id = _all.Count; Vector3 min = Vector3.Min(t.A, Vector3.Min(t.B, t.C)), max = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
-        _all.Add(new(t, min, max, open));
+        _all.Add(new(t, min, max, open)); (_of.TryGetValue(t.Owner, out var its) ? its : _of[t.Owner] = []).Add(id);
         int x0 = (int)MathF.Floor(min.X / Cell), x1 = (int)MathF.Floor(max.X / Cell), y0 = (int)MathF.Floor(min.Y / Cell), y1 = (int)MathF.Floor(max.Y / Cell);
         if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > 256) { _large.Add(id); return; }
         for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) (_grid.TryGetValue((x, y), out var l) ? l : _grid[(x, y)] = []).Add(id);
@@ -64,7 +71,7 @@ public sealed class NpcObstacles
             foreach (int id in ids)
             {
                 if (_asked[id] == _ask) continue; _asked[id] = _ask; var s = _all[id];
-                if (s.T.Owner == except || s.Min.Z > high || s.Max.Z < low || s.Min.X > max.X || s.Max.X < min.X || s.Min.Y > max.Y || s.Max.Y < min.Y) continue;
+                if (s.T.Owner == except || s.T.Owner == _gone || s.Min.Z > high || s.Max.Z < low || s.Min.X > max.X || s.Max.X < min.X || s.Min.Y > max.Y || s.Max.Y < min.Y) continue;
                 if (AccessCollisionIndex.SheetMeets(a, b, r, low, high, s.T)) into.Add(id);
             }
         }
@@ -98,10 +105,10 @@ public sealed class NpcObstacles
         // it stands on the floor here and nothing of it is higher than what thin things were climbed at
         bool Low(int owner)
         {
-            float over = top + NpcPhysics.Climb;
+            float over = top + NpcPhysics.Climb + Touch;
             foreach (int id in _hits) if (_all[id].T.Owner == owner && _all[id].Max.Z >= over && AccessCollisionIndex.SheetMeets(p, q, radius, over, z + _pass, _all[id].T)) return false;
             Meet(p, q, radius, z - NpcPhysics.Step, z + NpcPhysics.Floating - 0.5f, except, _more);
-            return _more.Any(id => _all[id].T.Owner == owner);
+            return _more.Any(id => _all[id].T.Owner == owner) || _hits.Any(id => _all[id].T.Owner == owner && Foot(id) <= z + NpcPhysics.Floating - 0.5f);
         }
     }
 
@@ -124,11 +131,12 @@ public sealed class NpcObstacles
                 foreach (int id in _near) if (_all[id] is var s && s.T.Owner == owner && s.Max.Z >= from && s.Min.Z <= to && AccessCollisionIndex.SheetMeets(p, p, radius, from, to, s.T)) return true;
                 return false;
             }
-            bool low = !Any(wide, least + NpcPhysics.Climb, z + dz + _pass) && Any(narrow, z + dz - NpcPhysics.Step, z - dz + NpcPhysics.Floating - 0.5f) && !Deep(owner, z - dz);
+            float up = NpcPhysics.Floating - 0.5f; var its = _hits.Where(id => _all[id].T.Owner == owner);
+            bool low = !Any(wide, least + NpcPhysics.Climb + Touch, z + dz + _pass) && (Any(narrow, z + dz - NpcPhysics.Step, z - dz + up) || its.All(id => Foot(id) <= z - dz + up)) && !Deep(owner, z - dz);
             if (low) continue;
             none = false;
             if (Any(narrow, most + NpcPhysics.Step, z - dz + _stop)
-                && (Any(narrow, most + NpcPhysics.Climb, z - dz + _pass) || !Any(wide, z - dz - NpcPhysics.Step, z + dz + NpcPhysics.Floating - 0.5f) || Deep(owner, z + dz))) return (true, owner);
+                && (Any(narrow, most + NpcPhysics.Climb + Touch, z - dz + _pass) || !Any(wide, z - dz - NpcPhysics.Step, z + dz + up) && !its.Any(id => Foot(id) <= z + dz + up) || Deep(owner, z + dz))) return (true, owner);
         }
         return (none ? false : null, -1);
     }
@@ -136,10 +144,75 @@ public sealed class NpcObstacles
     /// <summary>Whether an object is a low box as deep as the one that stopped NPCs, above ground at this height.</summary>
     bool Deep(int owner, float z)
     {
-        if (!_box.TryGetValue(owner, out var b)) { var own = _all.Where(s => s.T.Owner == owner && s.Open == NpcContactWhy.None).ToList(); _box[owner] = b = (own.Max(s => s.Max.Z), Width([.. own.SelectMany(s => new[] { s.T.A, s.T.B, s.T.C }).Select(v => new Vector2(v.X, v.Y)).Distinct()])); }
+        if (!_box.TryGetValue(owner, out var b)) { var own = _of[owner].Select(i => _all[i]).Where(s => s.Open == NpcContactWhy.None).ToList(); _box[owner] = b = (own.Max(s => s.Max.Z), Width([.. own.SelectMany(s => new[] { s.T.A, s.T.B, s.T.C }).Select(v => new Vector2(v.X, v.Y)).Distinct()])); }
         return b.Top - z >= NpcPhysics.DeepHigh && b.Top - z <= NpcPhysics.Climb && b.Wide >= NpcPhysics.DeepWide - 0.5f;
     }
     readonly Dictionary<int, (float Top, float Wide)> _box = [];
+
+    /// <summary>What ends exactly at a height is not above it, whatever the last digits say.</summary>
+    const float Touch = 0.1f;
+    /// <summary>Two faces that meet at no more than this are one rounded surface (the cosine of 50 degrees: a round thing is given by eight sides or more).</summary>
+    const float Round = 0.64f;
+    readonly Dictionary<int, float> _foot = [];
+
+    /// <summary>How far down the surface a triangle is part of goes, followed over its rounding and round no sharp edge. A body meets a round beam at its widest, before the beam's underside is within
+    /// its reach; the underside is still that of the beam. The flat underside of a slab, or a wall behind a shelf, is another surface.</summary>
+    float Foot(int id)
+    {
+        if (_foot.TryGetValue(id, out float known)) return known;
+        int owner = _all[id].T.Owner; var own = _of[owner].OrderBy(i => _all[i].Min.Z).ToList();
+        static (int, int, int) At(Vector3 v) => ((int)MathF.Round(v.X * 8), (int)MathF.Round(v.Y * 8), (int)MathF.Round(v.Z * 8));
+        var edges = new Dictionary<((int, int, int), (int, int, int)), List<int>>();
+        IEnumerable<((int, int, int), (int, int, int))> Edges(int i) { var t = _all[i].T; foreach (var (p, q) in new[] { (At(t.A), At(t.B)), (At(t.B), At(t.C)), (At(t.C), At(t.A)) }) yield return p.CompareTo(q) <= 0 ? (p, q) : (q, p); }
+        Vector3 Normal(int i) { var t = _all[i].T; var n = Vector3.Cross(t.B - t.A, t.C - t.A); return n.LengthSquared() > 1e-8f ? Vector3.Normalize(n) : default; }
+        foreach (int i in own) foreach (var e in Edges(i)) (edges.TryGetValue(e, out var l) ? l : edges[e] = []).Add(i);
+        // from the lowest up, so that each is given the lowest there is
+        var next = new Stack<int>();
+        foreach (int first in own)
+        {
+            if (!_foot.TryAdd(first, _all[first].Min.Z)) continue; next.Push(first);
+            while (next.TryPop(out int i))
+            {
+                var n = Normal(i);
+                foreach (var e in Edges(i)) foreach (int k in edges[e]) if (!_foot.ContainsKey(k) && _all[k].Min.Z >= _all[i].Min.Z - 0.01f && MathF.Abs(Vector3.Dot(n, Normal(k))) >= Round) { _foot[k] = _foot[first]; next.Push(k); }
+            }
+        }
+        return _foot[id];
+    }
+
+    // ---- a drop off a ledge -----------------------------------------------------------------------------------------------------
+
+    /// <summary>What a body meets that steps off a ledge at <paramref name="from"/> and comes down at <paramref name="to"/>: out at the ledge's height, down, and where it lands. How close a body falls past the ledge's own
+    /// side was not measured, so that side alone is a doubt and no stop.</summary>
+    public NpcContact Drop(NpcNavGraph nav, Vector3 from, NpcNavGraph.Place to, int except = -1, Func<int, bool>? ignore = null)
+    {
+        float r = NpcPhysics.Radius; var over = to.P with { Z = MathF.Max(from.Z, to.P.Z) }; var p = new Vector2(to.P.X, to.P.Y);
+        var worst = At(from, over, from.Z, r, except, ignore); if (worst.Room == NpcRoom.Stopped) return worst;
+        Meet(new(from.X, from.Y), new(from.X, from.Y), r, from.Z - NpcPhysics.Step, from.Z + NpcPhysics.Step, except, _near); var ledge = _near.Select(id => _all[id].T.Owner).ToHashSet();
+        void Take(NpcContact c) { if (c.Room == NpcRoom.Stopped && ledge.Contains(c.Owner)) c = new(NpcRoom.Contested, c.Owner, NpcContactWhy.Ledge); if (c.Room > worst.Room) worst = c; }
+        // what the body falls past between the height it stepped out at and the height it lands in; another thing there hides behind no ledge
+        if (from.Z + NpcPhysics.Step > to.P.Z + _pass)
+        {
+            Meet(p, p, r, to.P.Z + _pass, from.Z + NpcPhysics.Step, except, _more);
+            foreach (int id in _more) if (_all[id] is var s && ignore?.Invoke(s.T.Owner) != true) Take(s.Open == NpcContactWhy.None ? new(NpcRoom.Stopped, s.T.Owner, NpcContactWhy.Solid) : new(NpcRoom.Contested, s.T.Owner, s.Open));
+        }
+        float top = nav.TopOf(to.Tri, to.P, r); var land = At(to.P, to.P, top, r, except, ignore); Take(land);
+        if (land.Room == NpcRoom.Stopped && ledge.Contains(land.Owner)) Take(At(to.P, to.P, top, r, except, o => ledge.Contains(o) || ignore?.Invoke(o) == true));
+        return worst;
+    }
+
+    /// <summary>Where a body that steps off a ledge comes down on the triangle its link leads to, or a little further out: the first place it falls to freely, or else the best there is.</summary>
+    public (NpcNavGraph.Place To, NpcContact Contact) Landing(NpcNavGraph nav, Vector3 from, int tri, int except = -1, Func<int, bool>? ignore = null)
+    {
+        var near = nav.On(tri, from); Vector2 D(Vector3 v) => new(v.X, v.Y); var away = D(near.P - from); if (away.Length() < 1) away = D(nav.Middle(tri) - from);
+        (NpcNavGraph.Place To, NpcContact Contact)? best = null;
+        for (int k = 0; k < 4; k++)
+        {
+            var to = near; if (k > 0) { if (away.LengthSquared() < 1e-4f || nav.Straight(near, D(near.P) + Vector2.Normalize(away) * 12 * k) is not { Arrived: true, End: var end }) break; to = end; }
+            var c = Drop(nav, from, to, except, ignore); if (best is null || c.Room < best.Value.Contact.Room) best = (to, c); if (c.Room == NpcRoom.Clear) break;
+        }
+        return best!.Value;
+    }
 
     /// <summary>The least width of points on the plan, whatever way they are turned.</summary>
     static float Width(List<Vector2> points)
@@ -158,11 +231,11 @@ public sealed class NpcObstacles
     }
 
     /// <summary>The first solid thing, higher than a table, on the straight line between two points: what separates a body from what it uses (-1: none).</summary>
-    public int Between(Vector3 from, Vector3 to, int except, int also = -1)
+    public int Between(Vector3 from, Vector3 to, int except)
     {
         float z = MathF.Max(from.Z, to.Z - NpcPhysics.Climb);
         Meet(new(from.X, from.Y), new(to.X, to.Y), 1, z + NpcPhysics.Climb + 1, z + 100, except, _more);
-        foreach (int id in _more) if (_all[id] is { Open: NpcContactWhy.None } s && s.T.Owner != also) return s.T.Owner;
+        foreach (int id in _more) if (_all[id] is { Open: NpcContactWhy.None } s) return s.T.Owner;
         return -1;
     }
 }

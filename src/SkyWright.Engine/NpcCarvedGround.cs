@@ -4,7 +4,7 @@ namespace SkyWright.Engine;
 
 /// <summary>The navmesh of a room with everything a body has no room at cut away, by cutting and not by sampling: a triangle is halved until each piece is open as a whole (a body fits at every place of it), closed as a whole,
 /// or smaller than <see cref="Finest"/>. So "no way" holds for every way, up to that size, and does not rest on where a grid was laid. A piece is halved only where a search has come up to it.</summary>
-sealed class NpcCarvedGround(NpcNavGraph nav, NpcObstacles solids, int gone, IReadOnlySet<int> inside, Vector3 start)
+sealed class NpcCarvedGround(NpcNavGraph nav, NpcObstacles solids, IReadOnlySet<int> inside, Vector3 start)
 {
     /// <summary>The half size of the smallest pieces. Gaps from 48 were walked and those to 44 not, so what is said of a gap is right to well within what was measured.</summary>
     public const float Finest = 1;
@@ -27,10 +27,10 @@ sealed class NpcCarvedGround(NpcNavGraph nav, NpcObstacles solids, int gone, IRe
         if (p.Mark != Mark.Unknown) return p.Mark;
         Vector3 a = Point(p.Tri, p.A), b = Point(p.Tri, p.B), c = Point(p.Tri, p.C), m = (a + b + c) / 3; p.Middle = m;
         p.Size = MathF.Max(Plan(m, a), MathF.Max(Plan(m, b), Plan(m, c))); float dz = MathF.Max(MathF.Abs(a.Z - m.Z), MathF.Max(MathF.Abs(b.Z - m.Z), MathF.Abs(c.Z - m.Z)));
-        float away = Plan(m, start); bool leaving = inside.Count > 0 && away <= Leaving; Func<int, bool>? ignore = leaving ? o => o == gone || inside.Contains(o) : gone >= 0 ? o => o == gone : null;
+        float away = Plan(m, start); bool leaving = inside.Count > 0 && away <= Leaving; Func<int, bool>? ignore = leaving ? inside.Contains : null;
         if (p.Size <= Finest) { var at = solids.At(m, m, nav.TopOf(p.Tri, m, NpcPhysics.Radius), NpcPhysics.Radius, -1, ignore); p.Owner = at.Owner; return p.Mark = at.Room == NpcRoom.Stopped ? Mark.Closed : Mark.Open; }
         // a piece that is only partly near the start is asked as if it were not; what that closes is cut further
-        bool partly = inside.Count > 0 && MathF.Abs(away - Leaving) < p.Size; if (partly) ignore = gone >= 0 ? o => o == gone : null;
+        bool partly = inside.Count > 0 && MathF.Abs(away - Leaving) < p.Size; if (partly) ignore = null;
         var (stopped, owner) = solids.Over(m, p.Size, dz, MathF.Max(m.Z - dz, nav.TopOf(p.Tri, m, NpcPhysics.Radius - p.Size)), MathF.Max(m.Z + dz, nav.TopOf(p.Tri, m, NpcPhysics.Radius + p.Size)), ignore); p.Owner = owner;
         return p.Mark = stopped switch { false => Mark.Open, true when !partly => Mark.Closed, _ => Mark.Mixed };
     }
@@ -86,7 +86,7 @@ sealed class NpcCarvedGround(NpcNavGraph nav, NpcObstacles solids, int gone, IRe
     /// <summary>One search, from a start on or from the goals back. It takes the piece nearest its aim first, by the navmesh alone, and a doubtful one the later the smaller it is.</summary>
     sealed class Search(NpcNavGraph.Tree aim, bool back)
     {
-        public readonly bool Back = back; public readonly HashSet<Piece> Seen = []; public readonly HashSet<int> Above = []; public readonly Dictionary<Piece, List<(At, At)>> Doubtful = []; public readonly PriorityQueue<Piece, float> Next = new(); public readonly Dictionary<int, double> Edge = [];
+        public readonly bool Back = back; public readonly HashSet<Piece> Seen = []; public readonly Dictionary<Piece, List<(At, At)>> Doubtful = []; public readonly PriorityQueue<Piece, float> Next = new(); public readonly Dictionary<int, double> Edge = [];
         public void Put(Piece p, bool open) => Next.Enqueue(p, aim.Distance(p.Tri, p.Middle) + (open ? 0 : 200 / MathF.Max(p.Size, 0.5f)));
     }
 
@@ -108,7 +108,9 @@ sealed class NpcCarvedGround(NpcNavGraph nav, NpcObstacles solids, int gone, IRe
                 {
                     var link = nav.LinkOf(p.Tri, edge);
                     if (link.To >= 0 && !link.Ledge && nav.Across(p.Tri, edge, On(edge, a), On(edge, b)) is var (far, e, x, y)) Along(Whole(far), Of(e, x), Of(e, y), met);
-                    else if (link.To >= 0 && link.Ledge) { var down = PieceAt(nav.On(link.To, (Point(p.Tri, a) + Point(p.Tri, b)) / 2)); met.Add((down, down.A, down.B)); }
+                    else if (link.To >= 0 && link.Ledge)
+                        foreach (var d in Drops(p.Tri, edge))
+                            if (d.At >= Math.Min(On(edge, a), On(edge, b)) && d.At <= Math.Max(On(edge, a), On(edge, b))) { if (d.Down is { } down) met.Add((down, down.A, down.B)); else s.Edge[d.Owner] = s.Edge.GetValueOrDefault(d.Owner) + DropsApart; }
                 }
                 else
                     foreach (var (from, e) in nav.Into(p.Tri))
@@ -120,8 +122,12 @@ sealed class NpcCarvedGround(NpcNavGraph nav, NpcObstacles solids, int gone, IRe
                             double x = T(a), y = T(b); if (Math.Abs(x - y) >= 1e-6) Along(Whole(from), Of(e, Math.Min(x, y)), Of(e, Math.Max(x, y)), met);
                         }
             }
-        // back over a drop: whoever stands anywhere on the edge above may come down here (asked once for a triangle)
-        if (open && s.Back && s.Above.Add(p.Tri)) foreach (var (from, e) in nav.Into(p.Tri)) if (nav.LinkOf(from, e).Ledge) Along(Whole(from), Of(e, 0), Of(e, 1), met);
+        // back over a drop: from those places of the edge above from which one comes down on this very piece
+        if (open && s.Back)
+            foreach (var (from, e) in Above(p.Tri))
+                foreach (var d in Drops(from, e))
+                    if (d.Down == p) Along(Whole(from), Of(e, Math.Max(0, d.At - 1e-3)), Of(e, Math.Min(1, d.At + 1e-3)), met);
+                    else if (d.Down is null) s.Edge.TryAdd(d.Owner, DropsApart);
         foreach (var (q, a, b) in met)
             switch (MarkOf(q))
             {
@@ -133,6 +139,37 @@ sealed class NpcCarvedGround(NpcNavGraph nav, NpcObstacles solids, int gone, IRe
                 default: if (s.Doubtful.TryGetValue(q, out var l2)) l2.Add((a, b)); else { s.Doubtful[q] = [(a, b)]; s.Put(q, false); } break;
             }
         return true;
+    }
+
+    // ---- drops ----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>How far apart the places of a ledge are from which a drop is tried.</summary>
+    const float DropsApart = 11;
+    readonly Dictionary<(int, int), List<(double At, Piece? Down, int Owner)>> _drops = [];
+    readonly Dictionary<int, List<(int Tri, int Edge)>> _above = [];
+    /// <summary>The ledges of other triangles, or of others' neighbours, from which one may come down on a triangle: a body may land a little past the one the link names.</summary>
+    List<(int, int)> Above(int tri)
+    {
+        if (_above.Count == 0)
+        {
+            _above[-1] = [];
+            for (int t = 0; t < nav.Count; t++) for (int e = 0; e < 3; e++) if (nav.LinkOf(t, e) is { To: >= 0 and var to, Ledge: true })
+                        foreach (int on in Drops(t, e).Select(d => d.Down?.Tri ?? to).Distinct()) (_above.TryGetValue(on, out var l) ? l : _above[on] = []).Add((t, e));
+        }
+        return _above.GetValueOrDefault(tri) ?? [];
+    }
+    /// <summary>The drops from an edge that is a ledge: from where along it, and the piece one comes down on (null: something stops it, <c>Owner</c>).</summary>
+    List<(double At, Piece? Down, int Owner)> Drops(int tri, int edge)
+    {
+        if (_drops.TryGetValue((tri, edge), out var known)) return known;
+        var res = _drops[(tri, edge)] = []; int to = nav.LinkOf(tri, edge).To; Vector3 a = Point(tri, Of(edge, 0)), b = Point(tri, Of(edge, 1)); int n = Math.Max(1, (int)MathF.Ceiling(Plan(a, b) / DropsApart));
+        for (int i = 0; i < n; i++)
+        {
+            double t = (i + 0.5) / n; var from = Vector3.Lerp(a, b, (float)t); var (land, met) = solids.Landing(nav, from, to, -1, inside.Count > 0 && Plan(from, start) <= Leaving ? inside.Contains : null);
+            var down = met.Room == NpcRoom.Stopped ? null : PieceAt(land); if (down is { Mark: not Mark.Open }) { met = new(NpcRoom.Stopped, down.Owner, NpcContactWhy.Solid); down = null; }
+            res.Add((t, down, met.Owner));
+        }
+        return res;
     }
 
     readonly List<Search> _round = [];
