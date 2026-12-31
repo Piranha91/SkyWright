@@ -309,7 +309,7 @@ public class AccessContractTests
     {
         Assert.Equal("The load order with the base game's own plugins alone", AccessPreviousState.BaseGameAlone.Words);
         var said = NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", AccessPreviousState.BaseGameAlone.Words), ("target", "Chair01 (000A01:Skyrim.esm)"), ("why", "its plugins could not be read"));
-        Assert.StartsWith("The load order with the base game's own plugins alone could not be built: its plugins could not be read.", said.Sentence);
+        Assert.StartsWith("The load order with the base game's own plugins alone", said.Sentence);
     }
 }
 

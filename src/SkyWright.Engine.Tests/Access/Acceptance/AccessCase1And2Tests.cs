@@ -10,7 +10,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 
 // Plan section 5, cases 1, 1b and 2, in the chair hall (1792 x 1024, Scene.BuildChairHall): 20 chairs in four rows of five,
 // 96 u apart and with 128 u in front of each row. The hall's master navmesh covers the room; a later plugin's navmesh leaves
-// out the strip x 512..576 (or keeps it and removes only the stored links across x = 512), so the hall door's arrival (west) no
+// out all of it east of x 512 (or keeps it and removes only the stored links across x = 512), so the hall door's arrival (west) no
 // longer joins the 20 chairs (east). The floor under the strip is intact, so the player still walks to every chair and sits.
 // The oracle tests (AccessChairRowOracleTests) show every seat usable in the baseline, and that the cupboard closes chair07's
 // front while its other sides stay open (plan 11.7: possible, with the seat note).
@@ -23,7 +23,7 @@ static class StrandedHall
         var hall = s.BuildChairHall();
         var chairs = s.Chairs(hall);
         var strip = s.F.Plugin("Strip");
-        strip.Navmesh(hall, linksOnly ? s.HallNavWithDoor().UnlinkAt(512, vertical: true) : s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        strip.Navmesh(hall, linksOnly ? s.HallNavWithDoor().UnlinkAt(512, vertical: true) : s.HallNavWithDoor((x, y) => x > 512));
         s.Focus(chairs);
         return (s, hall, chairs, strip);
     }
@@ -49,7 +49,7 @@ public class AccessCase1StrandedChairsTests
         var after = s.Input(Cal.Test, [s.F.Master, strip, fix]);
         var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after), fixPlugins: [fix.FileName]);
         Assert.Null(rec.Refusal);
-        Assert.Equal($"rows: 20\n  20 x cause Cleared, use WorksAgain\nwarning [navmesh Hall by {strip.FileName}]: cleared, 20 work again, 0 still out, 0 not measured\n",
+        Assert.Equal($"rows: 15\n  15 x cause Cleared, use WorksAgain\nwarning [navmesh Hall by {strip.FileName}]: cleared, 15 work again, 0 still out, 0 not measured\n",
                      s.RenderRecheck(before, rec));
     }
 
@@ -64,8 +64,8 @@ public class AccessCase1StrandedChairsTests
         var host = $"ROUTE|{s.HallDoor!.Key}|{chairs[0].Key}";
         var run = s.Run(Cal.Test, [s.F.Master, strip], others: [new OtherCheckRow("functional.route-connectivity", host, edge, hall.Navmesh.ToString())]);
         s.Check(new Expect().Warnings(1)
-                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 20 player 0 hosted by {host}")
-                 .Totals(1, 20, 20, 0), run, Show.Warnings | Show.Totals);
+                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 15 player 0 hosted by {host}")
+                 .Totals(1, 15, 15, 0), run, Show.Warnings | Show.Totals);
     }
 
     [Fact]
@@ -76,8 +76,8 @@ public class AccessCase1StrandedChairsTests
         var other = $"NAVM|{hall.Navmesh}";
         var run = s.Run(Cal.Test, [s.F.Master, strip], others: [new OtherCheckRow("record.navmesh-override", other, null, hall.Navmesh.ToString())]);
         s.Check(new Expect().Warnings(1)
-                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 20 player 0 refers to {other}")
-                 .Totals(1, 20, 20, 0), run, Show.Warnings | Show.Totals);
+                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 15 player 0 refers to {other}")
+                 .Totals(1, 15, 15, 0), run, Show.Warnings | Show.Totals);
     }
 
     [Fact]
@@ -90,9 +90,9 @@ public class AccessCase1StrandedChairsTests
         s.F.ReplaceMesh(floor.Key, floor.Value with { Provider = "Loose Floor Replacer" });
         var run = s.Run(Cal.Test, [s.F.Master, strip]);
         s.Check(new Expect().Warnings(1)
-                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 20 player 0")
-                 .Npc(20, (20, Lost(Step.OnTheWay)))
-                 .Totals(1, 20, 20, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
+                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 15 player 0")
+                 .Npc(20, (15, Lost(Step.OnTheWay)), (5, "NoLoss at OnTheWay"))
+                 .Totals(1, 15, 15, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
     }
 }
 
@@ -130,7 +130,7 @@ public class AccessCase2CupboardTests
         var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after), fixPlugins: [fix.FileName]);
         Assert.Null(rec.Refusal);
         // the cupboard is still there. It stands on a short way to chairs 07 and 08, so both belong to the repair of strip and cupboard together, and putting the strip back clears neither the cupboard nor these two
-        Assert.Equal($"rows: 20\n  18 x cause Cleared, use WorksAgain\n  2 x cause NotMeasured, use NotMeasured\n" +
+        Assert.Equal($"rows: 16\n  14 x cause Cleared, use WorksAgain\n  2 x cause NotMeasured, use NotMeasured\n" +
                      $"warning [navmesh Hall by {strip.FileName} | cupboard by {cupboard.FileName}]: not cleared, 0 work again, 0 still out, 2 not measured\n" +
                      $"warning [navmesh Hall by {strip.FileName}]: cleared, 18 work again, 0 still out, 0 not measured\n",
                      s.RenderRecheck(before, rec));
@@ -200,7 +200,7 @@ public class AccessCase2bAnd2cSeatTests
         var closed = Note(AccessSentences.SeatEverySideClosed(s.Name(chairs[19]), s.Name(box)));
         s.Check(half, new Expect().Warnings(1)
                  .Finding($"finding OneUnit [enclosure by {p.FileName}] npc 1 player 1")
-                 .Npc(20, (19, Ok(Step.Completion)), (1, Lost(Step.BodyRoomAtEntry) + closed))
+                 .Npc(20, (14, Ok(Step.BodyRoomAtEntry)), (5, "NoLoss at OnTheWay"), (1, Lost(Step.BodyRoomAtEntry) + closed))
                  .Player(20, (19, Ok(Step.Completion)), (1, Lost(Step.StanceReached) + closed))
                  .Totals(1, 2, 1, 1), run);
     }

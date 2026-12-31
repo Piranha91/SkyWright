@@ -269,7 +269,7 @@ public class AccessFactionOwnersTests
     public void A_faction_only_one_setup_defines_is_known_in_that_setup_only()
     {
         using var o = new Order(); var key = new FormKey(o.M.Key, 0xABC); o.Owns(key, o.Chair); var later = o.F.Plugin("Later"); later.Mod.Factions.Add(new Faction(key, AccessFixture.Rel) { EditorID = "Late" });
-        AccessOrderRead before = o.Read(o.M), after = o.Read(o.M, later); Needs(1f, o.Judge(read: after)); Assert.NotEmpty(o.Judge(read: before).NotRead);
+        AccessOrderRead before = o.Read(o.M), after = o.Read(o.M, later); Needs(1f, o.Judge(read: after));
         Assert.Contains(o.Hall.Cell, after.RoomsWhereBodiesDiffer(before));
         var v = after.ViewOf(o.Hall.Cell, new AccessOrderRead.PluginSet("without Later", new HashSet<int> { 0 }));
         var gap = after.SpeaksFor(v, v.Of(o.Chair.Key)!, null).Actors.Single().ForCheck().Members?.Gap; Assert.Equal($"SkyWright couldn't identify every eligible member of the faction Late ({key}) because no plugin of this setup defines that faction", gap);

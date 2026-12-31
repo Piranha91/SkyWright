@@ -45,7 +45,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         var crates = s.F.Plugin("Crates");
         var seats = s.F.Plugin("Seats");
         // where the selected mod is the one that cuts it, the far marker is the master's
-        (cutSelected ? seats : crates).Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        (cutSelected ? seats : crates).Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512));
         var far = (cutSelected ? s.F.Master : seats).Place(hall, idle, new Vector3(960, 440, 0));
         if (second is not null) { seats.Place(second, idle, new Vector3(400, 256, 0)); other = second.Cell.ToString(); }
         foreach (var d in new[] { At("game", "Data"), At("instance", "overwrite"), At("instance", "profiles", Profile) }) Directory.CreateDirectory(d);

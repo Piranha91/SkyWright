@@ -16,9 +16,6 @@ public static class AccessObjects
                 .ToDictionary(x => x.Use, x => target.TryGetValue(x.Use, out var t) ? names.WithReference(x.Words, AccessNames.Reference(t)) : x.Words, AccessIdentity.Same);
     }
 
-    /// <summary>An interaction that is clear inside its room only: its object with its room and id, then for whom it is clear and what is known of each named NPC's walk.</summary>
-    public static string InRoomOnly(AccessClearInRoom c, AccessNames names) => $"{names.WithReference($"{names.Object(c.Use.Target, c.TargetName)} in {names.Place(c.Cell)}", AccessNames.Reference(c.Use.Target))}: {c.Words}";
-
     /// <summary>One way that is blocked or risky now and is no loss, with what tells its object from another of its name.</summary>
     public static string Current(AccessCurrentWarning w, AccessNames names) => names.WithReference(w.Words, AccessNames.Reference(w.Result.Use.Target));
 

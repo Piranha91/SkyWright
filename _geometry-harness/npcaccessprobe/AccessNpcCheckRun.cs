@@ -232,21 +232,6 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
         md.AppendLine(AccessReasons.Page(result.Uses));
-        if (AccessStanding.Page(result.Uses) is { Length: > 0 } open) md.AppendLine(open);
-        md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
-        md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
-        md.AppendLine("| room | target | counted in the result | NPCs | levelled lists | not judged (creatures, mannequins, dead bodies) | not read |\n|---|---|---|---|---|---|---|");
-        var saidFor = result.Uses.ToDictionary(u => (u.Cell, u.Use), u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures ? "nobody: only animals or monsters are its users, and no way was checked for a person" : u.SpeaksForText);
-        foreach (var cell in view.Cells.Where(view.Judged))
-            foreach (var u in view.Listed.GetValueOrDefault(cell) ?? [])
-                if (u.SpeaksFor is { } sf)
-                    md.AppendLine($"| {view.Place(cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} | {saidFor.GetValueOrDefault((cell, u.Use)) ?? "-"} | {sf.Npcs.Count()}: {string.Join(", ", sf.Npcs.Select(a => $"{a.Name} ({a.Tie})"))} | {sf.ListsText} | "
-                                  + $"{string.Join(", ", sf.NotJudged.Select(a => $"{a.Name} ({a.Kind})"))} | {string.Join(" ", sf.NotRead.Select(a => a.NotReadWhy))} |");
-        md.AppendLine();
-        md.AppendLine("## What an answer covers and leaves out\n\n| room | use | said |\n|---|---|---|");
-        foreach (var u in result.Uses.Where(u => u.Covers.Count > 0))
-            md.AppendLine($"| {u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {string.Join(" ", u.Covers)} |");
-        md.AppendLine();
         if (AccessReasons.Beside(result.Uses) is { } beside) md.AppendLine(beside);
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
@@ -317,16 +302,13 @@ public static class AccessNpcCheckRun
         return new Summary(result.Uses.Count, new Dictionary<string, int>(), null, total.Elapsed.TotalSeconds, proc.PeakWorkingSet64 >> 20, md.ToString());
     }
 
-    /// <summary>--inputs-only: the judged rooms' inputs in every setup the check builds without an undo set (the combined arm,
-    /// the previous arm, and (i) of each selected mod on its own), one line each (inputs.txt), and how long each arm took to open
-    /// and the peak working set (inputs.md); the check is not run. A setup of several selected mods together, which the check
-    /// builds when one target's winning records come from more than one of them, is not written.</summary>
+    /// <summary>--inputs-only: the judged rooms' inputs in every setup the check builds without an undo set (the combined arm
+    /// and the previous arm), one line each (inputs.txt), and how long each arm took to open and the peak working set (inputs.md); the check is not run.</summary>
     static Summary Inputs(Input input, AccessArmOrders orders, AccessRealScenes source, AccessArmBuild comb, Stopwatch total, Action<string> log)
     {
         var lines = new List<string>();
         int uses = 0;
         var setups = new List<string> { AccessArms.Combined, orders.Previous.Arm };
-        setups.AddRange(orders.Selection.Select(m => AccessPreviousState.ModsOwnArm(m.Mod).Key));
         foreach (var (arm, b) in setups.Select(a => (a, source.Build(a, []))))
         {
             if (b.View is not AccessReadArmView v) { lines.Add($"{arm} not built: {b.Failure}"); continue; }

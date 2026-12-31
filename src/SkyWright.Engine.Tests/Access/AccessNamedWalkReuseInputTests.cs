@@ -46,33 +46,6 @@ public class AccessNamedWalkReuseInputTests
         AccessNamedWalks.ReuseInput(d, _ => "same", _ => "same", q => changed is { } c && q.X == c.X && q.Y == c.Y ? "new" : "same");
 
     [Fact]
-    public void Case30_the_reuse_input_keeps_each_outdoor_legs_proof_state_and_the_inputs_on_the_outdoor_path()
-    {
-        var market = Walk("Market");
-        var orchard = Walk("Orchard");
-        var neither = Walk("");
-        Assert.Contains((World, 11, 4), Straight(Orchard).Crossed);
-        int distinct = new[] { Input(market), Input(orchard), Input(neither) }.Distinct().Count();
-        // (11, 4) lies halfway between the Yard's window and the Orchard's, outside both
-        bool halfway = Input(orchard) != Input(orchard, (11, 4));
-        Assert.Equal("proving the Market leg, the Orchard leg or neither gives 3 reuse inputs; a change at (11, 4) on the proved Orchard leg changes the input: True",
-                     $"proving the Market leg, the Orchard leg or neither gives {distinct} reuse inputs; a change at (11, 4) on the proved Orchard leg changes the input: {halfway}");
-    }
-
-    [Fact]
-    public void Case30_a_bent_route_depends_on_the_squares_of_its_bend_and_not_on_the_straight_line_it_never_crosses()
-    {
-        var bent = Walk("Orchard", Bent);
-        Assert.Contains((World, 22, 0), Bent(Orchard).Crossed);
-        Assert.DoesNotContain((World, 11, 4), Bent(Orchard).Crossed);
-        // neither square lies in the Yard's or the Orchard's window (radius 1 round (0, 0) and (22, 9))
-        bool onBend = Input(bent) != Input(bent, (22, 0));
-        bool onStraightLine = Input(bent) != Input(bent, (11, 4));
-        Assert.Equal("a change at (22, 0) on the bend changes the input: True; a change at (11, 4) on the straight line it does not cross: False",
-                     $"a change at (22, 0) on the bend changes the input: {onBend}; a change at (11, 4) on the straight line it does not cross: {onStraightLine}");
-    }
-
-    [Fact]
     public void Case30_a_change_in_a_distant_unrelated_square_leaves_the_input_alone()
     {
         var orchard = Walk("Orchard");

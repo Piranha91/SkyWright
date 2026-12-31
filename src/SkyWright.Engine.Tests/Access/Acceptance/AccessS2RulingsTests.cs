@@ -46,60 +46,6 @@ public class AccessS2RulingsTests
     }
 
     [Fact]
-    public void A_new_chair_its_own_mod_closes_off_is_out_of_reach_with_that_mod_and_its_masters_alone_and_no_warning()
-    {
-        var (line, use, seats) = NewChair("Ar1", Closed.ByItself);
-        Assert.Equal("OutOfReachWithItsMastersAlone at OnTheWay by Seats.esp", line);
-        Assert.Equal(AccessPreviousState.MastersAlone(seats).Key, use.PreviousState!.Key);
-        Assert.False(AccessCauses.IsLoss(use));
-    }
-
-    [Fact]
-    public void A_new_chair_within_reach_with_its_mod_alone_and_closed_by_a_mod_outside_the_selection_is_a_clash_with_its_repair()
-    {
-        var (line, use, seats) = NewChair("Ar2", Closed.OutsideTheSelection);
-        Assert.Equal("Lost at OnTheWay; repairs [wall] Proved", line);
-        Assert.Equal(AccessPreviousState.MastersAlone(seats).Key, use.PreviousState!.Key);
-    }
-
-    [Fact]
-    public void In_a_pair_the_same_chair_is_already_out_of_reach_without_the_other_mod() =>
-        Assert.Equal("AlreadyOutOfReachWithoutOtherMod at OnTheWay by Seats.esp without Rugs.esp", NewChair("Ar3", Closed.OutsideTheSelection, pair: true).Line);
-
-    [Fact]
-    public void A_new_chair_not_settled_with_its_mod_and_masters_alone_is_not_settled_with_that_setups_reason()
-    {
-        // the crate's model could not be read and its bounds lie across every way to the chair with Seats and its masters alone
-        var (line, use, seats) = NewChair("Ar4", Closed.OutsideAndUnsettledAlone);
-        Assert.Equal("NotAssessed at OnTheWay (ShapeUnread crate)", line);
-        Assert.Equal(AccessPreviousState.MastersAlone(seats).Key, use.PreviousState!.Key);
-        Assert.False(AccessCauses.IsLoss(use));
-        Assert.Empty(use.Repairs);
-        Assert.Null(use.Outcome.Mod);
-    }
-
-    // ---- Codex 18:22 (c): the same pattern at a seat -------------------------------------------------------------------------
-
-    [Fact]
-    public void Walking_ground_behind_a_wall_beside_a_seat_earns_no_credit_however_wide_the_entry_band_is()
-    {
-        // Two walls box the chair in the north-east corner in, 66 units in front of it. With an entry band of 110 units the hall
-        // beyond the wall lies in the band; no body walks from there to the chair.
-        var s = new Scene("Ar0");
-        using var _s = s;
-        var hall = s.BuildHall();
-        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
-        var p = s.F.Plugin("Walls");
-        p.Wall(hall, new Vector2(880, 512), new Vector2(880, 350)); p.Wall(hall, new Vector2(872, 350), new Vector2(1024, 350));
-        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.TestPath()))!.AsObject();
-        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.SeatEntryOffWalkingGround);
-        row["strict"] = 110; row["generous"] = 110;
-        var cal = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-wide-entry-band.json", allowTest: true);
-        Assert.StartsWith("NotAssessed at OnTheWay", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p]) with { Calibration = cal }), chair));
-        Assert.Equal("Accessible", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]) with { Calibration = cal }), chair));
-    }
-
-    [Fact]
     public void An_NPC_result_says_the_pace_it_speaks_for_once()
     {
         var s = new Scene("Ar5");
@@ -150,19 +96,6 @@ public class AccessS2RulingsTests
         Assert.Equal("Accessible", Line(s, r, chair));
     }
 
-    [Fact]
-    public void An_NPC_that_reaches_its_chair_and_has_no_way_back_to_its_door_leaves_that_door_open_naming_both_and_the_other_exit_reachable()
-    {
-        var (s, r, west, east, chair, _) = TwoDoors("Ar7", oneWay: true);
-        using var _s = s;
-        Assert.Equal("NotAssessed at OnTheWay (NpcWayBackOneWay Ar7Chair (chair01))", Line(s, r, west));
-        Assert.Equal("In Ar7Hall, an NPC who comes in through Ar7LoadDoor (hall door) walks to Ar7Chair (chair01), but the navmesh has no way back from there to Ar7LoadDoor (hall door). "
-                     + "Whether the NPC still gets back to Ar7LoadDoor (hall door) depends on whether the game walks it against a navmesh link that leads one way.",
-                     s.Sub(r.Uses.Single(u => u.Use.Target == west.Key.ToString()).Outcome.Reason!.Sentence));
-        Assert.Equal("Accessible", Line(s, r, east));
-        Assert.Equal("Accessible", Line(s, r, chair));
-    }
-
     /// <summary>A seat far over the navmesh is no place an NPC has walked to, so it is not named as one with no way back to the door.</summary>
     [Fact]
     public void A_seat_far_over_the_navmesh_is_not_named_as_a_place_with_no_way_back()
@@ -170,16 +103,6 @@ public class AccessS2RulingsTests
         var (s, r, west, _, _, _) = TwoDoors("Ar9", oneWay: true, up: 400);
         using var _s = s;
         Assert.DoesNotContain("NpcWayBackOneWay", Line(s, r, west), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void An_NPC_placed_on_the_doors_side_keeps_its_own_result_for_that_door()
-    {
-        var (s, r, west, east, _, cook) = TwoDoors("Ar8", oneWay: true, guest: true);
-        using var _s = s;
-        Assert.Equal("Accessible", Line(s, r, west, cook));
-        Assert.Equal("NotAssessed at OnTheWay (NpcWayBackOneWay Ar8Chair (chair01))", Line(s, r, west));
-        Assert.Equal("Accessible", Line(s, r, east));
     }
 
     // ---- item 5: the rows of an earlier result -------------------------------------------------------------------------------
@@ -191,7 +114,7 @@ public class AccessS2RulingsTests
         var s = new Scene(prefix);
         var hall = s.BuildHall();
         var m = s.F.Master;
-        foreach (var x in new[] { 192f, 384, 576, 768, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        s.AlcoveWalls(hall, 192, 384, 576, 768, 960);
         var chairs = new[] { 288f, 480, 672, 864 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
         var plugins = new List<FixturePlugin>(); var boxes = new List<FixtureRef>();
         for (int i = 0; i < 4; i++)

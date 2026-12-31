@@ -42,21 +42,13 @@ public static class NamesEnrichment
     static IEnumerable<object?> Rows(object? doc, string key) => doc is PyDict dict ? Ev.Items(dict.Get(key)) : [];
 
     // What the access sentences name (AccessNames): the object, room and NPC of every use that is not simply clear, and each
-    // placed object or base record of its repairs. A navmesh has no name and a mesh file is no record. A use that is clear is named only by the row that says a named NPC's walk is
-    // open or blocked: its object and room, and that NPC and the room it starts in (AccessStanding.Said).
+    // placed object or base record of its repairs. A navmesh has no name and a mesh file is no record.
     internal static IEnumerable<string> AccessKeys(object? doc)
     {
         if (doc is not PyDict r || r.Get("kind") is not string kind || !AccessResultKinds.Contains(kind)) yield break;
         foreach (var u in Ev.Items(r.Get("uses")))
         {
-            if (Ev.Eq(Ev.OrEmpty(Ev.G(u, "outcome")).Get("kind"), nameof(SkyWright.Engine.AccessOutcomeKind.Accessible)))
-            {
-                var said = Ev.Items(Ev.G(u, "namedElsewhere")).Where(IsSaid).ToList();
-                if (said.Count == 0) continue;
-                foreach (var v in said.SelectMany(n => new[] { Ev.G(n, "actor"), SkyWright.Engine.AccessNames.RoomOf(Ev.G(n, "startsIn") as string) }).Append(Ev.G(Ev.G(u, "use"), "target")).Append(Ev.G(u, "cell")))
-                    if (IsFormKey(v)) yield return (string)v!;
-                continue;
-            }
+            if (Ev.Eq(Ev.OrEmpty(Ev.G(u, "outcome")).Get("kind"), nameof(SkyWright.Engine.AccessOutcomeKind.Accessible))) continue;
             var use = Ev.OrEmpty(Ev.G(u, "use"));
             foreach (var v in new[] { use.Get("target"), Ev.G(u, "cell"), use.Get("actorOrClass") })
                 if (IsFormKey(v)) yield return (string)v!;
@@ -64,10 +56,6 @@ public static class NamesEnrichment
                 if (!Ev.Eq(Ev.G(unit, "kind"), nameof(SkyWright.Engine.RepairUnitKind.NavmeshRecord)) && IsFormKey(Ev.G(unit, "formKey"))) yield return (string)Ev.G(unit, "formKey")!;
         }
     }
-
-    // whether a row says the walk of this saved named NPC, asked of the one rule for it (AccessNamedElsewhere.IsSaid); an outcome that cannot be read is no answer, so the walk is open
-    static bool IsSaid(object? named) => new SkyWright.Engine.AccessNamedElsewhere(Ev.G(named, "actor") as string ?? "", "", "", "", null, false, null,
-        Enum.TryParse<SkyWright.Engine.AccessOutcomeKind>(Ev.G(named, "outcome") as string, out var kind) ? kind : null, null).IsSaid;
 
     static readonly string[] AccessResultKinds = [nameof(SkyWright.Engine.AccessCheckKind.NpcAccess), nameof(SkyWright.Engine.AccessCheckKind.PlayerAccess)];
 

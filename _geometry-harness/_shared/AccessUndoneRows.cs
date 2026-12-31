@@ -46,7 +46,7 @@ public static class AccessUndoneRows
     public static string Who(AccessUseResult use, IReadOnlyList<AccessUndoneRow> rows, string name)
     {
         if (AccessActors.IsToken(use.Use.ActorOrClass))
-            return $"These rows are for the group of NPCs in the room{(use.SpeaksFor is { } n ? $" (the records name {n})" : "")}: a step is reached when a walk from any of the room's starts reaches it. "
+            return $"These rows are for the group of NPCs in the room: a step is reached when a walk from any of the room's starts reaches it. "
                    + "The saved result does not say which NPC or start that was, so they do not compare one NPC before and after.";
         return rows.Any(r => r.PutBack.Any(u => u.FormKey == use.Use.ActorOrClass))
             ? $"These rows are for {name}, but a change put back in at least one of them is to {name}'s own placement, so the walk may start from another place there."

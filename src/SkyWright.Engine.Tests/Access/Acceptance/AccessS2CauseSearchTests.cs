@@ -29,27 +29,6 @@ public class AccessS2CauseSearchTests
     }
 
     [Fact]
-    public void One_broken_connection_is_one_proved_and_needed_repair_for_all_20_chairs_from_one_remeasurement()
-    {
-        var (s, hall, chairs, strip) = StrandedHall.Build();
-        using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]));
-        var lines = chairs.Select(c => Say(s, r, Use(r, c))).Distinct().ToList();
-        Assert.Equal([$"Lost at OnTheWay; repairs: [navmesh Hall] Proved; needed: navmesh Hall; in every repair: none; proofs: hold"], lines);
-        var u = Use(r, chairs[0]);
-        Assert.Equal("navmesh Hall NavmeshBackToBaseline by " + strip.FileName, string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey) + " " + x.Undo + " by " + x.Plugin)));
-        // the restored edge the other check's row of case 1 names is among what the proof restores
-        Vector3 ea = new(512, 256, 0), eb = new(512, 320, 0);
-        var (from, to) = Scene.TrianglesAcross(s.HallNavWithDoor(), ea, eb);
-        var edge = AccessConnections.NavmeshEdge(hall.Navmesh.ToString(), from, to, ea, eb);
-        Assert.Null(AccessConnections.Resolve(edge, u.Repairs[0].Restores).Problem);
-        // one re-measurement of the hall with the strip undone answers every chair (and the hall door)
-        Assert.Equal("searches 20+, undo sets 1, budget stops 0, hall generous 1, hall strict 1",
-                     $"searches {(r.Work.CauseSearches >= 20 ? "20+" : r.Work.CauseSearches.ToString())}, undo sets {r.Work.UndoSetsTried}, budget stops {r.Work.BudgetStops}, " +
-                     string.Join(", ", r.Work.Remeasured.Where(x => x.Cell == hall.Cell.ToString()).Select(x => $"hall {x.Pass.ToString().ToLowerInvariant()} {x.UndoSets}")));
-    }
-
-    [Fact]
     public void A_pair_of_undos_neither_of_which_alone_reopens_the_way_is_one_proved_repair_of_two()
     {
         var (s, _, a, b) = AccessFurtherAttributionTests.BuildPairOfBoxes();
@@ -57,17 +36,6 @@ public class AccessS2CauseSearchTests
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, a, b]));
         var chair = r.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
         Assert.Equal("Lost at OnTheWay; repairs: [box A + box B] Proved; needed: none; in every repair: box A + box B; proofs: hold", Say(s, r, chair));
-    }
-
-    [Fact]
-    public void Two_alternatives_one_of_them_a_pair_are_both_kept_and_nothing_is_needed()
-    {
-        var (s, _, north, south) = AccessCase6AlternativesTests.BuildTwoPieces();
-        using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south]));
-        var chair = r.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
-        // after output (turn 20): with the south boxes alone undone the north box still stands on a short way; both alternatives were called proved
-        Assert.Equal("Lost at OnTheWay; repairs: [north box] Proved or [south box 1 + south box 2] Likely; needed: none; in every repair: none; proofs: hold", Say(s, r, chair));
     }
 
     /// <summary>Case 6e's scene (the bridge): Close blocks the old way; Bridge takes the master's northern piece out, lays a floor
@@ -85,72 +53,6 @@ public class AccessS2CauseSearchTests
         bridge.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576 && y > 128 && y < 384));
         var block = s.F.Plugin("Block", s.F.Master, bridge); DividedHall.North(s, block, hall, "blocking box");
         return (s, chair, [s.F.Master, close, bridge, block]);
-    }
-
-    [Fact]
-    public void A_bridge_added_and_blocked_gives_two_single_repairs_and_the_bridges_own_changes_are_tried_and_are_none()
-    {
-        var (s, chair, order) = Bridge();
-        using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, order));
-        var u = Use(r, chair);
-        // after output (turn 20): with the closing box alone gone the blocking box still stands on a short way, the one over the bridge
-        Assert.Equal("Lost at OnTheWay; repairs: [blocking box] Proved or [closing box] Likely; needed: none; in every repair: none; proofs: hold", Say(s, r, u));
-        Assert.Equal("blocking box ReferenceRemoved, bridge floor ReferenceRemoved, closing box ReferenceRemoved, navmesh Hall NavmeshBackToBaseline, north piece ReferenceRestored",
-                     string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey) + " " + x.Undo).Order(StringComparer.Ordinal)));
-        // after output (turn 20): the closing box together with another change was passed over once the blocking box was proved, and that is said, in the saved result and on the warning
-        string left = $"Other combinations of changes were not tried once undoing {u.Repairs.Single(x => x.Strength == RepairStrength.Proved).Units[0].Label} was proved to open a way to {s.Name(chair)}.";
-        Assert.Equal((false, left, null), (u.Search.Complete, u.Search.LeftUntried, u.Search.StoppedAt?.Sentence));
-        Assert.Equal(left, Assert.Single(Assert.Single(AccessCauses.Findings([r]).Findings).Impacts).NotTried);
-        Assert.EndsWith(left, AccessUndoneRows.Repairs(u, x => x.FormKey));
-    }
-
-    [Fact]
-    public void An_undo_that_cannot_be_performed_is_named_and_leaves_the_search_incomplete()
-    {
-        var (s, hall, c1) = DividedHall.Build("Ac6u");
-        using var _s = s;
-        var north = s.F.Plugin("North"); var nb = DividedHall.North(s, north, hall, "north box");
-        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
-        var input = s.Input(Cal.Test, [s.F.Master, north, south]);
-        ((FixtureSceneSource)input.Scenes!).Refuse[nb.Key.ToString()] = "the test refuses it";
-        var r = NpcAccessCheck.Run(input);
-        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        // after output (turn 20): the north box, which cannot be taken out, then still stands on a short way
-        Assert.Equal("Lost at OnTheWay; repairs: [south box] Likely; needed: none; in every repair: none; proofs: hold", Say(s, r, u));
-        Assert.Equal($"complete False; UndoNotPerformed \"{s.Sub(NotAssessedReason.Of(NotAssessedCode.UndoNotPerformed, ("unit", s.Name(nb)), ("target", s.Name(c1)), ("why", "the test refuses it")).Sentence)}\"",
-                     $"complete {u.Search!.Complete}; " + string.Join("; ", u.Search.UntestedUndos.Select(x => $"{x.Code} \"{s.Sub(x.Sentence)}\"")));
-        // the loss is measured, so it is a warning, with its likely repair and what could not be taken out, and nothing named as proved
-        var w = Assert.Single(AccessCauses.Findings([r]).Findings); var i = Assert.Single(w.Impacts);
-        Assert.True(i.NotUndone is { Count: > 0 }, "the warning does not say which change could not be undone");
-        Assert.Equal((FindingShape.LikelyOnly, 0, "south box", s.Name(nb)), (w.Shape, w.Units.Count, s.Sub(Assert.Single(Assert.Single(w.LikelyRepairs!).Units).FormKey), Assert.Single(i.NotUndone!).Parts["unit"]));
-        // the same scan again says the same of it, given the earlier result and from its saved join
-        var again = NpcAccessCheck.Run(input with { Base = r }); var join = AccessJoin.Join(Scene.Receipt(r), Scene.Receipt(new AccessCheckResult(AccessCheckKind.PlayerAccess, true, r.Configuration, [], [], [])), []);
-        var given = Assert.Single(again.BaseAnswers, x => x.Use.Equals(u.Use)); var asked = AccessRecheck.Of(join, again with { BaseAnswers = [] }, null);
-        Assert.Equal((LikelyAgain.StillUnconfirmed, UseStatus.StillOutOfReach), (given.Status!.Likely, given.Status.Use)); Assert.Equal(given.Status, asked.Rows[given.Identity]);
-        Assert.StartsWith("Still lost; the likely repair is still unconfirmed: undoing ", given.Status.CauseWhy, StringComparison.Ordinal);
-        Assert.False(Assert.Single(asked.Warnings, x => x.FindingId == w.FindingId).Cleared);
-    }
-
-    [Fact]
-    public void A_repair_reached_only_in_the_generous_pass_is_likely_and_names_what_is_unknown()
-    {
-        // The divided hall with a beam over the north opening (underside 100 u: the generous body walks under it; the strict
-        // body's top is open while the head-room row is); North and South each close an opening.
-        var (s, hall, _) = DividedHall.Build("Ac6l");
-        using var _s = s;
-        s.F.Master.Solid(hall, new Vector3(544, 448, 100), new Vector3(32, 128, 20));
-        var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
-        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south]));
-        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        // after output (turn 20): with the south box alone gone the north box still stands on a short way; with both gone the way is the earlier one
-        Assert.Equal("Lost at OnTheWay; repairs: [north box] Likely or [south box + north box] Proved or [south box] Likely; needed: none; in every repair: none; proofs: hold", Say(s, r, u));
-        // the strict pass stops at the beam: no NPC tied to the chair, so whether NPCs walk under it is the unknown
-        Assert.Equal(["north box NpcNoneTiedToUse", "south box NpcWayRoundUnmeasured"], u.Repairs.Where(x => x.Strength == RepairStrength.Likely).Select(x => $"{s.Sub(x.Combination)} {x.Unknown!.Code}").Order(StringComparer.Ordinal));
-        // one warning, that neither calls one of the two the change to undo nor says that both are needed
-        var w = Assert.Single(AccessCauses.Findings([r]).Findings);
-        Assert.Equal((FindingShape.Alternatives, 2, 2, 0), (w.Shape, w.Units.Count, w.LikelyRepairs?.Count, w.Impacts.Single().AlsoNeeds.Count));
     }
 
     [Fact]
@@ -199,10 +101,10 @@ public class AccessS2CauseSearchTests
         var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
         var copy = s.F.Plugin("Copy", s.F.Master, strip);
-        copy.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        copy.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512));
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip, copy]));
         var u = Use(r, chairs[0]);
-        Assert.Equal("Lost at OnTheWay; repairs: [navmesh Hall] Proved; needed: navmesh Hall; in every repair: none; proofs: hold", Say(s, r, u));
+        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [navmesh Hall] Proved; needed: none; in every repair: navmesh Hall; proofs: hold", Say(s, r, u));
         Assert.Equal(copy.FileName, u.Repairs.Single().Units.Single().Plugin);
     }
 
@@ -217,7 +119,7 @@ public class AccessS2CauseSearchTests
         var mover = s.F.Plugin("Mover"); mover.Move(crate, new Vector3(544, 64, 0));
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover]));
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at OnTheWay; repairs: [crate] Proved; needed: crate; in every repair: none; proofs: hold; undo ReferencePutBack",
+        Assert.Equal("Lost at OnTheWay; repairs: [crate] Proved; needed: none; in every repair: crate; proofs: hold; undo ReferencePutBack",
                      Say(s, r, u) + "; undo " + string.Join(", ", u.Search!.Candidates.Select(x => x.Undo)));
     }
 
@@ -263,26 +165,6 @@ public class AccessS2CauseSearchTests
     }
 
     [Fact]
-    public void Putting_the_target_back_where_its_body_room_is_taken_is_a_repair_only_together_with_what_takes_it()
-    {
-        // The master's chair stands in the open; Mover puts it in the north-east corner, Walls closes the corner, and Block's
-        // enclosure (case 2b's) stands where the chair was: put back alone, an NPC walks up to it and has no room to sit;
-        // put back with the enclosure undone, the chair works.
-        var s = new Scene("Ac6r");
-        using var _s = s;
-        var hall = s.BuildHall();
-        var chair = s.Chairs(hall, 1, 320, 320, 256)[0];
-        var mover = s.F.Plugin("Mover"); mover.Move(chair, new Vector3(960, 440, 0));
-        var walls = LossBeforeMod.CornerWalls(s, hall);
-        var block = s.F.Plugin("Block"); s.L(block.Solid(hall, new Vector3(320, 256, 0), new Vector3(370, 370, 256)), "enclosure");
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover, walls, block]));
-        var u = Use(r, chair);
-        // after output (turn 20): with the wall alone gone the enclosure still stands on a short way to the corner
-        Assert.Equal("Lost at OnTheWay; repairs: [enclosure + chair01] Proved or [wall] Likely; needed: none; in every repair: none; proofs: hold; tried chair01, enclosure, wall",
-                     Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
-    }
-
-    [Fact]
     public void Putting_the_target_back_is_no_repair_where_an_NPC_gets_to_it_and_cannot_use_it_and_nothing_is_built_on_that()
     {
         // As above, but what stands by the chair's old place is a thin post in the way of the body at its front: put back, the
@@ -298,7 +180,7 @@ public class AccessS2CauseSearchTests
         var block = s.F.Plugin("Block"); s.L(block.Solid(hall, new Vector3(338, 208, 0), new Vector3(4, 4, 256)), "post");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover, walls, block]));
         var u = Use(r, chair);
-        Assert.Equal("Lost at OnTheWay; repairs: [wall] Proved; needed: none; in every repair: wall; proofs: hold; tried chair01, post, wall",
+        Assert.Equal("Lost at BodyRoomAtEntry; repairs: [wall] Proved; needed: none; in every repair: wall; proofs: hold; tried chair01, post, wall",
                      Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
     }
 

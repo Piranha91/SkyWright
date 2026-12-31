@@ -41,7 +41,7 @@ public class AccessEvaluatedRoomsTests
             ShelfModel = S.F.Meshes.Keys.Single(k => k.EndsWith("shelf.nif", StringComparison.OrdinalIgnoreCase));
             Shelf = m.Place(Loft, ShelfBase, new(400, 800, 0));
             // a wall across Loft with a doorway in it: the only way from the door to the chairs
-            Partition = S.F.StaticOf("Partition", Doorway(64));
+            Partition = S.F.StaticOf("Partition", Doorway(128));
             PartitionModel = S.F.Meshes.Keys.Single(k => k.EndsWith("partition.nif", StringComparison.OrdinalIgnoreCase));
             m.Place(Loft, Partition, new(800, 512, 0));
             Lever = m.Solid(Barn, new(200, 900, 0), new(16, 16, 16));
@@ -63,7 +63,7 @@ public class AccessEvaluatedRoomsTests
         public static FixtureMesh Recut(float half, bool crest)
         {
             var boxes = Doorway(half).Collision.Select(b => new AccessBox(b.Min, b.Max, b.Layer)).ToList();
-            if (crest) boxes.Add(new AccessBox(new(-8, 200, 256), new(8, 280, 300), AccessFixture.Static));
+            if (crest) boxes.Add(new AccessBox(new(-8, 200, 3000), new(8, 280, 3044), AccessFixture.Static));
             return new([], []) { Triangles = boxes.SelectMany(AccessSceneBuilder.BoxFaces).Reverse().SelectMany(t => { var m = (t.B + t.C) / 2;
                 return new[] { new FixtureTriangle(t.A, t.B, m, t.Layer), new FixtureTriangle(t.A, m, t.C, t.Layer) }; }).ToList() };
         }
@@ -127,8 +127,8 @@ public class AccessEvaluatedRoomsTests
             case "the shelf's model replaced with no plugin": s.LooseMods.Add("Bigger Shelf"); s.ArmMeshes.Add((v.ShelfModel, Village.Box(60), "Bigger Shelf")); break;
             case "the shelf's model supplied again with the same collision": s.LooseMods.Add("Same Shelf"); s.ArmMeshes.Add((v.ShelfModel, Village.Box(20), "Same Shelf")); break;
             case Narrowed: s.LooseMods.Add("Narrow"); s.ArmMeshes.Add((v.PartitionModel, Village.Doorway(4), "Narrow")); break;
-            case Recut: s.LooseMods.Add("Recut"); s.ArmMeshes.Add((v.PartitionModel, Village.Recut(64, false), "Recut")); break;
-            case Crested: s.LooseMods.Add("Crest"); s.ArmMeshes.Add((v.PartitionModel, Village.Recut(64, true), "Crest")); break;
+            case Recut: s.LooseMods.Add("Recut"); s.ArmMeshes.Add((v.PartitionModel, Village.Recut(128, false), "Recut")); break;
+            case Crested: s.LooseMods.Add("Crest"); s.ArmMeshes.Add((v.PartitionModel, Village.Recut(128, true), "Crest")); break;
             case "a chair in Den hung on a lever in Barn": v.Sel.Disable(v.DenChairs[1], v.Lever, opposite: true); break;
             // the chairs shut in from both of Hall's doors, and the way from the guest to Den's door shut with them
             case "a wall in Hall": v.Sel.Wall(v.Hall, new(1000, 0), new(1000, 1024)); v.Sel.Wall(v.Hall, new(1450, 0), new(1450, 1024)); break;
@@ -265,7 +265,7 @@ public class AccessEvaluatedRoomsTests
         using var v = new Village(); var s = v.S;
         s.F.Master.Place(v.Den, v.Partition, new(800, 512, 0));
         s.LooseMods.Add("Recut");
-        s.ArmMeshes.Add((v.PartitionModel, Village.Recut(64, false) with { Complete = also != "the file not read in full" }, "Recut"));
+        s.ArmMeshes.Add((v.PartitionModel, Village.Recut(128, false) with { Complete = also != "the file not read in full" }, "Recut"));
         var room = v.Loft;
         switch (also)
         {

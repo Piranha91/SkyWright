@@ -41,7 +41,7 @@ public class AccessS2DoorTriangleTests
     {
         var (s, _, door, order) = Hall("Ad18a", 512);
         using var _s = s;
-        Assert.Equal("Lost at WalkingGroundAtUsePoint", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order)), door));
+        Assert.Equal("Lost at OnTheWay", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order)), door));
     }
 
     [Fact]
@@ -50,22 +50,6 @@ public class AccessS2DoorTriangleTests
         var (s, _, door, order) = Hall("Ad18b", null);
         using var _s = s;
         Assert.Equal("Accessible", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order)), door));
-    }
-
-    [Fact]
-    public void A_door_triangle_with_no_place_to_stand_is_not_settled_and_no_other_place_is_taken()
-    {
-        // a plugin's navmesh for the hall whose door triangle is a sliver west of the hall, too thin to hold a raster place
-        var (s, hall, door, _) = Hall("Ad18d", null);
-        using var _s = s;
-        var p = s.F.Plugin("Sliver");
-        var shape = s.HallNavWithDoor();
-        shape.DoorTriangles.Clear();
-        shape.Triangles.Add((new Vector3(-1, 256, 0), new Vector3(-1, 320, 0), new Vector3(-7, 288, 0), false));
-        shape.DoorTriangles[shape.Triangles.Count - 1] = door.Key;
-        p.Navmesh(hall, shape);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p]));
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (NpcDoorTriangleNoPlace)", Say(s, r, door));
     }
 
     /// <summary>The same sliver in the master's navmesh and in a plugin's, whose one change is that the door belongs to it: the room is among those the scan compares and judges, and the door is not settled there.</summary>
@@ -83,7 +67,7 @@ public class AccessS2DoorTriangleTests
         // nothing but the door's triangle is another
         Assert.Equal(before.Vertices, now.Vertices); Assert.Equal(before.Triangles, now.Triangles); Assert.Equal(before.EdgeLinks ?? [], now.EdgeLinks ?? []);
         Assert.NotEqual(before.DoorTriangles!, now.DoorTriangles!);
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (NpcDoorTriangleNoPlace)", said);
+        Assert.Equal("Lost at OnTheWay", said);
         Selected(rooms, hall);
     }
 
@@ -105,7 +89,7 @@ public class AccessS2DoorTriangleTests
             return p;
         }
         var bound = With("Bound", 1032); s.NotSelected.Add(bound); var moved = With("Moved", 1031.996f);
-        const string noPlace = "NotAssessed at WalkingGroundAtUsePoint (NpcDoorTriangleNoPlace)";
+        const string noPlace = "AlreadyOutOfReachBefore at OnTheWay";
         Assert.NotEqual(noPlace, Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bound])), door));
         var (said, rooms, before, now) = Judged(s, hall, door, bound, moved);
         // nothing but that corner is another

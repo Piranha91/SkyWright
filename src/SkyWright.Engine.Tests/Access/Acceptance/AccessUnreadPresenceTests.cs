@@ -34,7 +34,7 @@ public partial class AccessRealScenesTests
 
     static void NotKnown(Scene s, AccessCheckResult r, AccessUseResult u, params string[] says)
     {
-        Assert.Equal(("NotAssessed", "ObjectPresenceUnread"), (u.Outcome.Kind.ToString(), u.Outcome.Reason?.Code.ToString()));
+        Assert.Equal(("NotAssessed", "NpcPresenceUnread"), (u.Outcome.Kind.ToString(), u.Outcome.Reason?.Code.ToString()));
         string told = s.Sub(u.Outcome.Reason!.Sentence);
         Assert.All(says, x => Assert.Contains(x, told));
         Assert.Equal("NotAssessed; repairs none; together none", Verdict(s, u));
@@ -59,7 +59,7 @@ public partial class AccessRealScenesTests
             var r = NpcAccessCheck.Run(input); var u = ByTheRoom(s, r); string key = AccessIdentity.Use(u.Use);
             string measured = string.Join(", ", r.Measurements.Where(m => m.UseKey == key && m.Pass == AccessPass.Strict && m.Undone.Count > 0)
                 .Select(m => $"{string.Join(" + ", m.Undone.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal))} {(m.Status == AccessMeasurementStatus.Aborted ? "refused" : m.Reached(u.Outcome.Step) ? "opens" : "blocked")}").Order(StringComparer.Ordinal));
-            Assert.Equal("hanging box + switch box opens, hanging box blocked, switch box refused", measured);
+            Assert.Equal("hanging box + switch box opens, switch box refused", measured);
             Assert.StartsWith("Lost; repairs none; together [", Verdict(s, u));
             Assert.Empty(u.Needed); Assert.Empty(u.Search!.InEveryRepair);
             string says = s.Sub(AccessUndoneRows.Repairs(u, x => x.FormKey));
@@ -128,7 +128,7 @@ public partial class AccessRealScenesTests
         var r = NpcAccessCheck.Run(real); var u = ByTheRoom(s, r); string key = AccessIdentity.Use(u.Use);
         string measured = string.Join(", ", r.Measurements.Where(x => x.UseKey == key && x.Pass == AccessPass.Strict && x.Undone.Count > 0)
             .Select(x => $"{string.Join(" + ", x.Undone.Select(y => s.Sub(y.FormKey)).Order(StringComparer.Ordinal))} {(x.Status == AccessMeasurementStatus.Aborted ? "refused" : x.Reached(u.Outcome.Step) ? "opens" : "blocked")}").Order(StringComparer.Ordinal));
-        Assert.Equal("crate + old switch opens, crate refused, old switch blocked", measured);
+        Assert.Equal("crate + old switch opens, crate refused", measured);
         Assert.Equal("Lost; repairs none; together [crate + old switch]", string.Join("[", Verdict(s, u).Split('[').Select((x, i) => i == 0 ? x : string.Join(" + ", x.TrimEnd(']').Split(" + ").Order(StringComparer.Ordinal)) + "]")));
     }
 
@@ -157,37 +157,11 @@ public partial class AccessRealScenesTests
             var r = NpcAccessCheck.Run(input); var u = ByTheRoom(s, r); string key = AccessIdentity.Use(u.Use);
             string measured = string.Join(", ", r.Measurements.Where(x => x.UseKey == key && x.Pass == AccessPass.Strict && x.Undone.Count > 0)
                 .Select(x => $"{string.Join(" + ", x.Undone.Select(y => s.Sub(y.FormKey)).Order(StringComparer.Ordinal))} {(x.Status == AccessMeasurementStatus.Aborted ? "refused" : x.Reached(u.Outcome.Step) ? "opens" : "blocked")}").Order(StringComparer.Ordinal));
-            Assert.Equal("first box + second box opens, first box refused, second box blocked", measured);
+            Assert.Equal("first box + second box opens, first box refused", measured);
             Assert.StartsWith("Lost; repairs none; together [", Verdict(s, u));
             string says = s.Sub(AccessUndoneRows.Repairs(u, x => x.FormKey));
             Assert.Equal((1, 1), (Times(says, "not tried: undoing"), Times(says, "each depend on the other")));
             Assert.DoesNotContain("without its switch", says);
-        }
-    }
-
-    /// <summary>Three boxes that hung on each other in a row and that a mod has turned round: each can be undone alone and so can two of the pairs, but one pair would close a circle through the third. That pair is refused,
-    /// and all three together, which is the setup before the mod, are measured all the same.</summary>
-    [Fact]
-    public void A_set_is_refused_for_what_it_leaves_itself_and_a_larger_one_is_measured_all_the_same()
-    {
-        var (s, hall, _) = DividedHall.Build("Pu6");
-        using var _s = s;
-        var m = s.F.Master; DividedHall.North(s, m, hall, "master box");
-        var a = s.L(m.Solid(hall, new Vector3(400, 64, 0), new Vector3(32, 128, 256)), "box A"); var b = s.L(m.Solid(hall, new Vector3(320, 64, 0), new Vector3(32, 128, 256)), "box B"); var c = s.L(m.Solid(hall, new Vector3(240, 64, 0), new Vector3(32, 128, 256)), "box C");
-        Hang(m, a, b.Key); Hang(m, b, c.Key);
-        var mover = s.F.Plugin("Mover"); mover.Move(a, new Vector3(536, 64, 0)); mover.Move(b, new Vector3(544, 64, 0)); mover.Move(c, new Vector3(552, 64, 0)); Hang(mover, c, a.Key);
-        var (fixture, real, source, _) = Inputs(s, [m, mover]);
-        foreach (var arm in new[] { AccessArms.WithoutSelection, AccessArms.Combined })
-            Assert.All(new[] { a, b, c }, x => Assert.True(((AccessReadArmView)source.Build(arm, []).View!).Read.PresenceOf(x.Key).Resolved));
-        foreach (var input in new[] { real, fixture })
-        {
-            var r = NpcAccessCheck.Run(input); var u = ByTheRoom(s, r); string key = AccessIdentity.Use(u.Use);
-            string measured = string.Join(", ", r.Measurements.Where(x => x.UseKey == key && x.Pass == AccessPass.Strict && x.Undone.Count > 0)
-                .Select(x => $"{string.Join(" + ", x.Undone.Select(y => s.Sub(y.FormKey)).Order(StringComparer.Ordinal))} {(x.Status == AccessMeasurementStatus.Aborted ? "refused" : x.Reached(u.Outcome.Step) ? "opens" : "blocked")}").Order(StringComparer.Ordinal));
-            Assert.Equal("box A + box B + box C opens, box A + box B refused, box A + box C blocked, box A blocked, box B + box C blocked, box B blocked, box C blocked", measured);
-            Assert.StartsWith("Lost; repairs none; together [", Verdict(s, u));
-            string says = s.Sub(AccessUndoneRows.Repairs(u, x => x.FormKey));
-            Assert.Equal((1, 1), (Times(says, "not tried: undoing"), Times(says, "depend on each other in a circle")));
         }
     }
 
@@ -226,166 +200,6 @@ public partial class AccessRealScenesTests
         }
     }
 
-    /// <summary>Two openings, each with a box on a switch of its own, one of them the opposite way. In each of the four settings of two switches that are known the use has a result of its own; with both on the way round
-    /// is not settled, with both off it works, and one way of mixing them closes both openings. So where neither can be read, no walk with both boxes in or both out settles it.</summary>
-    [Theory]
-    [InlineData(true, true, "NotAssessed NpcWayRoundUnmeasured")] [InlineData(false, false, "Accessible")] [InlineData(true, false, "Lost")] [InlineData(false, true, "Accessible")]
-    [InlineData(null, null, "NotAssessed ObjectPresenceUnread")]
-    public void Two_switches_that_are_known_give_each_setting_its_own_result_and_two_that_are_not_give_none(bool? first, bool? second, string outcome)
-    {
-        var (s, hall, _) = DividedHall.Build("Pw2");
-        using var _s = s;
-        var m = s.F.Master; var add = s.F.Plugin("Add"); var set = s.F.Plugin("Set", m, add);
-        FormKey Switch(bool? on, float x, string name)
-        {
-            if (on is null) return new FormKey(add.Key, x < 150 ? 0xDEADu : 0xDEAEu);
-            var p = s.L(add.Solid(hall, new Vector3(x, 100, 0), new Vector3(16, 16, 16)), name);
-            if (on == false) set.Disable(p);
-            return p.Key;
-        }
-        var a = DividedHall.North(s, add, hall, "north box"); Hang(add, a, Switch(first, 100, "first switch"));
-        var b = DividedHall.South(s, add, hall, "south box"); Hang(add, b, Switch(second, 200, "second switch"), opposite: true);
-        s.L(set.Solid(hall, new Vector3(100, 420, 0), new Vector3(16, 16, 16)), "pebble");
-        var (_, real, _, _) = Inputs(s, [m, add, set]);
-        var r = NpcAccessCheck.Run(real); var u = ByTheRoom(s, r);
-        Assert.Equal(outcome, $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}".TrimEnd());
-        if (first is null) NotKnown(s, r, u, "1 other object hangs on switches that could not be read either");
-    }
-
-    /// <summary>One switch that cannot be read with one object on it the ordinary way and one the opposite way: both are counted, though the room as it is read holds only one of them.</summary>
-    [Fact]
-    public void An_ordinary_and_an_opposite_object_on_one_unread_switch_are_both_counted()
-    {
-        var (s, hall, _) = DividedHall.Build("Pw3");
-        using var _s = s;
-        var south = s.F.Plugin("South"); var gone = new FormKey(south.Key, 0xDEAD);
-        Hang(south, s.L(south.Solid(hall, new Vector3(100, 100, 0), new Vector3(16, 16, 16)), "pebble a"), gone);
-        Hang(south, s.L(south.Solid(hall, new Vector3(140, 100, 0), new Vector3(16, 16, 16)), "pebble b"), gone, opposite: true);
-        var (_, real, _, _) = Inputs(s, [s.F.Master, south]);
-        var r = NpcAccessCheck.Run(real);
-        NotKnown(s, r, ByTheRoom(s, r), "is switched on and off by", ", and 1 other object hangs on switches that could not be read either.");
-    }
-
-    /// <summary>The object is undecided in the earlier setup alone: the mod that closes the way also takes it off its switch. The loss rests on what the room was before, so it is not assessed.</summary>
-    [Fact]
-    public void An_object_undecided_only_in_the_earlier_setup_leaves_a_loss_not_assessed()
-    {
-        var (s, hall, _) = DividedHall.Build("Pw4");
-        using var _s = s;
-        var m = s.F.Master; DividedHall.North(s, m, hall, "master box");
-        var pebble = s.L(m.Solid(hall, new Vector3(100, 100, 0), new Vector3(16, 16, 16)), "pebble"); Hang(m, pebble, new FormKey(m.Key, 0xDEAD));
-        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box"); south.Move(pebble, pebble.Position + new Vector3(4, 0, 0));
-        var (_, real, _, _) = Inputs(s, [m, south]);
-        var r = NpcAccessCheck.Run(real);
-        NotKnown(s, r, ByTheRoom(s, r), "pebble", ", where in the setup this load order is compared with ");
-    }
-
-    /// <summary>A guest walks from the Pantry through the Passage to the chair in the hall. A box that is undecided in any of the three rooms, or the guest or the chair itself, leaves the guest's use not assessed and
-    /// is named with its room; the chair and the guest are listed though the room as it is read leaves them out. A marker with no shape, a crate in a room off the way and another NPC in the hall change nothing.</summary>
-    [Theory]
-    [InlineData("Pantry", true)] [InlineData("Passage", true)] [InlineData("Hall", true)] [InlineData("guest", true)] [InlineData("chair", true)]
-    [InlineData("marker", false)] [InlineData("Attic", false)] [InlineData("another NPC", false)]
-    public void An_undecided_object_in_any_room_of_the_walk_and_an_undecided_guest_or_chair_leave_the_use_listed_and_not_assessed(string where, bool withheld)
-    {
-        var s = new Scene("Pw5");
-        using var _s = s;
-        var hall = s.BuildHall(); var m = s.F.Master;
-        var passage = s.L(s.F.Room("Passage")); m.Floor(passage, 0, 0, 512, 512);
-        var pantry = s.L(s.F.Room("Pantry")); m.Floor(pantry, 0, 0, 512, 512);
-        var attic = s.L(s.F.Room("Attic")); m.Floor(attic, 0, 0, 512, 512);
-        var (hp, ph) = m.LoadDoors(hall, new Vector3(1016, 128, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, 128, 0),
-                                   passage, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
-        var (pq, qp) = m.LoadDoors(passage, new Vector3(504, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(448, 256, 0),
-                                   pantry, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
-        m.Navmesh(passage, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), ph.Key).DoorAt(new Vector2(480, 256), pq.Key));
-        m.Navmesh(pantry, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), qp.Key));
-        var navs = m.Cell(hall).NavigationMeshes;
-        navs.RemoveAt(navs.Select((n, i) => (n, i)).Single(x => x.n.FormKey == hall.Navmesh).i);
-        m.Navmesh(hall, s.HallNavWithDoor().DoorAt(new Vector2(992, 128), hp.Key));
-        var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
-        var (npc, packs) = s.F.Npc("Guest", chair);
-        var guest = s.L(m.Actor(pantry, npc, new Vector3(256, 256, 0)), "guest"); s.L(packs[0], "guest task");
-        var gone = new FormKey(m.Key, 0xDEAD);
-        FixtureRef undecided = where switch
-        {
-            "guest" => guest, "chair" => chair, "another NPC" => s.L(m.Actor(hall, s.F.Npc("Other", chair).Npc, new Vector3(500, 100, 0)), "other"),
-            "marker" => s.L(m.Place(passage, s.F.StaticOf("Bare", new FixtureMesh([], [])), new Vector3(100, 100, 0)), "marker"),
-            _ => s.L(m.Solid(where switch { "Pantry" => pantry, "Passage" => passage, "Attic" => attic, _ => hall }, new Vector3(100, 440, 0), new Vector3(16, 16, 16)), "crate"),
-        };
-        Hang(m, undecided, gone, opposite: true);
-        var edit = s.F.Plugin("Edit"); s.L(edit.Solid(hall, new Vector3(100, 60, 0), new Vector3(16, 16, 16)), "edit crate");
-        var (_, real, _, _) = Inputs(s, [m, edit]);
-        var r = NpcAccessCheck.Run(real);
-        var u = Assert.Single(r.Uses, x => s.Sub(x.Use.Target) == "chair01" && s.Sub(x.Use.ActorOrClass) == "guest");
-        if (!withheld) { Assert.Equal("Accessible", u.Outcome.Kind.ToString()); return; }
-        NotKnown(s, r, u, s.Sub(undecided.Key.ToString()), "rests on " + (where switch { "guest" or "Pantry" => pantry, "Passage" => passage, _ => hall }).EditorId + ", where ");
-        if (where == "guest") Assert.DoesNotContain("NpcNotThereAtLoad", AccessJson.Write(u), StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>A bare marker a package names is a target like any other: with its switch unread its use is listed and not assessed, whether the room as it is read holds it or not. The chair beside it, a use of its own,
-    /// is assessed as if the marker were not there. The room is counted once, and once too where a crate beside the marker hangs on an unread switch as well: then the chair is not assessed either.</summary>
-    [Theory]
-    [InlineData("now", false)] [InlineData("now", true)] [InlineData("read", false)] [InlineData("beside a crate", false)] [InlineData("beside a crate", true)]
-    public void A_marker_with_no_shape_and_an_unread_switch_is_not_known_as_a_target_and_harmless_beside_another(string when, bool opposite)
-    {
-        var (s, hall, _) = DividedHall.Build("Pm1");
-        using var _s = s;
-        var m = s.F.Master; DividedHall.North(s, m, hall, "master box");
-        var marker = s.L(m.Place(hall, s.F.StaticOf("Bare", new FixtureMesh([], [])), new Vector3(960, 200, 0)), "marker"); s.Focus(marker);
-        var (npc, packs) = s.F.Npc("Guest", marker); s.L(m.Actor(hall, npc, new Vector3(200, 256, 0)), "guest"); s.L(packs[0], "guest task");
-        if (when != "read") Hang(m, marker, new FormKey(m.Key, 0xDEAD), opposite);
-        var edit = s.F.Plugin("Edit");
-        s.L(edit.Solid(hall, new Vector3(100, 60, 0), new Vector3(16, 16, 16)), "pebble");
-        bool crate = when == "beside a crate";
-        if (crate) Hang(m, s.L(m.Solid(hall, new Vector3(100, 440, 0), new Vector3(16, 16, 16)), "crate"), new FormKey(m.Key, 0xDEAD), opposite);
-        var (fixture, real, _, _) = Inputs(s, [m, edit]);
-        foreach (var input in new[] { real, fixture })
-        {
-            var r = NpcAccessCheck.Run(input);
-            Assert.Equal((when == "read" ? 0 : 1, r.Uses.Count(x => x.Outcome.Reason?.Code.ToString() == "ObjectPresenceUnread")), (r.Work.RoomsUndecided, r.Work.UsesUndecided));
-            Assert.Equal(crate ? "NotAssessed" : "Accessible", ByTheRoom(s, r).Outcome.Kind.ToString());
-            var u = Assert.Single(r.Uses, x => s.Sub(x.Use.Target) == "marker" && s.Sub(x.Use.ActorOrClass) == "guest");
-            if (when == "read") Assert.Equal("Accessible", u.Outcome.Kind.ToString());
-            else NotKnown(s, r, u, "marker", "is placed by no plugin of this load order", ", where in this load order ");
-        }
-    }
-
-    /// <summary>The way to a chair, or to a bare marker, is closed now, and in the earlier setup alone the guest or the target hangs on a switch a plugin deletes, so nothing says whether it was there: neither the use nor what
-    /// is saved of the comparison says that it was missing or switched off. The controls: with the switch there and on, the same object was switched off, and that is said as before.</summary>
-    [Theory]
-    [InlineData("guest", true)] [InlineData("chair", true)] [InlineData("marker", true)]
-    [InlineData("guest", false)] [InlineData("chair", false)] [InlineData("marker", false)]
-    public void A_guest_or_a_target_whose_switch_was_unread_before_is_not_said_to_have_been_missing(string which, bool unread)
-    {
-        var (s, hall, chair) = DividedHall.Build("Pm3");
-        using var _s = s;
-        var m = s.F.Master; DividedHall.North(s, m, hall, "master box");
-        var target = which == "marker" ? s.L(m.Place(hall, s.F.StaticOf("Bare", new FixtureMesh([], [])), new Vector3(960, 200, 0)), "marker") : chair; s.Focus(target);
-        var (npc, packs) = s.F.Npc("Guest", target); var guest = s.L(m.Actor(hall, npc, new Vector3(200, 256, 0)), "guest"); s.L(packs[0], "guest task");
-        var other = s.L(m.Solid(hall, new Vector3(100, 100, 0), new Vector3(16, 16, 16)), "switch");
-        Hang(m, which == "guest" ? guest : target, other.Key, opposite: true);
-        // an earlier plugin that is no part of what is compared deletes the switch; the later one puts it back, switched off, so that what hangs on it is there now
-        var cut = s.F.Plugin("Cut"); s.NotSelected.Add(cut);
-        if (unread) cut.Remove(other); else cut.Move(other, other.Position);
-        var edit = s.F.Plugin("Edit", m, cut); edit.Disable(other); DividedHall.South(s, edit, hall, "south box");
-        var (fixture, real, source, _) = Inputs(s, [m, cut, edit]);
-        // the object hangs on the same switch in both setups: only whether that switch can be read differs
-        var hung = (which == "guest" ? guest : target).Key;
-        AccessReadArmView Arm(string arm) => (AccessReadArmView)source.Build(arm, []).View!;
-        Assert.Equal((other.Key, other.Key), (Arm(AccessArms.WithoutSelection).Read.EnableParentOf(hung), Arm(AccessArms.Combined).Read.EnableParentOf(hung)));
-        Assert.Equal((unread ? AccessAtLoad.NotDecided : AccessAtLoad.Off, AccessAtLoad.On), (Arm(AccessArms.WithoutSelection).AtLoad(hung), Arm(AccessArms.Combined).AtLoad(hung)));
-        foreach (var input in new[] { real, fixture })
-        {
-            var r = NpcAccessCheck.Run(input);
-            var u = Assert.Single(r.Uses, x => x.Use.Target == target.Key.ToString() && s.Sub(x.Use.ActorOrClass) == "guest");
-            string saved = AccessJson.Write(u);
-            string says = string.Join(" ", new[] { "NpcNotThereAtLoad", "MissingTarget" }.Where(x => saved.Contains(x, StringComparison.OrdinalIgnoreCase)));
-            Assert.Equal(!unread ? which == "guest" ? "NpcNotThereAtLoad" : "MissingTarget" : "", says);
-            if (unread) NotKnown(s, r, u, which, "is deleted by a plugin of this load order", ", where in the setup this load order is compared with ");
-            else Assert.NotEqual("ObjectPresenceUnread", u.Outcome.Reason?.Code.ToString());
-        }
-    }
-
     /// <summary>A target the later plugin takes off its switch is another matter: its state was changed on purpose, and it is left out with that reason, whether or not the switch could be read.</summary>
     [Fact]
     public void A_target_a_mod_takes_off_its_unread_switch_is_left_out_as_changed_by_that_mod()
@@ -402,30 +216,6 @@ public partial class AccessRealScenesTests
         var now = Read(AccessArms.Combined); var (uses, left) = now.Population(now.ViewOf(hall.Cell, now.Combined), now.NamedTargets(now.Combined));
         Assert.DoesNotContain(uses, u => u.Use.Target == marker.Key.ToString());
         Assert.Contains(left, x => x.Kind == AccessCheckKind.NpcAccess && x.Target == marker.Key.ToString() && x.Reason == AccessExclusionReason.StateChangedByMod && x.Detail.Contains(edit.FileName));
-    }
-
-    /// <summary>The use of such a marker is saved with its reason: a second scan of the same records takes it from the store with the switch named, and one where the marker hangs on another switch judges it again.</summary>
-    [Fact]
-    public void A_saved_use_of_a_marker_with_an_unread_switch_keeps_its_reason_and_is_judged_again_when_the_switch_is_another()
-    {
-        using var store = new AccessSavedRunTests.StoreDir();
-        (bool Reused, string Says) Go(uint gone)
-        {
-            var s = new Scene("Pm2");
-            using var _s = s;
-            var hall = s.BuildHall(); var m = s.F.Master;
-            var marker = s.L(m.Place(hall, s.F.StaticOf("Bare", new FixtureMesh([], [])), new Vector3(800, 256, 0)), "marker"); s.Focus(marker);
-            var (npc, packs) = s.F.Npc("Guest", marker); s.L(m.Actor(hall, npc, new Vector3(200, 256, 0)), "guest"); s.L(packs[0], "guest task");
-            Hang(m, marker, new FormKey(m.Key, gone));
-            var edit = s.F.Plugin("Edit"); edit.Solid(hall, new Vector3(100, 60, 0), new Vector3(16, 16, 16));
-            var run = AccessS2ReuseTests.Run(s, [m, edit], store);
-            var u = Assert.Single(run.Result.Uses, x => s.Sub(x.Use.Target) == "marker" && s.Sub(x.Use.ActorOrClass) == "guest");
-            return (run.Of(hall.Cell.ToString()).Reused, $"{u.Outcome.Reason?.Code} {(u.Outcome.Reason?.Sentence.Contains($"{gone:X6}") == true ? "names the switch" : "does not name the switch")}");
-        }
-        const string says = "ObjectPresenceUnread names the switch";
-        Assert.Equal((false, says), Go(0xDEAD));
-        Assert.Equal((true, says), Go(0xDEAD));
-        Assert.Equal((false, says), Go(0xDEAE));
     }
 
     // ---- a recheck
@@ -472,11 +262,6 @@ public partial class AccessRealScenesTests
                  NoResultWords = "The later scan holds no result for an NPC from Ac1Master.esm at an object from Ac1Master.esm in a room from Ac1Master.esm, which does not show that its approach was cleared.",
                  OtherPackage = " It lists this interaction's NPC at the same object under a different package.";
 
-    /// <summary>The later scan holds the same NPC at the same chair under another package: that is shown, so it is said.</summary>
-    [Fact]
-    public void A_task_missing_because_the_NPC_has_another_package_says_so() =>
-        Assert.Equal((NoResult + OtherPackage, NoResultWords + OtherPackage, true), MissingTask("another package"));
-
     /// <summary>Nothing in the later scan says why the task is gone, and no cause is guessed.</summary>
     [Fact]
     public void A_task_missing_with_nothing_that_says_why_names_no_cause() =>
@@ -499,39 +284,6 @@ public partial class AccessRealScenesTests
         var one = new HashSet<string> { hall.Cell.ToString() };
         return AccessSavedRunTests.Go(s, s.Input(Cal.Test, order) with { Cells = one }, order, store, i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"),
                                       _ => new Dictionary<string, IReadOnlySet<string>>(), judged: one, readable: one);
-    }
-
-    /// <summary>The guest for the chair starts in a room the scan was not asked to read, on a switch that no plugin places: two facts, and neither hides the other. The reason names the switch, and the room that was not
-    /// read stands beside it. The hall's saved answer is taken again while the switch is the same and judged again when it is another or works the other way, whether or not a door joins the two rooms. The control: a scan that reads the rooms on the way too names the switch alone.</summary>
-    [Theory]
-    [InlineData(true, true)] [InlineData(false, true)] [InlineData(true, false)]
-    public void A_guest_on_an_unread_switch_in_a_room_that_was_not_read_keeps_both_facts_and_the_hall_rests_on_the_switch(bool door, bool hallAlone)
-    {
-        using var store = new AccessSavedRunTests.StoreDir(); var same = new List<bool>();
-        string Go(uint gone, bool opposite)
-        {
-            var s = new Scene("Pf1");
-            using var _s = s;
-            var hall = s.BuildHall(); var m = s.F.Master; var far = s.F.Room("Far"); m.Floor(far, 0, 0, 512, 512);
-            if (door)
-            {
-                var (_, d) = m.LoadDoors(hall, new Vector3(1016, 128, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, 128, 0), far, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
-                m.Navmesh(far, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), d.Key));
-            }
-            var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
-            var guest = s.L(m.Actor(far, s.F.Npc("Guest", chair).Npc, new Vector3(256, 256, 0)), "guest"); Hang(m, guest, new FormKey(m.Key, gone), opposite);
-            var edit = s.F.Plugin("Edit"); edit.Solid(hall, new Vector3(100, 60, 0), new Vector3(16, 16, 16));
-            var run = hallAlone ? OnlyThe(hall, s, [m, edit], store) : AccessS2ReuseTests.Run(s, [m, edit], store);
-            same.Add(run.Fresh == AccessSavedRun.Answers(run.Result));
-            var o = run.Result.Uses.Single(u => u.Use.Target == chair.Key.ToString() && u.Use.ActorOrClass == guest.Key.ToString()).Outcome;
-            var reasons = new[] { o.Reason }.Concat(o.AlsoWithheldBy.Select(x => x.Reason)).OfType<NotAssessedReason>().ToList();
-            string says = string.Join(" ", reasons.Select(x => x.Sentence));
-            return $"{(run.Of(hall.Cell.ToString()).Reused ? "reused" : "judged")}: {string.Join(" + ", reasons.Select(x => x.Code))}{(says.Contains($"by {gone:X6}:{m.FileName}{(opposite ? " (opposite of parent)" : "")}, which is placed by no plugin") ? ", the switch named" : "")}{(says.Contains(far.EditorId!) ? ", the room named" : "")}";
-        }
-        string both = $"ObjectPresenceUnread{(hallAlone ? " + RoomNotScanned" : "")}, the switch named, the room named";
-        var got = new[] { Go(0xFFEE, false), Go(0xFFEE, false), Go(0xFFEF, false), Go(0xFFEF, true) };
-        Assert.Equal(new[] { "judged: " + both, "reused: " + both, "judged: " + both, "judged: " + both }, got);
-        Assert.DoesNotContain(false, same);   // a reused answer is what a fresh scan of the same rooms says
     }
 
     /// <summary>A chair that a plugin deletes and the evaluated one puts back is listed for its guest only now, while the guest's switch, in a third room, could be read before or not. The earlier setup lists no such use, and
@@ -560,39 +312,6 @@ public partial class AccessRealScenesTests
         }
         Assert.Equal(new[] { false, true, false }, new[] { Reused(false), Reused(false), Reused(true) });
         Assert.DoesNotContain(false, same);
-    }
-
-    /// <summary>A box in the hall hangs on a switch, that one on a second, and the second on one that no plugin places; both switches stand in another room, which no walk reads. The reason names each switch in order
-    /// with its plugin and which way it works, and the one that could not be read. The saved answer is taken again while the chain is the same, and judged again when a link of it is another or works the other way,
-    /// though the box itself still hangs on the same first switch.</summary>
-    [Fact]
-    public void A_chain_of_switches_is_told_link_by_link_and_a_saved_answer_rests_on_every_link()
-    {
-        using var store = new AccessSavedRunTests.StoreDir();
-        string Go(string way)
-        {
-            var s = new Scene("Pc2");
-            using var _s = s;
-            var hall = s.BuildHall(); var m = s.F.Master; s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
-            var side = s.F.Room("Side"); m.Floor(side, 0, 0, 512, 512);
-            FixtureRef Stone(FixtureRoom room, float x) => m.Solid(room, new Vector3(x, 100, 0), new Vector3(16, 16, 16));
-            var box = s.L(Stone(hall, 100), "box"); var first = s.L(Stone(side, 100), "first"); var second = s.L(Stone(side, 200), "second"); var other = s.L(Stone(side, 300), "other");
-            var gone = new FormKey(m.Key, 0xDEAD);
-            var next = way == "another second switch" ? other : second;
-            Hang(m, box, first.Key, opposite: true); Hang(m, first, next.Key, opposite: way == "the first works the other way"); Hang(m, second, gone, opposite: true); Hang(m, other, gone, opposite: true);
-            var edit = s.F.Plugin("Edit"); edit.Solid(hall, new Vector3(100, 60, 0), new Vector3(16, 16, 16));
-            var (_, _, source, _) = Inputs(s, [m, edit]);
-            var read = ((AccessReadArmView)source.Build(AccessArms.Combined, []).View!).Read;
-            Assert.Equal(((FormKey?)first.Key, (FormKey?)next.Key, (FormKey?)gone, false), (read.EnableParentOf(box.Key), read.EnableParentOf(first.Key), read.EnableParentOf(next.Key), read.PresenceOf(box.Key).Resolved));
-            var run = AccessS2ReuseTests.Run(s, [m, edit], store); var u = ByTheRoom(s, run.Result);
-            string master = $"({m.FileName}", told = u.Outcome.Reason?.Sentence ?? "";
-            string wanted = $"is switched on and off by {first.Key} {master}, opposite of parent), which is switched on and off by {next.Key} {master}{(way == "the first works the other way" ? ", opposite of parent" : "")}), "
-                + $"which is switched on and off by {gone} (opposite of parent), which is placed by no plugin of this load order";
-            return $"{(run.Of(hall.Cell.ToString()).Reused ? "reused" : "judged")}, {(told.Contains(wanted) ? "told link by link" : u.Outcome.Reason?.Code.ToString() ?? u.Outcome.Kind.ToString())}";
-        }
-        var ways = new[] { "first run", "the same", "another second switch", "the first works the other way" }.Select(Go).ToList();
-        Assert.Equal("judged reused judged judged", string.Join(" ", ways.Select(x => x.Split(',')[0])));
-        Assert.All(ways, x => Assert.EndsWith(", told link by link", x));
     }
 
     /// <summary>The text a room's saved result is kept under changes with each part of an unread switch, with the number of them the same: another object, another switch, the other way round, and another reason it

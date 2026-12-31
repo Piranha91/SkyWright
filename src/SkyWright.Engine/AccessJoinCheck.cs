@@ -68,10 +68,6 @@ public static class AccessJoinCheck
             string line = r.Kind == AccessCheckKind.NpcAccess ? "npcCoverage" : "playerCoverage"; lines[line] = own["coverage"];
             if (Miscounted(own["coverage"], own["uses"]!.AsArray()) is { } wrong) return $"the {Name(r.Kind)}'s own result {wrong}";
         }
-        // a version that did not keep the interactions clear inside their room apart says nothing of them; what is shown is this version's, which has them
-        if (writer != AccessWriter.Same)
-            foreach (var (g, w) in Views(got["join"]!).Zip(Views(want["join"]!)))
-                if (!g.AsObject().ContainsKey(InRoomList)) w.AsObject().Remove(InRoomList);
         if (Differs(got, want, "", "the joined file", null, sources) is { } d) return d;
         foreach (var (g, w) in Views(got["join"]!).Zip(Views(want["join"]!)))
         {
@@ -84,14 +80,6 @@ public static class AccessJoinCheck
         }
         return writer == AccessWriter.Same && !JsonNode.DeepEquals(got, want) ? OtherSentence : null;
     }
-
-    const string InRoomList = "clearInRoom";
-
-    /// <summary>Said where a joined file does not say which clear interactions are clear inside their room only.</summary>
-    public const string InRoomNotRecorded = "These results do not record whether another NPC's walk is open or blocked beside the interactions they call clear, so SkyWright hid the NPC and player access findings. Scan the same mods again.";
-
-    /// <summary>Whether a view with the NPC check in it lacks that list, which is never read as none.</summary>
-    public static bool LacksInRoom(AccessJoinResult j) => j.ClearInRoom is null && j.Checks.Contains(AccessCheckKind.NpcAccess) || j.CheckViews.Any(LacksInRoom);
 
     const string OtherSentence = "a sentence in it is not the one this version writes for the same results";
 

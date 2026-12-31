@@ -11,31 +11,6 @@ public sealed record AccessImpactWords(string Target, string Place, string Who, 
 /// <summary>A sentence about one use, by its key (<see cref="AccessIdentity.Use"/>).</summary>
 public sealed record AccessNotLostWords(string Use, string Words);
 
-/// <summary>An interaction that is clear for the NPCs of its room only. <paramref name="Open"/> and <paramref name="Blocked"/>: the named NPCs who start elsewhere and whose walk there could not be judged, or was measured and is blocked;
-/// <paramref name="OpenBefore"/>: those of the blocked whose walk was open in the load order it was compared with. <paramref name="Words"/>: for whom it is clear, and what is known of each of these walks.</summary>
-public sealed record AccessClearInRoom(AccessUse Use, string Cell, IReadOnlyList<string> Open, IReadOnlyList<string> Blocked, IReadOnlyList<string> OpenBefore, string Words)
-{
-    /// <summary>The object's name as the check saved it, for a scan whose own names lack the object; null: the check saved none.</summary>
-    public string? TargetName { get; init; }
-
-    /// <summary>That the records identify a person as a user whose way there was not judged, or, where the check started from no NPC for it, that whom they send there was not read in full; null for any other.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessUsersKind? Users { get; init; }
-
-    /// <summary>The users by the records who start in its room and did not get there (<see cref="AccessUseResult.UsersNotReaching"/>); null: none.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<string>? NotReaching { get; init; }
-
-    /// <summary>Whether an NPC's walk there is not known: one named for it, a person the records send, or whoever that is.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => Open.Count > 0 || Users is not null || NotReaching is not null;
-
-    /// <summary>The interaction as it stands, or null where it is a full clearance or none.</summary>
-    internal static AccessClearInRoom? Of(AccessUseResult u, AccessWords words)
-    {
-        var said = AccessStanding.Said(u with { NamedElsewhere = [.. u.NamedElsewhere.Select(words.FromItsRoom)] }); if (said.Count == 0) return null;
-        IReadOnlyList<string> Who(Func<AccessNamedElsewhere, bool> which) => [.. said.Select(s => s.About).OfType<AccessNamedElsewhere>().Where(which).Select(n => AccessIdentity.Key(n.Actor, "named NPC"))];
-        return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said)) { TargetName = u.TargetName, Users = u.Outcome.UsersNotJudged is null ? null : u.Users?.Kind ?? AccessUsersKind.NotRead, NotReaching = u.UsersNotReaching?.Select(p => p.Actor).ToList() };
-    }
-}
-
 /// <summary>The sentences of a whole view: its warnings and interactions, the interactions still clear, and those not settled.</summary>
 public sealed record AccessViewWords(string Warnings, string KeepAccess, string NotSettled)
 {
@@ -236,7 +211,6 @@ public sealed class AccessWords
         foreach (var s in bySetup.Where(s => s.Kind == AccessOutcomeKind.Accessible))
             foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
                 notes.Add(s.Move == AccessMove.Jump ? $"With {c.Label ?? c.Subject} the player gets there by a jump." : $"With {c.Label ?? c.Subject} the approach is clear.");
-        if ((o.TiedToNobody ?? o.UsersNotJudged) is { Length: > 0 } whose) notes.Add(_names.Plain(whose));
         foreach (var b in beside ?? []) notes.Add(_names.Plain(b));
         if (listedUnder > 1) notes.Add($"Listed under {listedUnder} changes and counted once.");
         return notes.Distinct(StringComparer.Ordinal).ToList();
@@ -441,69 +415,17 @@ public sealed class AccessWords
     public static AccessViewWords View(AccessJoinResult j)
     {
         var parts = new List<string>();
-        // an interaction with a limit is counted apart, once, as AccessStanding counts it: with the open walks, else with the users not judged or not shown to get there, else with the blocked walks
-        var openWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count > 0).ToList(); var blockedWalk = (j.ClearInRoom ?? []).Where(c => c.Open.Count == 0 && c.Blocked.Count > 0 && c.Users is null && c.NotReaching is null).ToList();
-        var users = (j.ClearInRoom ?? []).Except(openWalk).Except(blockedWalk).ToList(); int inRoom = openWalk.Count + blockedWalk.Count + users.Count;
-        if (j.Totals.NpcAccessible is { } npc && (npc > inRoom || inRoom == 0)) parts.Add(N(npc - inRoom, "NPC interaction"));
+        if (j.Totals.NpcAccessible is { } npc) parts.Add(N(npc, "NPC interaction"));
         if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
         // the groups are those of each interaction's first reason
         bool further = j.NotSettled.Any(u => AccessReasons.Of(u.Outcome).Count > 1);
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
-                   KeepAccess(),
+                   parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}{string.Concat(j.WithoutNumber.Select(w => "; " + w))}.",
                    open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, further ? "main reason" : "reason")} listed with {(open == 1 ? "it" : "them")}.{(further ? " Any further reason is listed with its object." : "")}")
         {
             OnlyCreatures = j.OnlyCreatures.Count is > 0 and var theirs ? $"{N(theirs, "interaction")} {(theirs == 1 ? "is" : "are")} in none of these numbers: the records identify only animals or monsters as {(theirs == 1 ? "its users" : "their users")}." : null,
         };
-
-        // with no full clearance to open the line, what became of a check without a number stands in a sentence of its own
-        string KeepAccess()
-        {
-            string clear = parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}{string.Concat(j.WithoutNumber.Select(w => "; " + w))}.";
-            bool other = j.Totals.NpcAccessible > inRoom;
-            string first = InRoomOnly(openWalk, true, other), second = InRoomOnly(blockedWalk, false, other || first.Length > 0);
-            return string.Join(" ", new[] { clear, first, second, UsersNotJudged(users, other || first.Length + second.Length > 0) }.Concat(parts.Count == 0 && inRoom > 0 ? j.WithoutNumber.Select(w => Cap(w) + ".") : []).Where(x => x.Length > 0));
-        }
-    }
-
-    // ---- clear inside its room ---------------------------------------------------------------------------------------------
-
-    const string TheNamedWalk = "the walk of an NPC who owns the object or is named for it";
-
-    /// <summary>How many are clear inside their room only, for one of the two reasons; empty for none.</summary>
-    static string InRoomOnly(IReadOnlyList<AccessClearInRoom> its, bool open, bool other)
-    {
-        int n = its.Count, blocked = its.Count(c => c.Blocked.Count > 0), before = its.Count(c => c.OpenBefore.Count > 0);
-        if (n == 0) return "";
-        const string compared = "open in the load order it was compared with";
-        string For(int some) => n == 1 ? "" : some == n ? "for all of them " : $"for {some} of them ";
-        string also = open ? blocked == 0 ? "" : $" ({For(blocked)}the walk of another such NPC is blocked{(before == 0 ? "" : before == blocked ? $" and was {compared}" : $", and for {before} of those it was {compared}")})"
-                           : before == 0 ? "" : $" ({For(before)}that walk was {compared})";
-        return $"{n} {(other ? "other " : "")}NPC interaction{(n == 1 ? " was" : "s were")} measured clear inside {(n == 1 ? "its" : "their")} room, while {TheNamedWalk} {(open ? "could not be judged" : "is blocked")}{also}; "
-            + $"{(n == 1 ? "it" : "each")} is listed with that NPC{(open ? " and the reason" : "")}.";
-    }
-
-    const string NotChecked = "a person the records identify as a user was not checked or whom they send there was not read in full", NotShown = "no way was confirmed for a user who starts in the room";
-
-    /// <summary>How many are clear for some who start in the room or come in by a door, while whom the records send there was not judged, or did not get there; empty for none.</summary>
-    static string UsersNotJudged(IReadOnlyList<AccessClearInRoom> its, bool other) => its.Count is not (> 0 and var n) ? "" :
-        $"{n} {(other ? "other " : "")}NPC interaction{(n == 1 ? " was" : "s were")} measured clear from the starts in {(n == 1 ? "its" : "their")} room, while {string.Join(", or ", new[] { its.Any(c => c.Users is not null) ? NotChecked : "", its.Any(c => c.NotReaching is not null) ? NotShown : "" }.Where(x => x.Length > 0))}; {(n == 1 ? "it" : "each")} is listed with that limit.";
-
-    internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) => _names.FromItsRoom(walk);
-
-    /// <summary>For whom an interaction is clear and what is known of each named NPC's walk, as a modder reads it.</summary>
-    internal string InRoomOnly(IReadOnlyList<(string Text, AccessNamedElsewhere? About)> said) => string.Join(" ", said.Select(s => s.About is { } npc ? _names.PlainAbout(s.Text, npc) : _names.Plain(s.Text)));
-
-    /// <summary>What stands behind an answer that the way is open again, or was measured open (<paramref name="state"/>): the answer is that of the room's NPCs, so a named NPC's walk that is open or blocked in the later scan is said with it. Empty where there is none.</summary>
-    internal string AlsoInRoomOnly(AccessUseResult? now, AccessMemberState state) =>
-        now is not null && state is (AccessMemberState.ClearAgain or AccessMemberState.NotMeasured) && AccessClearInRoom.Of(now, this) is { } only ? " " + only.Words : "";
-
-    /// <summary>The limit of a warning's interactions that are clear again: of its <paramref name="all"/>, those of <paramref name="now"/> are clear inside their room only, each for what its later result says beside it.</summary>
-    internal static string AgainInRoomOnly(IReadOnlyList<AccessUseResult> now, int all)
-    {
-        int n = now.Count; if (n == 0) return "";
-        var why = new[] { now.Any(u => u.NamedElsewhere.Any(w => w.IsSaid)) ? $"{TheNamedWalk} could not be judged or is blocked" : "", now.Any(u => u.Outcome.UsersNotJudged is not null) ? NotChecked : "", now.Any(u => u.UsersNotReaching is not null) ? NotShown : "" };
-        return $" {(all == 1 ? "It is" : $"{n} of them {(n == 1 ? "is" : "are")}")} clear inside {(n == 1 ? "its" : "their")} room only: {string.Join(", or ", why.Where(w => w.Length > 0))}, as said with {(n == 1 ? "the interaction" : "each")}.";
     }
 
     // ---- not settled -------------------------------------------------------------------------------------------------------

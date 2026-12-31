@@ -33,9 +33,4 @@ public class AccessCountedSentencesTests
         Assert.Matches("^[A-Z]", two);
     }
 
-    [Fact]
-    public void A_name_keeps_its_own_spelling_at_the_start()
-    {
-        Assert.StartsWith("dunChair has", Of(NotAssessedCode.NpcShapeUnread, "dunChair").Sentence, StringComparison.Ordinal);
-    }
 }

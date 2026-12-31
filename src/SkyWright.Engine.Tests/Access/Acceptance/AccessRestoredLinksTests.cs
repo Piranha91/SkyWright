@@ -56,39 +56,11 @@ public class AccessRestoredLinksTests
         var (s, hall, chair, cut, _, east, source, target) = TwoNavmeshes(fromCellar ? "Rl2" : "Rl1", fromCellar);
         using var _s = s;
         var r = AccessJson.Read<AccessCheckResult>(AccessJson.Write(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, cut]))));
-        var u = r.Uses.Single(x => x.Use.Target == chair.Key.ToString() && x.Use.OriginOrPackage is not null);
+        var u = r.Uses.Single(x => x.Use.Target == chair.Key.ToString());
         Assert.Equal(AccessOutcomeKind.Lost, u.Outcome.Kind);
         var repair = Assert.Single(u.Repairs, x => x.Strength == RepairStrength.Proved);
         Assert.Equal([AccessConnections.NavmeshLink(hall.Navmesh.ToString(), east, target, source).Key],
                      repair.Restores.Where(x => x.Kind == AccessConnectionKind.NavmeshLink).Select(x => x.Key));
-    }
-
-    /// <summary>The hall's own navmesh is cut in two by the mod and the target lies behind a load door: the hall's edges are the repair's.</summary>
-    [Fact]
-    public void A_way_cut_before_a_load_door_saves_the_edges_restored_in_the_room_before_it()
-    {
-        var s = new Scene("Rl3");
-        using var _s = s;
-        var hall = s.BuildHall();
-        var m = s.F.Master;
-        var cellar = s.L(s.F.Room("Cellar"));
-        m.Floor(cellar, 0, 0, 512, 512);
-        var (hs, cs) = m.LoadDoors(hall, new Vector3(1016, 128, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, 128, 0),
-                                   cellar, new Vector3(256, 8, 0), Scene.FacingYaw(new Vector2(0, 1)), new Vector3(256, 64, 0));
-        m.Navmesh(cellar, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(256, 32), cs.Key));
-        m.Cell(hall).NavigationMeshes.Clear();
-        m.Navmesh(hall, s.HallNavWithDoor().DoorAt(new Vector2(992, 128), hs.Key));
-        var chair = s.L(m.Place(cellar, s.F.Chair(), new Vector3(256, 440, 0), MathF.PI), "chair");
-        s.Focus(chair);
-        var (npc, packs) = s.F.Npc("Guest", chair);
-        s.L(packs[0], "guest task"); s.L(m.Actor(hall, npc, new Vector3(256, 256, 0)), "guest");
-        var cut = s.F.Plugin("Cut");
-        cut.Navmesh(hall, s.HallNavWithDoor((x, _) => x is > 512 and < 576).DoorAt(new Vector2(992, 128), hs.Key));
-        var u = NpcAccessCheck.Run(s.Input(Cal.Test, [m, cut])).Uses.Single(x => x.Use.Target == chair.Key.ToString() && x.Use.OriginOrPackage is not null);
-        Assert.Equal((AccessOutcomeKind.Lost, AccessStep.Start), (u.Outcome.Kind, u.Outcome.Step));
-        var restores = Assert.Single(u.Repairs, x => x.Strength == RepairStrength.Proved).Restores;
-        Assert.NotEmpty(restores);
-        Assert.All(restores, x => Assert.Equal((AccessConnectionKind.NavmeshEdge, hall.Navmesh.ToString()), (x.Kind, x.Record)));
     }
 
     /// <summary>What the saved file gained: one kind of connection. A file from before it, or a repair with no such link, reads as before.</summary>

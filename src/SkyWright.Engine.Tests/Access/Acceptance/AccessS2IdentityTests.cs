@@ -58,34 +58,6 @@ public class AccessS2IdentityTests
         s.Sub(AccessArmCompare.UseInputs(read, read.NamedTargets(set), set)(read.ViewOf(room.Cell, set).Of(chair.Key)!) ?? "none");
 
     [Fact]
-    public void Two_packages_with_one_name_on_one_chair_are_two_identities_through_the_reader_the_check_and_a_save_and_load()
-    {
-        // The master's cook has a package naming chair01; Guests gives the cook a second package with the same editor id,
-        // naming the same chair.
-        var s = new Scene("S2i1");
-        using var _s = s;
-        var hall = s.BuildHall();
-        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
-        s.Focus(chair);
-        var (cook, packs) = s.F.Npc("Cook", chair);
-        s.L(s.F.Master.Actor(hall, cook, new Vector3(256, 256, 0)), "cook");
-        s.L(packs[0], "first task");
-        var guests = s.F.Plugin("Guests");
-        var second = Package(guests, guests.NewKey(), s.F.Master.Mod.Packages.Single(p => p.FormKey == packs[0]).EditorID!, chair);
-        s.L(second.FormKey, "second task");
-        Packages(s, guests, cook, packs[0], second.FormKey);
-        var read = Walk(s, [s.F.Master, guests]);
-        var reader = Named(s, read, read.Combined, hall, chair);
-        var run = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, guests]));
-        var mine = run.Uses.Where(u => u.Use.OriginOrPackage is not null).ToList();
-        string check = string.Concat(mine.Select(u => $"  {Id(s, u.Use)} named {s.Sub(u.OriginName ?? "nothing")}\n").Order(StringComparer.Ordinal));
-        var back = AccessJson.Read<List<AccessUseResult>>(AccessJson.Write(mine));
-        string loaded = string.Concat(back.Select(u => $"  {Id(s, u.Use)} named {s.Sub(u.OriginName ?? "nothing")}\n").Order(StringComparer.Ordinal));
-        const string both = "  NPC-ACCESS|sit|chair01|cook|first task named S2i1CookUse0\n  NPC-ACCESS|sit|chair01|cook|second task named S2i1CookUse0\n";
-        Assert.Equal("reader\n" + both + "check\n" + both + "saved and loaded\n" + both, "reader\n" + reader + "check\n" + check + "saved and loaded\n" + loaded);
-    }
-
-    [Fact]
     public void Switching_the_package_without_changing_its_name_changes_the_identity_and_a_rename_changes_only_the_text()
     {
         // The master's cook has a package naming chair01. Swap gives the cook another package with the same editor id and the

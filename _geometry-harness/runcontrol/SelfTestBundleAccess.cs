@@ -16,24 +16,18 @@ public static partial class SelfTestFinalize
         AccessEarlierCases(ka);
         PlainScanCase(ka);
         OtherRegistryCase();
-        foreach (string walk in new[] { "open", "blocked", "clear" }) NamedWalkCase(ka, walk);
-        foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm", "000007:Base.esm" }) PlayerCase(ka, actor);
-        foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm" }) PlayersOwnCase(ka, actor);
+        ClearCase(ka);
         ClaimsCase(ka);
         ClaimsFormatCase(ka);
     }
 
-    // The player is two records of Skyrim.esm and no other plugin's record of the same number (AccessPlayer): the game's own name for the player is not looked up, an NPC's is.
-    static void PlayerCase(PyDict ka, string actor) => Case($"names: {actor}, named beside an interaction that works, is {(actor.EndsWith("Skyrim.esm", StringComparison.Ordinal) ? "not looked up: it is the player" : "looked up: it is an NPC")}", () => AccessBundle(ka, dir =>
-        Same("whether its name is asked for", NamesEnrichment.AccessKeys(PyJson.Loads(ClearBeside(File.ReadAllText(Directory.EnumerateFiles(dir, "npc-access.json", SearchOption.AllDirectories).Single()), [(actor, "Someone (" + actor + ")", null, null)]))).Contains(actor).ToString(), (!actor.EndsWith("Skyrim.esm", StringComparison.Ordinal)).ToString())));
-
-    // An object only the player owns: the player is no NPC and has no walk, so the interaction is a full clearance. No name is looked up for a row, and there is none.
-    static void PlayersOwnCase(PyDict ka, string actor) => Case($"bundle: an interaction that works and has {actor}, the player, beside it is a full clearance: no row, and no name looked up for one", () => AccessBundle(ka, dir =>
+    // An interaction that works is counted and has no row, so no name of it is looked up.
+    static void ClearCase(PyDict ka) => Case("bundle: an interaction that works is counted, and no name is looked up for it", () => AccessBundle(ka, dir =>
     {
         string asked = string.Join("; ", Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "enrichment", "names", "names.json"))).Get("access")).Select(p => p.Key));
         if (AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel)).Saved is not { } saved) return "the joined file does not read back";
-        return Same("the names read for the access sentences", asked, "") ?? Same("the rows clear inside their room only", saved.Join.ClearInRoom.Count.ToString(), "0") ?? Same("the headline", saved.Join.Words!.KeepAccess.Split(';')[0], "The approach was measured clear for 1 NPC interaction");
-    }, npc: made => ClearBeside(made, [(actor, "Player (" + actor + ")", null, null)])));
+        return Same("the names read for the access sentences", asked, "") ?? Same("the headline", saved.Join.Words!.KeepAccess.Split(';')[0], "The approach was measured clear for 1 NPC interaction");
+    }, npc: Clear));
 
     // The limits of the whole result are in the joined file and in what verify-bundle says beside the counts, each once.
     static void ClaimsCase(PyDict ka) => Case("bundle: the pace the results speak for is said once beside the counts", () => AccessBundle(ka, dir =>
@@ -67,30 +61,15 @@ public static partial class SelfTestFinalize
         return null;
     }, npc: WithLimits));
 
-    static string WithLimits(string made) => AccessJson.Write(AccessJson.Read<AccessCheckResult>(ClearBeside(made, [])) is var r ? r! with { PaceClaim = AccessSentences.NpcPace } : null!);
+    static string WithLimits(string made) => AccessJson.Write(AccessJson.Read<AccessCheckResult>(Clear(made)) is var r ? r! with { PaceClaim = AccessSentences.NpcPace } : null!);
 
-    // A result whose one interaction works for its room, with these NPCs named for it.
-    static string ClearBeside(string made, (string Actor, string Name, string? From, AccessOutcomeKind? Outcome)[] named)
+    // A result whose one interaction works.
+    static string Clear(string made)
     {
         var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", "000D01:Base.esm", AccessActors.NpcsInRoom);
         return AccessJson.Write(AccessJson.Read<AccessCheckResult>(made)! with { Uses = [new(use, "000C02:Base.esm", new(AccessOutcomeKind.Accessible, AccessStep.Completion), [], [], [], null, "self-test", [])
-            { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection), Now = new(NpcAccessState.Accessible, NpcAccessReason.Clear, NpcAccessWords.Of(NpcAccessReason.Clear)), NamedElsewhere = [.. named.Select(n => new AccessNamedElsewhere(n.Actor, n.Name, use.Action, use.Target, n.From, false, null, n.Outcome, null))] }] });
+            { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection), Now = new(NpcAccessState.Accessible, NpcAccessReason.Clear, NpcAccessWords.Of(NpcAccessReason.Clear)) }] });
     }
-
-    // The one interaction is clear for its room, so nothing else of the result has its object, its room, the named NPC or the room that NPC starts in: its row says all four, unless every named walk gets there.
-    static void NamedWalkCase(PyDict ka, string walk) => Case($"bundle: the names of a named NPC's walk that is {walk} are {(walk == "clear" ? "not asked for, as no row says it" : "read, with its start and the interaction it is said with")}", () => AccessBundle(ka, dir =>
-    {
-        if (D(PyJson.LoadEvalFile(Path.Combine(dir, "manifest.json"))) is var manifest && !Ev.Str(Ev.OrEmpty(Ev.OrEmpty(manifest.Get("enrichmentStatus")).Get("names")).Get("status")).Equals("enriched", StringComparison.Ordinal)) return "the names step did not read all its records";
-        string asked = string.Join("; ", Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "enrichment", "names", "names.json"))).Get("access")).Select(p => $"{p.Key} {Ev.Str(Ev.G(p.Value, "name") ?? "-")}"));
-        if (AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel)).Saved is not { } saved) return "the joined file does not read back";
-        string row = saved.Join.ClearInRoom is [var only] ? only.Words : "";
-        const string named = "Accessible in this room. An actor is named for Rock (renamed). The walk of An actor from Cell One ";
-        return Same("the names read for the access sentences", asked, walk == "clear" ? "" : "000C01:Base.esm Cell One; 000C02:Base.esm -; 000D01:Base.esm Rock (renamed); 000D05:Base.esm An actor")
-            ?? Same("the row", row, walk switch { "clear" => "", "open" => named + "was not checked, because the scan has no answer for it.",
-                _ => named + "was measured and is blocked, and was already blocked before these mods." });
-    }, npc: made => ClearBeside(made, [("000D05:Base.esm", "AnActor (000104:Base.esm)", "CellOne (000C01:Base.esm)", walk switch { "open" => null, "blocked" => AccessOutcomeKind.AlreadyOutOfReachBefore, _ => AccessOutcomeKind.Accessible }),
-        // the player beside an NPC whose walk is said has no walk, so the row says nothing of the player
-        .. walk == "open" ? [("000007:Skyrim.esm", "Player (000007:Skyrim.esm)", (string?)null, (AccessOutcomeKind?)null)] : Array.Empty<(string, string, string?, AccessOutcomeKind?)>()])));
 
     // The whole bundle command over a run whose NPC access check completed: the known answers' run, with its switch check made
     // that check. The names step and the join both run, and the joined file's sentences use the names just read.

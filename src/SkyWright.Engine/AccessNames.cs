@@ -123,10 +123,6 @@ public sealed class AccessNames
     /// <summary>A reason's sentence as a modder reads it.</summary>
     public string Plain(NotAssessedReason why) => Plain(why.Sentence, why);
 
-    /// <summary>A sentence about a named NPC: the check writes the NPC with the id of its base record, and the scan saves its name under the placed reference, so that name is taken first.</summary>
-    public string PlainAbout(string text, AccessNamedElsewhere about) =>
-        Plain(HasName(about.Actor) ? text.Replace(about.Name, _records[about.Actor.Trim()].Name!.Trim(), StringComparison.Ordinal) : text, about.Why, about.Name);
-
     /// <summary>The reason to say where it speaks of one known room, <paramref name="cell"/>: a check saves a room in a reason by its editor id alone (<paramref name="savedAs"/>), and a place or start that is this very id is called by the room's name.
     /// Another room, and a room without a name in the game, stay as they are saved; so does <paramref name="why"/> itself.</summary>
     internal NotAssessedReason InRoom(NotAssessedReason why, string? savedAs, string cell)
@@ -134,15 +130,6 @@ public sealed class AccessNames
         bool Its(KeyValuePair<string, string> p) => p.Key is "place" or "start" && p.Value == savedAs;
         return string.IsNullOrWhiteSpace(savedAs) || !HasName(cell) || !why.Parts.Any(Its) ? why : NotAssessedReason.Of(why.Code, [.. why.Parts.Select(p => (p.Key, Its(p) ? Place(cell) : p.Value))]);
     }
-
-    static Match? Room(string? startsIn) => startsIn is not null && IdAndKey.Match(startsIn) is { Success: true } m && m.Length == startsIn.Length ? m : null;
-
-    /// <summary>The key of the room a named NPC starts in, from the text its start is saved as ("editor id (form key)"); null for outdoors, or where it was saved without a key.</summary>
-    public static string? RoomOf(string? startsIn) => Room(startsIn)?.Groups["key"].Value;
-
-    /// <summary>A named NPC's walk to say, whose reason calls the room it starts in as the start itself is called: the check saves that start as "editor id (form key)".</summary>
-    internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) =>
-        walk.Why is { } why && Room(walk.StartsIn) is { } m ? walk with { Why = InRoom(why, m.Groups["id"].Value, m.Groups["key"].Value) } : walk;
 
     /// <summary>As <see cref="Plain(string)"/>, for a text about <paramref name="why"/> or about a use by <paramref name="actor"/>: an NPC whose key stands alone there is called an NPC from the plugin that adds it, and no object.</summary>
     public string Plain(string text, NotAssessedReason? why, string? actor = null)

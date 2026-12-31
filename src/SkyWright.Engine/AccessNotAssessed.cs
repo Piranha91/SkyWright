@@ -322,28 +322,6 @@ public static class AccessSentences
         };
     }
 
-    /// <summary>Beside a clear way: the users by the records who start in the object's own room and did not get there, one sentence for each way they fell short. A starting point that a levelled list may fill is no certain NPC; that no way was found is no
-    /// claim that one is blocked, and a way that only the pass which resolves every unknown in favour of access found is said as that. A starting point is named by its reference.</summary>
-    public static IEnumerable<string> UsersNotReaching(IReadOnlyList<AccessUserNotReaching> them, string target) =>
-        them.GroupBy(p => (Listed: p.Fill == AccessStartFill.LevelledList, How: p.Gap switch
-            {
-                AccessStartGap.NoPlace => $"no usable starting point was found there, so no way to {target} was measured from it",
-                AccessStartGap.NoPlaceForSure => $"the check found a usable starting point there only when it treated uncertain places as open, so no way to {target} was confirmed from it",
-                AccessStartGap.NoWayFound => $"no way to {target} was found from there",
-                AccessStartGap.NotAtTheObject => $"the way found from there ends near {target}, with the last step not confirmed",
-                AccessStartGap.InOneDoorPosition => $"the check found a way to {target} from there with the doors in one position, but could not confirm one for every position the doors might be in after loading",
-                AccessStartGap.HangsOnDoor => $"the check could not confirm a way to {target} from there for every position the doors might be in after loading",
-                _ => $"the check found a way to {target} from there only when it treated uncertain passages as open",
-            })).Select(g =>
-        {
-            int n = g.Count(); var names = g.Select(p => p.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(); string many = n.ToString(System.Globalization.CultureInfo.InvariantCulture); bool named = names.Count == n && n <= 3;
-            string where = string.Join(" and ", g.Select(p => AccessNames.Reference(p.Actor) ?? p.Actor).Order(StringComparer.Ordinal));
-            string who = g.Key.Listed ? $"The records send whoever a levelled list may place at {where} in this room to {target}, and"
-                : n == 1 ? $"The records identify {names[0]} as a user of {target}. {names[0]} starts in this room, and"
-                : $"The records identify {(named ? $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}" : $"{many} NPCs who start in this room")} as users of {target}. {(named ? "They start in this room, and" : "For each of them,")}";
-            return $"{who} {g.Key.How}.";
-        });
-
     /// <summary>What is said beside an outcome for something whose users were read and are none.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",
@@ -360,51 +338,6 @@ public static class AccessSentences
     /// and useS2b).</summary>
     public const string LabSideEntries =
         "with both side entries allowed and the same box, the player sat down from the west and the NPC came in from the east";
-
-    /// <summary>What the lab saw with the chair enclosed on every side.</summary>
-    public const string LabEnclosure =
-        "inside a 370 by 370 unit box enclosing it the player was offered no use on four approaches and the NPC had not sat down after 30 seconds";
-
-    /// <summary>What a result covers whose only starts are doors NPCs come in by.</summary>
-    public static AccessSentence CoversFromDoors(string doors, string target) => new(
-        $"This covers the walk to {target} from where NPCs come in through {doors}, and no more.",
-        "Whether a certain NPC comes in there depends on that NPC's own way to the door.");
-
-    /// <summary>A start that reaches the target with an unsettled door in one of its positions and is not proved in all of them: neither counted nor denied.</summary>
-    public static AccessSentence StartsPastDoor(string starts, string target, string door, string mod, int others) => new(
-        $"The check proved a way to {target} from {starts} with {door} from {mod}{(others == 0 ? "" : others == 1 ? " and 1 other door" : $" and {others} other doors")} in one position, but not in every position.",
-        $"Where {(others == 0 ? "the door stands" : "these doors stand")} after a load is not settled, so that way is not counted.");
-
-    /// <summary>Beside a clear way with a start no way was confirmed from, where the doors were judged as first taken and all in every position at once: that is not every combination, and no door is known to matter.</summary>
-    public static string DoorsNotInEveryCombination(int doors, string target) => doors == 1
-        ? $"The check read 1 door whose position after loading is not settled. It tested it in one position, and in a layout with every position occupied at once. Another position might allow a route to {target} from the starting points not shown to reach it."
-        : $"The check read {doors} doors whose position after loading is not settled. It tested them in one position each, and in a layout with every position occupied at once. Other combinations might allow a route to {target} from the starting points not shown to reach it.";
-
-    /// <summary>For a loss whose repairs are not the same in every position of an unsettled door: a repair that one position alone gave is not listed.</summary>
-    public static AccessSentence RepairPastDoor(string door, string mod, int others) => new(
-        $"Which changes would open the way depends on {door} from {mod}{(others == 0 ? "" : others == 1 ? " and 1 other door" : $" and {others} other doors")}: a change found to open it with {(others == 0 ? "the door" : "them")} in one position was not found to open it in every position.",
-        $"Where {(others == 0 ? "the door stands" : "these doors stand")} after a load is not settled, so that change is not listed as a repair.");
-
-    public static string ListHoldsNoNpc(string list, string target) => AccessPossibleNpcs.HoldsNoNpc(list, target);
-
-    /// <summary>What a result for the NPCs in a room leaves out: an NPC a record ties to the target who starts elsewhere. Where the same action on the target has a row for that NPC, the row is named, with why it is
-    /// not assessed where it is not; else whose walk was not followed, or that no placement of the NPC was read. <paramref name="room"/>: for the one NPC that owns the target, whether the head room asked for takes that NPC's height into
-    /// account; null where the NPC asks for no room here, so that the result says nothing about that NPC at all. <paramref name="atLoad"/>: what the records say of the NPC when the room loads; only one they show there starts there, and of any other the line says where the plugins place it.
-    /// <paramref name="outdoors"/>: the plugins place the NPC outdoors, for which no answer about the room's load is read.</summary>
-    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, AccessOutcome Outcome)> own, AccessNamedElsewhere? walked = null, bool? room = null, AccessAtLoad? atLoad = null, bool outdoors = false)
-    {
-        string tie = owner && namedBy is not null ? $"owns {target} and is named for it by {namedBy}" : owner ? $"owns {target}" : $"is named for {target}{(namedBy is null ? "" : $" by {namedBy}")}";
-        string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and {(outdoors ? "is placed outdoors" : $"{(atLoad == AccessAtLoad.On ? "starts" : "is placed")} in {startsIn}")}.")}";
-        // every row of that NPC is reported: one through each package, and one of them may be assessed where another is not, or was not measured because the mods change when the target is there
-        string One(AccessOutcome o) => o is { Kind: AccessOutcomeKind.NotAssessed, Reason: not null } ? $"is not assessed there: {o.Reason.Sentence}"
-            : o.Kind == AccessOutcomeKind.StateChanged ? AccessStanding.TargetChanged(name, target) : "is assessed there.";
-        return own.Count == 1 ? new(starts, $"{name} has a row of its own; it {One(own[0].Outcome)}")
-            : own.Count > 1 ? new(starts, $"{name} has {own.Count} rows of its own. {string.Join(" ", own.Select(r => $"Through {r.Package ?? "no package"} it {One(r.Outcome)}"))}")
-            : walked?.Outcome is { } o ? new(starts, (namedBy is null ? $"No package or quest alias read in this scan sends {name} there for this action. " : "")
-                + (walked.HasAWay ? $"The way from there is clear for {name}; that {name} takes it is not said." : o == AccessOutcomeKind.StateChanged ? $"The way from there {AccessStanding.TargetChanged(name, target)}" : o == AccessOutcomeKind.NotAssessed ? $"The way from there is not assessed: {walked.WhyNot}" : $"The way from there was measured and is blocked for {name}."))
-            : new(starts, (startsIn is null ? $"This result says nothing about {(room is null ? "" : "a walk of ")}{name}" : $"The walk of {name} from there was not followed, so this result says nothing about {(room is null ? name : "that walk")}")
-                + (room == true ? $"; the head room it asks for takes the height of {name} into account." : "."));
-    }
 
     /// <summary>The note of plan 11.7 on a use whose remaining steps pass in their own right: an object stands in front of the
     /// seat and a side is physically open. It names the open space and claims nothing else: no way to that side, no prompt and

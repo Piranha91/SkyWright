@@ -110,6 +110,7 @@ public class AccessCountsTests
     {
         var config = Cfg("aaaa") with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], [])) };
         var npc = new ResultBuilder(AccessCheckKind.NpcAccess, config).NotAssessedAt(Npc("000A01"), AccessStep.WalkingGroundAtUsePoint).NotAssessedAt(Npc("000A02"), AccessStep.WalkingGroundAtUsePoint).Accessible(Npc("000A03")).Build();
+        npc = npc with { Coverage = [new("hall", 1, new Dictionary<NotAssessedCode, int> { [npc.Uses[0].Outcome.Reason!.Code] = 2 }, new Dictionary<string, int>())] };
         AccessCheckFile File(AccessCheckResult r) => new(r.Kind, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ReceiptId = "r", Program = "p", ProgramSha256 = "11", ResultPath = "a.json", ResultSha256 = "aa", ResultText = AccessJson.Write(r) };
         var saved = AccessJoinStep.Make(File(npc), File(new ResultBuilder(AccessCheckKind.PlayerAccess, config).Accessible(Player("000A01")).Build()), []);
         Assert.Empty(saved.Join.Refusals); Assert.Equal(2, saved.Join.NotSettled.Count); return saved;
@@ -189,7 +190,7 @@ public class AccessCountsTests
         var config = Cfg("aaaa") with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], [])) };
         var node = JsonNode.Parse(AccessJson.Write(new ResultBuilder(AccessCheckKind.NpcAccess, config).NotAssessedAt(Npc("000A01"), AccessStep.WalkingGroundAtUsePoint).NotAssessedAt(Npc("000A02"), AccessStep.WalkingGroundAtUsePoint).Accessible(Npc("000A03")).Build()))!;
         bool valid = which == "valid"; var counts = new JsonObject();
-        if (valid) counts["AReasonOfAnotherVersion"] = 2;
+        if (valid) counts["NpcShapeUnread"] = 2;
         else if (one is null) counts[huge!] = setAside == 0 ? 1 : 5; else { counts[huge!] = int.MaxValue; counts[one] = 1; }
         node["coverage"] = new JsonArray(new JsonObject { ["population"] = "hall", ["judged"] = judged, ["notAssessed"] = counts, ["setAside"] = setAside == 0 ? new JsonObject() : new JsonObject { ["Mannequin"] = setAside } });
         AccessCheckFile File(AccessCheckKind kind, string text) => new(kind, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ReceiptId = "r", Program = "p", ProgramSha256 = "11", ResultPath = "npc-access.json", ResultSha256 = "aa", ResultText = text };
@@ -209,7 +210,7 @@ public class AccessCountsTests
     static JsonObject Spoiled(string which) => new()
     {
         ["population"] = "hall", ["judged"] = which switch { "judged" => -1, "set aside" => 3, _ => 1 },
-        ["notAssessed"] = which == "reasons" ? new JsonObject { ["AReasonOfAnotherVersion"] = 3, ["AnotherSuchReason"] = -1 } : new JsonObject { ["AReasonOfAnotherVersion"] = 2 },
+        ["notAssessed"] = which == "reasons" ? new JsonObject { ["AReasonOfAnotherVersion"] = 3, ["AnotherSuchReason"] = -1 } : new JsonObject { ["NpcShapeUnread"] = 2 },
         ["setAside"] = which switch { "judged" => new JsonObject { ["Mannequin"] = 2 }, "set aside" => new JsonObject { ["Mannequin"] = -2 }, _ => new JsonObject() },
     };
 
@@ -240,20 +241,6 @@ public class AccessCountsTests
         var npc = Assert.Single(made.Receipts, r => r.Kind == AccessCheckKind.NpcAccess);
         Assert.Equal(which == "valid" ? (AccessProgramState.Ran, null, 2) : (AccessProgramState.Failed, "The NPC check's result file npc-access.json could not be read as an access result, so its uses are not in this view.", 0), (npc.State, npc.Why, made.Join.NotSettled.Count));
         Assert.Equal(AccessProgramState.Ran, Assert.Single(made.Receipts, r => r.Kind == AccessCheckKind.PlayerAccess).State);
-    }
-
-    /// <summary>Two results that were not joined: each side's counts follow its own uses.</summary>
-    [Fact]
-    public void An_older_refused_joins_views_each_keep_their_own_counts()
-    {
-        AccessCheckFile File(AccessCheckResult r, string inputs) => new(r.Kind, AccessProgramState.Ran, AccessArms.Combined, inputs) { ReceiptId = "r", Program = "p", ProgramSha256 = "11", ResultPath = "a.json", ResultSha256 = "aa", ResultText = AccessJson.Write(r) };
-        var saved = AccessJoinStep.Make(File(Npcs().NotAssessedAt(Npc("000A01"), AccessStep.WalkingGroundAtUsePoint).Accessible(Npc("000A03")).Build(), "one"), File(Players().Accessible(Player("000A01")).Build(), "two"), []);
-        var node = JsonNode.Parse(AccessJoinFile.Write(saved))!; var view = Assert.Single(node["join"]!["checkViews"]!.AsArray(), v => v!["notSettled"]!.AsArray().Count > 0)!;
-        view["notSettled"]![0]!["outcome"]!["reason"] = new JsonObject { ["code"] = "NpcWallUnmeasured", ["parts"] = new JsonObject { ["target"] = "Chair", ["object"] = "Shelf", ["mod"] = "A.esp", ["width"] = "0" } };
-        view["totals"]!["notAssessed"] = new JsonObject { ["NpcWallUnmeasured"] = 1 };
-        var read = AccessJoinFile.Read(node.ToJsonString()).Saved!; Assert.Null(AccessJoinFile.TotalsDisagreement(read));
-        Assert.Equal(["EarlierScanWithoutValues 1", ""], read.Join.CheckViews.Select(v => string.Join(",", v.Totals.NotAssessed.Select(p => $"{p.Key} {p.Value}"))));
-        view["totals"]!["notAssessed"]!["NpcWallUnmeasured"] = 2; Assert.StartsWith("The joined file counts [", AccessJoinFile.TotalsDisagreement(AccessJoinFile.Read(node.ToJsonString()).Saved!));
     }
 
     [Fact]

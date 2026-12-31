@@ -71,7 +71,7 @@ public class AccessTwoChairTests
         var r = Recheck(Npcs().Lost(A, new Rep([Wall], Restores: [Blocks(Wall)])).Lost(B, new Rep([Wall], Restores: [Blocks(Wall)])));
         Assert.Equal("A StillBlocked; B StillBlocked", States(r));
         Assert.False(Of(r, Wall).Cleared);
-        Assert.True(Of(r, Box).Cleared);
+        Assert.False(Of(r, Box).Cleared);   // neither chair was measured to work again
     }
 
     [Fact]

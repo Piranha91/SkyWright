@@ -94,7 +94,7 @@ public static class AccessRecheck
             };
             // why nothing was measured where the check gave no later result is said once, in the check's words
             members[row.Identity] = new(row.Identity, state, words.Member(row, check is null && row.LikelyOnly is null ? status with { UseWhy = null } : status, state, now is { Outcome.Kind: not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.Accessible) } ? now.Outcome : null,
-                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey), now?.Outcome.Reason) + words.AlsoInRoomOnly(now, state)) { Reference = handles.GetValueOrDefault(useKey), FindingId = row.FindingId };
+                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey), now?.Outcome.Reason)) { Reference = handles.GetValueOrDefault(useKey), FindingId = row.FindingId };
         }
 
         var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words, sayWho, u => (afterUses.GetValueOrDefault(u), repairs.GetValueOrDefault(u)),
@@ -296,7 +296,7 @@ public static class AccessRecheck
         if (!past) return As(CauseStatus.NotMeasured, Both(open + "the use is still stopped no further on, and this scan found no repair with this change."));
         if (look.Unknown is not null) return As(CauseStatus.NotMeasured, Both(open + "the way was measured without knowing whether it stands there."));
         // the use now fails past the step it was lost at, on a way that is shown, and the row's cause alone repaired it: that cause no longer blocks
-        return now.WayNotProved is { } held ? As(CauseStatus.NotMeasured, Both(open + held.Sentence)) : As(CauseStatus.Cleared);
+        return As(CauseStatus.Cleared);
 
         string? Both(string? why) => string.Join(" ", new[] { why, alone, looked }.OfType<string>()) is { Length: > 0 } all ? all : null;
     }
@@ -329,7 +329,7 @@ public static class AccessRecheck
     }
 
     /// <summary>An earlier warning that named no proved change: never cleared; each outcome once, with its uses.</summary>
-    static WarningRecheck LikelyWarning(AccessFinding f, IReadOnlyList<AccessRow> members, IReadOnlyDictionary<string, RowStatus> rows, AccessWords text, Func<string, AccessUseResult?> inRoomOnly)
+    static WarningRecheck LikelyWarning(AccessFinding f, IReadOnlyList<AccessRow> members, IReadOnlyDictionary<string, RowStatus> rows, AccessWords text)
     {
         var said = members.Select(r => (Row: r, S: rows.TryGetValue(r.Identity, out var s) ? s : Likely(r, null, null, UseMissing))).ToList();
         int Uses(UseStatus u) => said.Count(x => x.S.Use == u);
@@ -346,8 +346,7 @@ public static class AccessRecheck
             _ => "not known whether still lost",
         };
         string words = string.Join("; ", said.GroupBy(x => x.S.Use == UseStatus.NoLongerPresent ? LikelyAgain.Gone : x.S.Likely ?? LikelyAgain.NotKnown).OrderBy(g => g.Key)
-            .Select(g => $"{g.Count()} {Phrase(g.Key)}: {text.Listed(g.Select(x => x.Row))}")) + "."
-            + AccessWords.AgainInRoomOnly(said.Where(x => x.S.Use == UseStatus.WorksAgain).Select(x => AccessIdentity.Use(x.Row.Use)).Distinct(AccessIdentity.Same).Select(inRoomOnly).OfType<AccessUseResult>().ToList(), said.DistinctBy(x => AccessIdentity.Use(x.Row.Use), AccessIdentity.Same).Count());
+            .Select(g => $"{g.Count()} {Phrase(g.Key)}: {text.Listed(g.Select(x => x.Row))}")) + ".";
         return new WarningRecheck(f.FindingId, false, Uses(UseStatus.WorksAgain), Uses(UseStatus.StillOutOfReach), Uses(UseStatus.NotMeasured), words) { UsesGone = Uses(UseStatus.NoLongerPresent) };
     }
 
@@ -422,9 +421,7 @@ public static class AccessRecheck
                                   Func<string, (AccessUseResult? Now, AccessRepairsFound? Found)> later, Func<AccessCheckKind, IReadOnlyList<AccessSwitchNotRead>> unread)
     {
         var members = beforeRows.Where(r => r.FindingId == f.FindingId).ToList();
-        // the later result of a use that is clear with something said beside it: a named NPC's walk, or a user who was not judged or did not get there
-        AccessUseResult? InRoomOnly(string use) => later(use).Now is { } now && AccessStanding.Said(now).Count > 0 ? now : null;
-        if (f.Shape == FindingShape.LikelyOnly) return LikelyWarning(f, members, rows, text, InRoomOnly);
+        if (f.Shape == FindingShape.LikelyOnly) return LikelyWarning(f, members, rows, text);
         var joint = members.GroupBy(r => AccessIdentity.Use(r.Use), AccessIdentity.Same).Select(g => (Use: g.Key, Rows: g.Select(r => (r, rows.GetValueOrDefault(r.Identity) ?? new(CauseStatus.NotMeasured, UseStatus.NotMeasured))).ToList(), Sets: Together(f, g.Key)))
                            .Where(x => x.Sets is not null).ToDictionary(x => x.Use, x => Of(x.Sets!, x.Rows, later(x.Use).Now, later(x.Use).Found, unread(x.Rows[0].r.Use.Kind)), AccessIdentity.Same);
         // a cause that was only ever likely is not what the warning named, but for changes proved only together, which have no other rows
@@ -451,7 +448,6 @@ public static class AccessRecheck
         string words = !byUse.All(Whole) ? text.RecheckedTogether(f, became, byUse.OrderBy(x => Rank(x.State)).Select(x => (joint.GetValueOrDefault(x.Use), answers[x.Identity], sayWho.Contains(x.Use))).ToList())
             : text.Rechecked(f, cleared, blocking, became, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => (x.Row, answers[x.Identity], sayWho.Contains(x.Use))).ToList())
               + (cleared ? text.SwitchedOff(f, joint.Values.SelectMany(j => j.Units.Where(u => j.Records(u).State == AccessUnitState.SwitchedOff && !members.Any(r => AccessIdentity.SameSlot.Equals(r.Cause, u.Cause))))) : "");
-        words += AccessWords.AgainInRoomOnly(byUse.Where(x => x.State == UseStatus.WorksAgain).Select(x => InRoomOnly(x.Use)).OfType<AccessUseResult>().ToList(), byUse.Count);
         // the line of one such change speaks of that change alone: whether the way is open is the warning's to say while another of them may stand. One this scan proved to block alone keeps its own line
         foreach (var row in members)
             if (joint.TryGetValue(AccessIdentity.Use(row.Use), out var j) && j is { InLater: true, Cleared: false } && rows.GetValueOrDefault(row.Identity) is { Use: not UseStatus.NoLongerPresent, Cause: not CauseStatus.StillBlocks } && text.MemberTogether(f, j, row, sayWho.Contains(AccessIdentity.Use(row.Use))) is { } own)

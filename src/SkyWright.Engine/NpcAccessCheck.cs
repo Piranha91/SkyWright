@@ -228,7 +228,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         var along = now.All.SelectMany(s => new[] { s.Where, s.Start.Point }).OfType<Vector3>().ToList();
         if (room.Scene!.Refs.FirstOrDefault(r => r.Key == a.Target) is { } own) along.Add(new(own.Position.X, own.Position.Y, own.Position.Z));
         var units = NpcRoomChanges.Of(view, room.Scene, earlier, was.Scene!, a.Target, met, along);
-        var sets = new Dictionary<string, (NpcAccessState State, string? Generous)>(StringComparer.Ordinal); var repairs = new List<AccessRepair>(); var better = new List<NpcUndoneNow>(); var untested = new List<NotAssessedReason>();
+        var sets = new Dictionary<string, (NpcAccessState State, string? Generous)>(StringComparer.Ordinal); var repairs = new List<AccessRepair>(); var together = new List<AccessWorkedTogether>(); var better = new List<NpcUndoneNow>(); var untested = new List<NotAssessedReason>();
         var refused = new HashSet<string>(StringComparer.Ordinal);
         if (lost) sets[""] = (now.State, Save(use, [], now, at).Generous);
         int tried = 0; bool stopped = false;
@@ -239,7 +239,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             {
                 if (_undone.Count >= input.Limits.ContinuedMeasurementsPerCell || Over()) { stopped = true; tried--; return; }
                 _step = "building a setup"; _setsTried++; var arm = input.Scenes!.Build(AccessArms.Combined, set, _earlier);
-                _undone[key] = u = (arm, arm.View is { } v ? new NpcRoomNow(v, a.Cell) : null);
+                _undone[key] = u = (arm, arm.View is { } v ? new NpcRoomNow(v, a.Cell, name: false) : null);
                 if (arm.LeftWithoutSwitch is { Count: > 0 }) _setsLeaving++;
             }
             _step = "measuring a use"; NpcAccessResult? r = null; string? why = u.Arm.Failure;
@@ -249,7 +249,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             if (r is { State: NpcAccessState.NotAssessed }) why = (r.Missing ?? NpcAccessWords.Of(r.Reason)).TrimEnd('.');
             if (r is null || why is not null)
             {
-                why = (why ?? "it could not be read").TrimEnd('.'); if (set.Count == 1) refused.Add(set[0].Identity);
+                why = (why ?? "it could not be read").TrimEnd('.'); if (set.Count == 1 && u.Arm.LeftWithoutSwitch is not { Count: > 0 }) refused.Add(set[0].Identity);   // one that hangs on another change may still be undone with it
                 if (lost) Save(use, set, null, at, why);
                 string said = string.Join(" and ", set.Select(x => x.Label ?? $"{x.FormKey} of {x.Plugin}"));
                 untested.Add(u.Arm.LeftWithoutSwitch is { Count: > 0 } left ? NotAssessedReason.Of(NotAssessedCode.UndoLeavesObjects, ("unit", said), ("mod", string.Join(" and ", set.Select(x => x.Plugin).Distinct(StringComparer.OrdinalIgnoreCase))),
@@ -262,7 +262,9 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             {
                 var smaller = Smaller(set).Select(s => sets.TryGetValue(Key(s), out var m) ? m.Generous : null).ToList();
                 if (smaller.All(x => x is not null))
-                    repairs.Add(new(use, Setup, at, set, RepairStrength.Proved, saved.Strict!, [.. smaller.Select(x => x!)]) { NavmeshesBefore = NavmeshesIn(u.Room!.Scene!, set) });
+                    repairs.Add(new(use, Setup, at, set, RepairStrength.Proved, saved.Strict!, [.. smaller.Select(x => x!)]) { Restores = NpcRestoredWays.Of(set, u.Room!, room, r), NavmeshesBefore = NavmeshesIn(u.Room!.Scene!, set) });
+                // a part of it could not be undone by itself: nothing shows that all of it is needed
+                else together.Add(new(use, Setup, at, set, saved.Strict!));
             }
             else if (Better(r.State, now.State)) better.Add(new(set, r.State, r.Reason));
         }
@@ -282,7 +284,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         string counted = units.Count.ToString(CultureInfo.InvariantCulture), many = tried.ToString(CultureInfo.InvariantCulture), place = view.Place(a.Cell);
         return row with
         {
-            Repairs = repairs,
+            Repairs = repairs, WorkedTogether = together,
             Search = new(all, tried, repairs.Count == 0 && !all && units.Count > 0 && (stopped || untested.Count == 0) ? NotAssessedReason.Of(NotAssessedCode.BlameSearchLimit, ("place", place), ("tried", many), ("changes", counted), ("target", target)) : null, untested)
             {
                 Candidates = units, NotIsolatedAmong = repairs.Count == 0 ? units.Count : null,

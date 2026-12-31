@@ -197,7 +197,6 @@ public static class AccessJoinFile
     static bool Whole(AccessJoinResult? j) =>
         j is { View: not null, Warnings: not null, Totals.NotAssessed: not null, NotLost: not null, Refusals: not null, Rows: not null, NotSettled: not null, CheckViews: not null,
                   Checks: not null, KeepsAccess: not null, NotSettledGroups: not null, NotLostWords: not null, OnlyCreatures: not null, OnlyCreaturesGroups: not null, CurrentWarnings: not null }
-        && j.ClearInRoom?.All(c => c is { Use: not null, Cell: not null, Open: not null, Blocked: not null, OpenBefore: not null, Words: not null }) != false
         && j.CheckViews.All(Whole);
 
     public static AccessJoinRead ReadFile(string path)
@@ -269,21 +268,6 @@ public static class AccessJoinFile
         string Wrong(string it, string what) => $"The saved result lists {it} {what}. It was changed or is damaged; scan the same mods again.";
         string? Twice<T>(IEnumerable<T> items, Func<T, string> id, Func<T, string> it, string what) =>
             items.GroupBy(id, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? Wrong(it(g.First()), $"{what} {g.Count()} times") : null;
-        const string RoomOnly = "as clear inside its room only";
-        string? InRoom()
-        {
-            var its = (j.ClearInRoom ?? []).Select(c => (Key: AccessIdentity.Use(c.Use), It: It(c.Use, c.Cell, c.TargetName), Named: c.Open.Concat(c.Blocked).ToList(), Before: c.OpenBefore, c.Users, c.NotReaching)).ToList(); var keeps = j.KeepsAccess.ToHashSet(AccessIdentity.Same);
-            return Twice(its, x => x.Key, x => x.It, RoomOnly)
-                ?? its.Where(x => !keeps.Contains(x.Key)).Select(x => Only(x.It, "not among the interactions measured clear")).FirstOrDefault()
-                ?? its.Where(x => x.Named.Count == 0 && x.Users is null && x.NotReaching is null).Select(x => Only(x.It, "names no NPC whose walk is open or blocked")).FirstOrDefault()
-                ?? its.Where(x => x.Users is not (null or AccessUsersKind.People or AccessUsersKind.NotRead)).Select(x => Only(x.It, "does not say what of its users was not judged")).FirstOrDefault()
-                ?? its.Where(x => x.NotReaching is { } them && (them.Count == 0 || !them.All(a => a is not null && AccessIdentity.IsKey(a)) || them.Distinct(AccessIdentity.SameSlot).Count() < them.Count)).Select(x => Only(x.It, "does not say which of its users did not get there")).FirstOrDefault()
-                ?? its.Where(x => !x.Named.Concat(x.Before).All(AccessIdentity.IsKey)).Select(x => Only(x.It, "does not say whose walk is open or blocked")).FirstOrDefault()
-                // each named NPC's walk has one answer: open or blocked
-                ?? its.Select(x => x.Named.GroupBy(n => n, AccessIdentity.SameSlot).FirstOrDefault(g => g.Count() > 1) is { } g ? Only(x.It, $"lists the walk of {names.Actor(g.Last())} more than once") : null).FirstOrDefault(s => s is not null)
-                ?? (j.ClearInRoom ?? []).Where(c => c.OpenBefore.Except(c.Blocked, AccessIdentity.SameSlot).Any()).Select(c => Only(It(c.Use, c.Cell, c.TargetName), "calls a walk open before that it does not list as blocked")).FirstOrDefault();
-            string Only(string it, string what) => Wrong(it, $"{RoomOnly}, but {what}");
-        }
         // an interaction has one result: it is measured clear, not settled, out of reach without being a warning, blocked, or for animals and monsters only
         string? Apart()
         {
@@ -303,10 +287,7 @@ public static class AccessJoinFile
             ?? Twice(j.KeepsAccess, k => k, k => AccessIdentity.ParseUse(k) is { } use ? It(use, null) : "an interaction it does not name", "among the interactions measured clear")
             ?? Twice(j.OnlyCreatures, u => AccessIdentity.Use(u.Use), u => It(u.Use, u.Cell, u.TargetName), "among the interactions of animals and monsters")
             ?? j.OnlyCreatures.Where(u => u is not { Outcome.Kind: AccessOutcomeKind.OnlyCreatures, Users: { Kind: AccessUsersKind.CreaturesOnly, Creatures.Count: > 0 } } || !u.Users.Creatures.All(c => c is not null && AccessIdentity.IsKey(c.Actor) && Enum.IsDefined(c.Tie) && Enum.IsDefined(c.Way))).Select(u => Wrong(It(u.Use, u.Cell, u.TargetName), "as used by animals or monsters only, but does not say which")).FirstOrDefault()
-            ?? j.OnlyCreatures.Where(u => u is not { SpeaksFor: null, SpeaksForNotRead: null, SpeaksForPossible: null }).Select(u => Wrong(It(u.Use, u.Cell, u.TargetName), "as used by animals or monsters only and counts people for it, although no way was checked for a person")).FirstOrDefault()
-            ?? ((IEnumerable<AccessUseResult>)[.. j.NotLost, .. j.NotSettled]).Where(AccessStanding.WronglyNobodys).Select(u => Wrong(It(u.Use, u.Cell, u.TargetName), "as tied to nobody, and also whom the records send to it")).FirstOrDefault()
             ?? Apart()
-            ?? InRoom()
             ?? AccessCauses.RowsDisagreement(j.Warnings, j.Rows)
             ?? Diff("warnings", got.Warnings, want.Warnings)
             ?? Diff("lost uses", got.LostUses, want.LostUses)
@@ -383,7 +364,7 @@ public static class AccessJoinStep
                 catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { }
                 // a result of another version of the check may hold reasons this one does not know: its version is asked first, so that it is not taken for a damaged file
                 var (other, madeBy) = result is null && f.Kind == AccessCheckKind.NpcAccess ? OtherNpcVersion(f.ResultText) : (result?.Kind == f.Kind && result.NeedsNewNpcScan(), result?.Configuration?.ModelVersion);
-                if (!other && result is not { Implemented: true, Uses: not null, Coverage: not null, BaseAnswers: not null })
+                if (!other && result is not { Implemented: true, Uses: not null, Coverage: not null, BaseAnswers: not null } || !other && result.Coverage.Any(c => c?.NotAssessed is null))
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} could not be read as an access result, so its uses are not in this view.";
                 else if (!other && result!.Kind != f.Kind)
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} holds the {Name(result.Kind)}'s result, so the {Name(f.Kind)}'s uses are not in this view.";

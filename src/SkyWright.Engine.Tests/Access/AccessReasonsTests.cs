@@ -56,9 +56,9 @@ public class AccessReasonsTests
             Assert.DoesNotContain("000804:A.esp", AccessReasons.Page(uses), StringComparison.Ordinal);
 
             // each use once under a reason, though the third has the same one for two objects
-            Assert.Equal("uses not settled, by first reason: PlayerBodyUnmeasured 2, SeatNamesNoEntrySide 1; "
-                         + "by all reasons, a use counted under each of its own: PlayerBodyUnmeasured 3, ObjectPresenceUnread 2, SeatNamesNoEntrySide 1", AccessReasons.Line(uses));
-            Assert.Contains("| ObjectPresenceUnread | 0 | 2 |", AccessReasons.Page(uses), StringComparison.Ordinal);
+            Assert.Equal("uses not settled, by first reason: NpcShapeUnread 2, NpcSeatEntryUnread 1; "
+                         + "by all reasons, a use counted under each of its own: NpcShapeUnread 3, NpcPresenceUnread 2, NpcSeatEntryUnread 1", AccessReasons.Line(uses));
+            Assert.Contains("| NpcPresenceUnread | 0 | 2 |", AccessReasons.Page(uses), StringComparison.Ordinal);
         }
     }
 
@@ -72,7 +72,7 @@ public class AccessReasonsTests
         AccessUseResult[] two = [By("000A01:A.esp", "SitByDay", Sides), By("000A02:A.esp", "SitByNight", Sides)];
         Assert.Contains("by 000901:A.esp for SitByDay (000A01:A.esp) and SitByNight (000A02:A.esp) |", Assert.Single(Lines(two)));
         Assert.Equal(2, AccessJson.Read<AccessCheckResult>(AccessJson.Write(Result() with { Uses = two })).Uses.Count);
-        Assert.Contains("| SeatNamesNoEntrySide | 2 | 2 |", AccessReasons.Page(two));
+        Assert.Contains("| NpcSeatEntryUnread | 2 | 2 |", AccessReasons.Page(two));
         Assert.Contains("by 000901:A.esp for SitByDay and BearAlias (000A01:A.esp) |", Assert.Single(Lines(By("000A01:A.esp", "SitByDay and BearAlias", Sides))));
         var apart = Lines(two[0], By("000A02:A.esp", "SitByNight", Switched("one")));
         Assert.Equal(2, apart.Distinct().Count());

@@ -139,7 +139,6 @@ public static class AccessJoin
             OnlyCreatures = creatures,
             CurrentWarnings = [.. current.Select(u => new AccessCurrentWarning(u, words.Current(u)))],
             OnlyCreaturesGroups = AccessWords.OnlyCreatures(creatures, names),
-            ClearInRoom = [.. uses.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).Select(u => AccessClearInRoom.Of(u, words)).OfType<AccessClearInRoom>()],
             Checks = checks,
             WithoutNumber = withoutNumber,
             NpcCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Coverage ?? [],

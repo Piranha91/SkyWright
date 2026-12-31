@@ -459,6 +459,19 @@ public static class AccessSceneBuilder
                 && !(Shape(model) is { UnreadWhy: null, Facts: { CollisionComplete: true, Collision.Count: 0, Triangles.Count: 0 } }) : !input.NoBody),
             _ => true,
         };
+        // where an object would stand: its collision as it was read, else the size its record gives, else a crate's
+        Aabb RoomOf(PlacedRef r, AccessBaseRecord? b)
+        {
+            var own = Aabb.Empty;
+            if (r.Primitive is { } p) own = own.Add(-Vector3.Abs(V(p.Bounds)) / 2).Add(Vector3.Abs(V(p.Bounds)) / 2);
+            else if (b?.Model is { } model && Shape(model) is { UnreadWhy: null, Facts: { CollisionComplete: true } f })
+            {
+                foreach (var box in f.Collision) own = own.Add(box.Min).Add(box.Max);
+                foreach (var t in f.Triangles) own = own.Add(t.A).Add(t.B).Add(t.C);
+            }
+            if (own.IsEmpty) own = AccessUnreadShape.SizeOf(b?.Bounds).Span ?? own.Add(new Vector3(-64)).Add(new Vector3(64));
+            return SpatialOverlap.ToWorld(own, r.Position, r.Rotation, r.Scale);
+        }
         bool Cuts(PlacedRef r) => r.CollisionLayerIndex is { } l && (!o.Layers.TryGet(l, out var row) || row.NavmeshObstacle);
 
         // what is not known of a box is read from its records alone. Its reference's scale is taken once: the corners are those of its own size, the scaled ones are those times the scale
@@ -490,7 +503,7 @@ public static class AccessSceneBuilder
                 : r.Primitive is not null ? AccessRefRole.BoxMarker
                 : r.Teleport is not null ? AccessRefRole.LoadDoor
                 : baseType switch { "Door" => AccessRefRole.Door, "Furniture" => AccessRefRole.Furniture, "IdleMarker" => AccessRefRole.IdleMarker, _ => AccessRefRole.Solid };
-            if (!input.PresenceSettled && Matters(input, role)) undecided.Add(new AccessUndecidedRef(r.FormKey, input.Plugin, role, input.Switch));
+            if (!input.PresenceSettled && Matters(input, role)) undecided.Add(new AccessUndecidedRef(r.FormKey, input.Plugin, role, input.Switch) { Room = RoomOf(r, b) });
             if (!input.Present) continue;
             int idx = outRefs.Count;
             var state = AccessShapeState.NotAShape; string? path = null, provider = null, sha = null; var layers = new List<string>();

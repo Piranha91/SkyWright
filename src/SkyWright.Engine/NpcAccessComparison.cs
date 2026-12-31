@@ -9,7 +9,7 @@ namespace SkyWright.Engine;
 /// <summary>One room of one setup, judged once for all that is asked of it.</summary>
 sealed class NpcRoomNow
 {
-    readonly IAccessArmView _view; readonly string _cell; readonly IReadOnlyList<FormKey> _people; NpcRoomInput? _input;
+    readonly IAccessArmView _view; readonly string _cell; readonly IReadOnlyList<FormKey> _people; readonly bool _name; NpcRoomInput? _input;
     readonly Dictionary<string, NpcAccessResult> _known = new(StringComparer.Ordinal);
     public IReadOnlyList<NpcInteraction> Asked { get; }
     public IReadOnlyList<NpcLeftOut> Out { get; }
@@ -17,12 +17,16 @@ sealed class NpcRoomNow
     /// <summary>What the room is judged from, read when it is first asked for: a room the scan stops before is only listed.</summary>
     NpcRoomInput Input => _input ??= new(_view.Scene(_cell), _view.Scene(_cell) is null ? $"{_view.Place(_cell)} could not be read" : null, _view.Arrivals(_cell), _people, _view.PlayableHeights) { LinksIn = _view.LinksInto(_cell) };
     public void Read() => _ = Input;
+    /// <summary>The room's navmesh as it is walked, for a question the evaluator does not answer; null where the room was not read.</summary>
+    public NpcNavGraph? Graph => _graph ??= Scene is { } s ? new(s.Navmeshes.Select(n => n.Geometry), s.Navcuts) : null;
+    NpcNavGraph? _graph;
     /// <summary>The room's own row of each object and action, which carries whom the records send there.</summary>
     public IReadOnlyDictionary<(FormKey Target, string Action), AccessCandidateUse> Rows { get; }
 
-    public NpcRoomNow(IAccessArmView view, string cell)
+    /// <summary><paramref name="name"/>: say too which object closes a way. That walks the room again without each, so a room asked only how a use stands goes without it.</summary>
+    public NpcRoomNow(IAccessArmView view, string cell, bool name = true)
     {
-        _view = view; _cell = cell; var uses = view.UsesOf(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList(); var room = uses.Where(u => AccessActors.IsToken(u.Use.ActorOrClass)).ToList();
+        _view = view; _cell = cell; _name = name; var uses = view.UsesOf(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList(); var room = uses.Where(u => AccessActors.IsToken(u.Use.ActorOrClass)).ToList();
         // an object listed only for one actor has no row of the room: it is given one, so that nothing asked is left out unsaid
         foreach (var g in uses.GroupBy(u => (u.Use.Target, u.Use.Action)).Where(g => !g.Any(u => AccessActors.IsToken(u.Use.ActorOrClass))))
             room.Add(g.First() with { Use = g.First().Use with { ActorOrClass = AccessActors.NpcsInRoom, OriginOrPackage = null } });
@@ -35,7 +39,7 @@ sealed class NpcRoomNow
     public IReadOnlyList<NpcAccessResult> Judge(IReadOnlyList<NpcInteraction> asked)
     {
         var fresh = asked.Where(a => !_known.ContainsKey(a.Key)).ToList();
-        if (fresh.Count > 0) foreach (var r in NpcAccessEvaluator.Room(Input, fresh)) _known[r.Asked.Key] = r;
+        if (fresh.Count > 0) foreach (var r in NpcAccessEvaluator.Room(Input, fresh, _name)) _known[r.Asked.Key] = r;
         return [.. asked.Select(a => _known[a.Key])];
     }
 

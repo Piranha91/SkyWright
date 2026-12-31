@@ -46,6 +46,10 @@ public sealed record NpcFromStart(NpcStart Start, NpcAccessState State, NpcAcces
 {
     /// <summary>The object without which there is a way; null: none alone.</summary>
     public int? Blocker { get; init; }
+    /// <summary>For a clear way: the place on the navmesh the object is used from.</summary>
+    public Vector3? To { get; init; }
+    /// <summary>The object on the way that may or may not be there, where that leaves the way open.</summary>
+    public AccessUndecidedRef? InQuestion { get; init; }
 }
 
 /// <summary>The answer for one interaction. <paramref name="By"/>: the start that gave it, first of <paramref name="All"/> with the best state.</summary>
@@ -100,13 +104,13 @@ public sealed class NpcAccessEvaluator
     readonly Dictionary<float, NpcBody> _bodies = [];
 
     /// <summary>The answers for a room's interactions, in their order.</summary>
-    public static IReadOnlyList<NpcAccessResult> Room(NpcRoomInput room, IReadOnlyList<NpcInteraction> asked)
+    public static IReadOnlyList<NpcAccessResult> Room(NpcRoomInput room, IReadOnlyList<NpcInteraction> asked, bool name = true)
     {
         NpcAccessResult None(NpcInteraction a, NpcAccessReason why, string what) => new(a, NpcAccessState.NotAssessed, why, null, []) { Missing = what };
         if (room.Scene is not { } scene) return [.. asked.Select(a => None(a, NpcAccessReason.RoomUnread, room.SceneFailure ?? "the room could not be read"))];
         if (room.Heights is { Unread: { } heights }) return [.. asked.Select(a => None(a, NpcAccessReason.HeightsUnread, heights))];
         // a door that stands open one way or the other is first there both ways: what is clear then is clear however it stands
-        var e = new NpcAccessEvaluator(room, scene.Standing is { } standing ? standing(new(new Dictionary<FormKey, int>(), Every: true)) : scene);
+        var e = new NpcAccessEvaluator(room, scene.Standing is { } standing ? standing(new(new Dictionary<FormKey, int>(), Every: true)) : scene, name);
         if (e._nav.Count == 0) return [.. asked.Select(a => None(a, NpcAccessReason.NoNavmesh, "the room has no navmesh"))];
         var res = asked.Select(e.One).ToList(); var doors = scene.DoorsInQuestion.Where(d => d.Bounded).ToList();
         // what a door in question leaves in doubt is asked again with the doors in one position each, and every such room has to give a way. Doors that stand open are doubts and no stops, so
@@ -117,7 +121,7 @@ public sealed class NpcAccessEvaluator
         for (int way = 0; way < ways; way++)
         {
             var pick = new Dictionary<FormKey, int>(); int left = way; foreach (var d in doors) { pick[d.Key] = left % d.Poses; left /= d.Poses; }
-            var posed = new NpcAccessEvaluator(room, way == 0 ? scene : scene.Standing!(new(pick)));
+            var posed = new NpcAccessEvaluator(room, way == 0 ? scene : scene.Standing!(new(pick)), name);
             foreach (int i in hang) if (each[i].All(r => r.State == NpcAccessState.Accessible)) each[i].Add(posed.One(asked[i]));
         }
         foreach (int i in hang) res[i] = each[i].FirstOrDefault(r => r.State != NpcAccessState.Accessible) ?? each[i].FirstOrDefault(r => r.ResidentsOnly) ?? each[i][0];
@@ -127,9 +131,10 @@ public sealed class NpcAccessEvaluator
     /// <summary>In how many rooms, each with its doors in other positions, an answer is looked for: four doors of two.</summary>
     const int MostDoorRooms = 16;
 
-    NpcAccessEvaluator(NpcRoomInput room, AccessScene scene)
+    readonly bool _name;
+    NpcAccessEvaluator(NpcRoomInput room, AccessScene scene, bool name)
     {
-        _in = room; _scene = scene; _ref = scene.Refs.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.First().Index);
+        _name = name; _in = room; _scene = scene; _ref = scene.Refs.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.First().Index);
         _nav = new(scene.Navmeshes.Select(n => n.Geometry), scene.Navcuts);
     }
 
@@ -191,7 +196,7 @@ public sealed class NpcAccessEvaluator
         int Rank(NpcFromStart r) => r.State switch { NpcAccessState.Accessible => 0, NpcAccessState.PotentiallyProblematic => 1, NpcAccessState.NotAssessed => 2, _ => 3 };
         var by = all.OrderBy(Rank).First();
         // what closes the way is looked for only where the answer is that it is closed
-        if (by.State == NpcAccessState.Blocked) { int i = all.IndexOf(by); all[i] = by = From(by.Start, a, target, goals, body, name: true); }
+        if (_name && by.State == NpcAccessState.Blocked) { int i = all.IndexOf(by); all[i] = by = From(by.Start, a, target, goals, body, name: true); }
         // a door that may be there may be the one that works
         if (by.State == NpcAccessState.Blocked && unread.Count > 0) return new(a, NpcAccessState.NotAssessed, NpcAccessReason.PresenceUnread, by, all) { Missing = $"whether the door {unread[0]} into the room is there could not be read", DoorsUnread = unread, LinksUnread = outside };
         return new(a, by.State, by.Reason, by, all)
@@ -201,6 +206,7 @@ public sealed class NpcAccessEvaluator
             {
                 NpcAccessReason.StartOffNavmesh => $"no navmesh lies near the start at {_scene.Refs.FirstOrDefault(r => r.Key == by.Start.Of)?.Key.ToString() ?? by.Start.Of.ToString()}",
                 NpcAccessReason.LinksUnread => "a link of the navmesh leads to navmesh that could not be read",
+                NpcAccessReason.PresenceUnread when by.InQuestion is { } q => q.Said,
                 _ => by.Owner >= 0 ? $"the shape of {_scene.Refs[by.Owner].Key} on the way could not be read" : "an input on the way could not be read",
             },
         };
@@ -304,11 +310,12 @@ public sealed class NpcAccessEvaluator
                 continue;
             }
             if (UnreadOn(way) is int unread and >= 0) { maybe ??= Say(NpcAccessState.NotAssessed, NpcAccessReason.ShapeUnread, unread, length: way.Length); continue; }
+            if (InQuestionOn(way) is { } absent) { maybe ??= Undecided(absent, way.Length); continue; }
             var found = First(doubts, NpcRoom.Clear) is { } u ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.UncertainContact, u.Owner, u.Why, way.Length, u.At)
                 : Narrow(way) is { } strip ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.NarrowNavmesh, length: way.Length, where: strip)
                 : g.Shut && a.Kind == AccessTargetKind.Furniture ? SeatShut(g)
                 : !g.Sure ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.LastStretch, body.Solids.Between(g.At.P, g.Marker, target), length: way.Length, where: g.At.P)
-                : Say(NpcAccessState.Accessible, NpcAccessReason.Clear, length: way.Length);
+                : Say(NpcAccessState.Accessible, NpcAccessReason.Clear, length: way.Length) with { To = g.At.P };
             if (found.State == NpcAccessState.Accessible) return found;
             if (maybe is null || Order(found) < Order(maybe)) maybe = found;
         }
@@ -319,6 +326,8 @@ public sealed class NpcAccessEvaluator
         if (body.Reaches(start, ends)) return Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.WayRound, on.Owner, on.Why, far, on.At);
         if (LinksUnread) return Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread);
         return Say(NpcAccessState.Blocked, NpcAccessReason.NoWayRound, on.Owner, on.Why, far, on.At) with { Blocker = Named(body.Between(start, ends)) };
+
+        NpcFromStart Undecided(AccessUndecidedRef of, float length) => Say(NpcAccessState.NotAssessed, NpcAccessReason.PresenceUnread, length: length) with { InQuestion = of };
 
         // an object is named only where the whole walk, asked again from the start with the object taken away, gets there; a doubt on the rest of the way or a break in the navmesh does not show that
         int? Named(IEnumerable<int> of)
@@ -343,6 +352,7 @@ public sealed class NpcAccessEvaluator
         {
             if (LinksUnread) return Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread);
             int by = body.Solids.Between(g.At.P, g.Marker, target);
+            if (MayBeGone([by]) is { } gone) return Undecided(gone, 0);
             return Say(NpcAccessState.Blocked, NpcAccessReason.SeatFront, by, NpcContactWhy.Solid, where: g.At.P) with { Blocker = Named([by]) };
         }
 
@@ -388,15 +398,29 @@ public sealed class NpcAccessEvaluator
         return _gaps[key] = shut;
     }
 
+    /// <summary>Whether a body on the way comes to an upright box.</summary>
+    static bool Meets(NpcNavGraph.Route way, Vector3 min, Vector3 max)
+    {
+        for (int i = 0; i + 1 < way.Points.Count; i++)
+            for (float t = 0; t <= 1; t += MathF.Min(1, 16 / MathF.Max(16, Vector3.Distance(way.Points[i], way.Points[i + 1]))))
+                if (Vector3.Lerp(way.Points[i], way.Points[i + 1], t) is var p && p.X > min.X - NpcPhysics.Radius && p.X < max.X + NpcPhysics.Radius && p.Y > min.Y - NpcPhysics.Radius && p.Y < max.Y + NpcPhysics.Radius && p.Z + NpcPhysics.HeadPass > min.Z && p.Z + NpcPhysics.Step < max.Z) return true;
+        return false;
+    }
+
+    /// <summary>The first of these objects that stands in the way and may not be there.</summary>
+    AccessUndecidedRef? MayBeGone(IEnumerable<int> owners) =>
+        owners.Where(o => o >= 0 && !_scene.Refs[o].PresenceSettled).Select(o => _scene.Undecided.FirstOrDefault(u => u.Key == _scene.Refs[o].Key)).FirstOrDefault(u => u is not null);
+
+    /// <summary>The first object on a way that was left out and may be there after all.</summary>
+    AccessUndecidedRef? InQuestionOn(NpcNavGraph.Route way) => _scene.Undecided.Count == 0 ? null
+        : (_absent ??= [.. _scene.Undecided.Where(u => u.Role is AccessRefRole.Solid or AccessRefRole.BoxMarker or AccessRefRole.Door or AccessRefRole.Furniture && _scene.Refs.All(r => r.Key != u.Key))])
+            .FirstOrDefault(u => Meets(way, new(u.Room.Min.X, u.Room.Min.Y, u.Room.Min.Z), new(u.Room.Max.X, u.Room.Max.Y, u.Room.Max.Z)));
+    IReadOnlyList<AccessUndecidedRef>? _absent;
+
     /// <summary>The first shape on a way that could not be read (-1: none).</summary>
     int UnreadOn(NpcNavGraph.Route way)
     {
-        foreach (var (at, min, max) in _unread ??= [.. _scene.Unread.Select(Room)])
-        {
-            for (int i = 0; i + 1 < way.Points.Count; i++)
-                for (float t = 0; t <= 1; t += MathF.Min(1, 16 / MathF.Max(16, Vector3.Distance(way.Points[i], way.Points[i + 1]))))
-                    if (Vector3.Lerp(way.Points[i], way.Points[i + 1], t) is var p && p.X > min.X - NpcPhysics.Radius && p.X < max.X + NpcPhysics.Radius && p.Y > min.Y - NpcPhysics.Radius && p.Y < max.Y + NpcPhysics.Radius && p.Z + NpcPhysics.HeadPass > min.Z && p.Z + NpcPhysics.Step < max.Z) return at;
-        }
+        foreach (var (at, min, max) in _unread ??= [.. _scene.Unread.Select(Room)]) if (Meets(way, min, max)) return at;
         return -1;
 
         // the size a record gives is the object's own, before it is placed

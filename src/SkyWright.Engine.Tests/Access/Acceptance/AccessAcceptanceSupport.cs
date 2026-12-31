@@ -124,6 +124,14 @@ public sealed partial class Scene : IDisposable
         return hall;
     }
 
+    /// <summary>Walls out from the hall's north wall at each of <paramref name="walls"/>, from y 384, with the master's navmesh left out beside them as a game's navmesh is: a way to an alcove then turns in clear of its walls.</summary>
+    public void AlcoveWalls(FixtureRoom hall, params float[] walls)
+    {
+        foreach (var x in walls) F.Master.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        F.Master.Cell(hall).NavigationMeshes.Clear();
+        F.Master.Navmesh(hall, NavShape.Grid(0, 0, Width, Depth, 0, 32, (x, y) => y > 352 && walls.Any(w => MathF.Abs(x - w) < 32)).DoorAt(new Vector2(16, 256), HallDoor!.Key));
+    }
+
     public FixtureRef? HallDoor { get; private set; }
 
     /// <summary>The record yaw that turns a model's +y axis (a door's or an actor's front) onto <paramref name="direction"/>:

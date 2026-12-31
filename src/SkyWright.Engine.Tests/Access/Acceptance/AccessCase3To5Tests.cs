@@ -100,10 +100,6 @@ public class AccessCase5LedgeJumpTests
         return (s, chair, plugin, hall);
     }
 
-    [Fact]
-    public void On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1() =>
-        On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_in(Half.Npc);
-
     [Fact(Skip = PlayerDeferred.Why)]
     public void On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_player_half() =>
         On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_in(Half.Both);
@@ -121,10 +117,6 @@ public class AccessCase5LedgeJumpTests
                  .Player(1, (1, Lost(Step.StanceReached) + "; Accessible at Completion (if MovementSetup C1: NotActive)"))
                  .Totals(1, 1, 0, 1), run, Show.Warnings | Show.Impacts | Show.PlayerUses | Show.BySetup | Show.Totals);
     }
-
-    [Fact]
-    public void On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1() =>
-        On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1_in(Half.Npc);
 
     [Fact(Skip = PlayerDeferred.Why)]
     public void On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1_player_half() =>

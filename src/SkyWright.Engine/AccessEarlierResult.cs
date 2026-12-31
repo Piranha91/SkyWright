@@ -43,7 +43,7 @@ public static class AccessEarlierResult
             // reasons this version does not know are another version's, which is no damage
             return (null, AccessJoinStep.OtherNpcVersion(text) is (true, var version) ? AccessJoinFile.EarlierNpcVersion(version) : Lead + "its result file is damaged or in another format.");
         }
-        if (r is not { Uses: not null, Coverage: not null, BaseAnswers: not null }) return (null, Lead + "its result file is damaged or in another format.");
+        if (r is not { Uses: not null, Coverage: not null, BaseAnswers: not null } || r.Coverage.Any(c => c?.NotAssessed is null)) return (null, Lead + "its result file is damaged or in another format.");
         if (r.Kind != AccessCheckKind.NpcAccess) return (null, Lead + "its result file is not one of the NPC check.");
         if (r.ComparisonContradicted) return (null, Lead + "its result file contradicts itself: it says that nothing was compared and holds answers all the same.");
         if (!r.Implemented) return (null, Lead + "that scan did not carry out the NPC check.");

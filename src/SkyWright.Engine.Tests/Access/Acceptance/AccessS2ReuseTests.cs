@@ -85,7 +85,7 @@ public class AccessS2ReuseTests
         {
             Assert.Equal(reused, run.Of(cell).Reused);
             Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
-            var u = Assert.Single(run.Result.Uses, u => u.Use.OriginOrPackage is not null);
+            var u = Assert.Single(run.Result.Uses, u => u.Furniture is not null);
             Assert.Equal(field ? AccessActions.Use : AccessActions.Lay, u.Use.Action);
             var entry = Assert.Single(u.Furniture!.Markers);
             Assert.Equal(field ? AccessEntrySides.None : (AccessEntrySides?)null, entry.Record);
@@ -199,29 +199,6 @@ public class AccessS2ReuseTests
             var at = run.Of(shop.Cell.ToString());
             Assert.False(at.Reused); Assert.Contains(ScanChanged, at.Why); Assert.DoesNotContain(inn.Cell.ToString(), at.Why);
             Assert.True(run.Of(home.Cell.ToString()).Reused, $"home was judged again: {run.Of(home.Cell.ToString()).Why}");
-            return 0;
-        });
-    }
-
-    [Fact]
-    public void Case16_a_walk_through_the_outside_that_cannot_be_followed_keeps_its_dependency_and_withholds_the_result()
-    {
-        // The reason is plan 13.23 (1)'s: a way that goes on outdoors, where no leg is followed, is open for that leg. (The case first
-        // expected OriginNotFollowed, which that section replaced; the barmaid's own place is read here.)
-        using var store = new AccessSavedRunTests.StoreDir();
-        string Withheld(Scene s, AccessSavedRunTests.Ran run)
-        {
-            var use = Barmaids(s, run.Result);
-            Assert.Equal(AccessOutcomeKind.NotAssessed, use.Outcome.Kind);
-            return $"{use.Outcome.Reason!.Code}";
-        }
-        Assert.Equal("OutdoorLegUnmeasured", InTown(store, 100, 100, (s, _, _, _, run) => Withheld(s, run)));
-        // read back from the saved result it keeps its reason, and the edit of Home it depends on refuses it
-        InTown(store, 100, 100, (s, _, inn, _, run) => { Assert.True(run.Of(inn.Cell.ToString()).Reused); Assert.Equal("OutdoorLegUnmeasured", Withheld(s, run)); return 0; });
-        InTown(store, 140, 100, (s, home, inn, _, run) =>
-        {
-            Assert.False(run.Of(inn.Cell.ToString()).Reused); ChangedIn(home, run.Of(inn.Cell.ToString()).Why);
-            Assert.Equal("OutdoorLegUnmeasured", Withheld(s, run));
             return 0;
         });
     }

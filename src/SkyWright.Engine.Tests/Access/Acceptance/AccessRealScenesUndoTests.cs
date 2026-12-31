@@ -41,7 +41,7 @@ public partial class AccessRealScenesTests
         var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
         var copy = s.F.Plugin("Copy", s.F.Master, strip);
-        copy.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        copy.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512));
         var (_, real, source, _) = Inputs(s, [s.F.Master, strip, copy]);
         Assert.StartsWith("Lost; repairs [navmesh Hall] Proved; ", Causes(s, NpcAccessCheck.Run(real), s.Sub(chairs[0].Key.ToString())));
         var unit = new RepairUnit(RepairUnitKind.NavmeshRecord, hall.Navmesh.ToString(), copy.FileName, UndoKind.NavmeshBackToBaseline);

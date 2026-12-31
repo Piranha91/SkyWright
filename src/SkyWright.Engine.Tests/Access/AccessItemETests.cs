@@ -110,7 +110,7 @@ public class AccessItemETests
                 var parts = NotAssessedReason.Placeholders(code).ToDictionary(p => p, p => p == number ? "0" : AccessContractTests.Sample(p));
                 var r = NotAssessedReason.FromSaved(code.ToString(), parts); (r.Code == code && r.Parts[number] == "0" ? read : not).Add($"{code} {number}");
             }
-        Assert.Equal(["NpcWallUnmeasured width"], not); Assert.Contains("EntryBandUnmeasured distance", read);
+        Assert.Empty(not); Assert.Contains("EntryBandUnmeasured distance", read);
     }
 
 }

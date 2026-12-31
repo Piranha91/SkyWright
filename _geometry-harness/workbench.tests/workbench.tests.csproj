@@ -38,7 +38,7 @@
     <!-- the findings lane's builder of hand-built access results, for the saved joined file (AccessSaved) -->
     <Compile Include="$(SkyWrightSrc)SkyWright.Engine.Tests\Access\Findings\AccessFindingsBuilder.cs" Link="AccessFindingsBuilder.cs" />
     <Compile Include="$(SkyWrightSrc)SkyWright.Engine.Tests\Access\NpcStands.cs" Link="NpcStands.cs" />
-    <Compile Include="$(SkyWrightSrc)SkyWright.Engine.Tests\Access\Findings\AccessNamedWalkCase.cs" Link="AccessNamedWalkCase.cs" />
+    <Compile Include="$(SkyWrightSrc)SkyWright.Engine.Tests\Access\Findings\AccessInnCase.cs" Link="AccessInnCase.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="System.IO" />

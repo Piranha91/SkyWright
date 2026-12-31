@@ -17,8 +17,6 @@ public enum Part
     Kind = 2,
     Comparisons = 4,
     Repairs = 8,
-    ReachedFrom = 16,
-    DependsOn = 32,
     Assessment = 64,
     NotIsolated = 128,
     Codes = 256,
@@ -56,11 +54,6 @@ public static class S2
             sb.Append("  needed ").Append(u.Needed.Count == 0 ? "none" : string.Join(" + ", u.Needed.Select(n => s.Sub(n.Unit.FormKey)).Order(StringComparer.Ordinal))).Append('\n');
         if (parts.HasFlag(Part.NotIsolated))
             sb.Append("  cause ").Append(u.Search?.NotIsolatedAmong is { } n ? $"not isolated among {n} changes" : "isolated or not searched").Append('\n');
-        if (parts.HasFlag(Part.ReachedFrom))
-            sb.Append("  reached from ").Append(u.ReachedFrom.Count == 0 ? "none" : string.Join(", ", u.ReachedFrom.Select(x => $"{x.Kind} {s.Sub(x.Subject)}").Order(StringComparer.Ordinal))).Append('\n');
-        if (parts.HasFlag(Part.DependsOn))
-            foreach (var d in u.DependsOn.Where(d => d.Setup == AccessArms.Combined))
-                sb.Append($"  depends in {d.Setup}: actor {s.Sub(d.Actor)}; cells {Join(s, d.Cells)}; doors {Join(s, d.Doors)}; withheld {d.Withheld.Count}\n");
         if (parts.HasFlag(Part.Assessment)) sb.Append("  assessed ").Append(u.Assessment?.ToString() ?? "not stated").Append('\n');
         return sb.ToString();
     }

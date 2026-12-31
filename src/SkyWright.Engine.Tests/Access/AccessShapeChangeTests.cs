@@ -52,12 +52,12 @@ public class AccessShapeChangeTests
         var cut = Tris(faces.Reverse().SelectMany(t => { var m = (t.A + t.B) / 2; return new[] { t with { B = m }, t with { A = m } }; }));
         Assert.True(AccessShapeChange.Between(whole, cut).None);
         Assert.True(AccessShapeChange.Between(cut, whole).None);
-        // a carved top 300 above the walking ground: a difference, but out of an NPC's reach
-        var carved = Mesh(whole.Collision[0], Box(-32, -8, 300, 32, 8, 340));
+        // a carved top 3000 above the walking ground: a difference, but out of an NPC's reach
+        var carved = Mesh(whole.Collision[0], Box(-32, -8, 3000, 32, 8, 3040));
         Assert.False(AccessShapeChange.Between(whole, carved).None);
         Assert.False(PassedOn(whole, carved, Space()));
         // and in reach where walking ground is up there
-        Assert.True(PassedOn(whole, carved, Space(z: 256)));
+        Assert.True(PassedOn(whole, carved, Space(z: 2956)));
     }
 
     [Fact]

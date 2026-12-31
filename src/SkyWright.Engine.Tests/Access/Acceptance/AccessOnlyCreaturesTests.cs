@@ -39,9 +39,7 @@ public class AccessOnlyCreaturesTests
         Assert.Equal(AccessOutcomeKind.Lost, Of(Check(s, chair, null, mod), chair).Outcome.Kind);
         var r = Check(s, chair, Skeevers, mod); var u = Of(r, chair);
         Assert.Equal((AccessOutcomeKind.OnlyCreatures, null, AccessAssessment.Unassessed, Skeevers), (u.Outcome.Kind, u.Outcome.Reason, u.Assessment, u.Users));
-        Assert.Null(u.Outcome.Problem()); Assert.Empty(u.Repairs); Assert.Empty(u.ReachedFrom);
-        // a guest stands in the hall, and no walk was made for that person or any other
-        Assert.Equal(1, Of(Check(s, chair, null, mod), chair).SpeaksFor); Assert.Equal((null, null, null, null), (u.SpeaksFor, u.SpeaksForNotRead, u.SpeaksForPossible, u.SpeaksForText)); Assert.Empty(u.NotTraced);
+        Assert.Null(u.Outcome.Problem()); Assert.Empty(u.Repairs);
         var line = Assert.Single(r.Coverage);   // the hall's load door is the other use, and clear
         Assert.Equal((1, 1), (line.Judged, line.SetAside[AccessStanding.Creatures])); Assert.Empty(line.NotAssessed);
         Assert.Equal("NPC uses tried 1, settled 1, not settled 0, and left out 1 only for animals or monsters", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes(r.Uses)));
@@ -98,7 +96,7 @@ public class AccessOnlyCreaturesTests
         var after = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod, fix], baseResult: before));
         Assert.Equal((AccessOutcomeKind.OnlyCreatures, AccessOutcomeKind.Accessible), (Of(after, chair).Outcome.Kind, Of(after, other).Outcome.Kind));
         var r = AccessRecheck.Of(Saved(before).Join, after, null); var w = Assert.Single(r.Warnings);
-        Assert.Equal((false, 1, 1), (w.Cleared, w.UsesWorkAgain, w.UsesGone)); Assert.Null(Of(after, chair).SpeaksForText); Assert.NotNull(Of(after, other).SpeaksForText);
+        Assert.Equal((false, 1, 1), (w.Cleared, w.UsesWorkAgain, w.UsesGone));
     }
 
     /// <summary>Two uses, one settled and one an animal's: a counted line that says other numbers of them is refused where the result comes into the join and where a bundle is checked. One that counts fewer, each truly, is what a line of a part says.</summary>

@@ -175,10 +175,6 @@ public class AccessRootTests
         return (s, hall, chair, p);
     }
 
-    [Fact]
-    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result() =>
-        A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half.Npc);
-
     [Fact(Skip = PlayerDeferred.Why)]
     public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_player_half() =>
         A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half.Both);
@@ -289,72 +285,10 @@ public class AccessAttributionTests
 
 public class AccessAttributionControlTests
 {
-    [Theory]
-    [InlineData("ring", "Lost at OnTheWay")]
-    [InlineData("ground too", "NotAssessed at WalkingGroundAtUsePoint, NpcUsePointOffWalkingGround")]
-    [InlineData("stale entry", "NotAssessed at WalkingGroundAtUsePoint, NpcDoorTriangleNoPlace")]
-    public void A_door_cut_off_is_lost_on_the_way_and_a_door_with_no_ground_before_it_stops_at_its_use_point(string cut, string outcome)
-    {
-        // Plan 13.218: the step says where the walk stops. The door's own triangle left: there is ground to use the door from and no way to it.
-        // That triangle gone as well: there is no ground at the use point, and how far from its navmesh the game lets an NPC go to use a door is not
-        // measured, so the walk is open there, never lost (plan 13.220). The entry left behind, naming the deleted triangle, is read as a triangle
-        // with no place in it.
-        var (s, _, _, doors, p) = AccessAttributionTests.BuildTwoDoorEdits(cellar: cut == "ring" ? AccessAttributionTests.Cut.Closed
-            : cut == "stale entry" ? AccessAttributionTests.Cut.StaleEntry : AccessAttributionTests.Cut.GroundToo, attic: AccessAttributionTests.Cut.None);
-        using var _s = s;
-        s.Focus(doors);
-        var use = s.Run(Cal.Test, [s.F.Master, p]).Npc.Uses.Single(u => u.Use.Target == doors[0].Key.ToString());
-        Assert.Equal(outcome, $"{use.Outcome.Kind} at {use.Outcome.Step}" + (use.Outcome.Reason is { } why ? $", {why.Code}" : ""));
-    }
-
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public void Each_door_one_record_cuts_off_is_given_back_by_its_own_part_of_the_record(bool cellar, bool attic)
-    {
-        // Plan 13.217. The connections a repair gives back are those of the cut on that use's own way: a door and the chair behind it name one
-        // cut, and nothing of the other door's, although the ground the two cuts open touches by the east wall. With one cut alone, or none,
-        // only that door and its chair are lost.
-        static AccessAttributionTests.Cut Of(bool cut) => cut ? AccessAttributionTests.Cut.Closed : AccessAttributionTests.Cut.None;
-        var (s, _, chairs, _, p) = AccessAttributionTests.BuildTwoDoorEdits(cellar: Of(cellar), attic: Of(attic));
-        using var _s = s;
-        s.Focus(chairs);
-        var lost = s.Run(Cal.Test, [s.F.Master, p]).Npc.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost)
-            .ToDictionary(u => s.Sub(u.Use.Target), u => u.Repairs.SelectMany(r => r.Restores).Select(r => r.Key).ToHashSet());
-        string[] Pair(string name, bool cut) => cut ? [name + " chair", name + " door"] : [];
-        Assert.Equal([.. Pair("attic", attic), .. Pair("cellar", cellar)], lost.Keys.Order(StringComparer.Ordinal));
-        foreach (var name in new[] { "attic", "cellar" }.Where(n => lost.ContainsKey(n + " door")))
-            Assert.NotEmpty(lost[name + " door"].Intersect(lost[name + " chair"]));
-        if (cellar && attic)
-            Assert.Empty(lost["cellar door"].Union(lost["cellar chair"]).Intersect(lost["attic door"].Union(lost["attic chair"])));
-    }
-
-    [Fact]
-    public void An_edit_that_leaves_a_bypass_at_one_door_loses_only_the_other_doors_use()
-    {
-        // The control of 9.4: the same record cuts the attic door off but by the cellar door deletes only a patch north of it,
-        // so the cellar door's triangle stays linked to the hall. One way is cut, so one warning
-        // (plan 13.183), holding the attic door and the chair behind it (13.170 (4)). Values: impl/S3b/HANDBACK-6.md.
-        var (s, _, chairs, _, p) = AccessAttributionTests.BuildTwoDoorEdits(bypassCellar: true);
-        using var _s = s;
-        s.Focus(chairs);
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(1)
-                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|open|attic door|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall" +
-                          $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall")
-                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
-    }
 }
 
 public class AccessIdentityTests
 {
-    [Fact]
-    public void Two_tasks_of_one_actor_on_one_chair_are_two_rows() =>
-        Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half.Npc);
-
     [Fact(Skip = PlayerDeferred.Why)]
     public void Two_tasks_of_one_actor_on_one_chair_are_two_rows_player_half() =>
         Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half.Both);

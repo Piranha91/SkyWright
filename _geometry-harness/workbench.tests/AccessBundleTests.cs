@@ -17,8 +17,8 @@ public class AccessBundleTests
     public void A_result_that_contradicts_itself_names_the_object_and_says_to_scan_again()
     {
         var saved = AccessSaved.Both(); string key = saved.Join.KeepsAccess[0]; var use = AccessIdentity.ParseUse(key)!;
-        var v = Access(AccessJoinFile.Write(saved with { Join = saved.Join with { ClearInRoom = [new(use, AccessSaved.Hall, [], [], [], "x") { TargetName = "Noble Chair" }] } }))!;
-        Assert.Equal((AccessBanner.Unreadable, $"The saved result lists Noble Chair in {AccessNames.None.Place(AccessSaved.Hall)} ({AccessNames.Reference(use.Target)}) as clear inside its room only, but names no NPC whose walk is open or blocked. It was changed or is damaged; scan the same mods again."), (v.Banner, v.Reason));
+        var v = Access(AccessJoinFile.Write(saved with { Join = saved.Join with { KeepsAccess = [key, .. saved.Join.KeepsAccess] } }))!;
+        Assert.Equal((AccessBanner.Unreadable, $"The saved result lists {AccessNames.None.WithReference(AccessNames.None.Object(use.Target), AccessNames.Reference(use.Target))} among the interactions measured clear 2 times. It was changed or is damaged; scan the same mods again."), (v.Banner, v.Reason));
         Assert.DoesNotContain("|", v.Reason, StringComparison.Ordinal);
     }
 

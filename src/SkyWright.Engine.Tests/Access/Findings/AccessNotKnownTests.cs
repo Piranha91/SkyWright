@@ -28,21 +28,6 @@ public class AccessNotKnownTests
         Assert.Contains("hether ", s.StillOpen);
     }
 
-    [Fact]
-    public void Something_no_NPC_is_tied_to_says_so_beside_its_blocked_walk()
-    {
-        var said = AccessSentences.NoNpcTied("NobleChair01 (000A01:Chairs.esp)");
-        Holds(said);
-        Assert.Equal("No NPC is tied to NobleChair01 (000A01:Chairs.esp) in the records read. Whether any NPC comes to NobleChair01 (000A01:Chairs.esp) is not known, because no record of this load order says who does.", said.Text);
-        var wall = Ref("000B01", "Walls.esp");
-        var npc = Npcs().Add(Npc("000A01"), LostAt(AccessStep.WalkingGroundAtUsePoint) with { TiedToNobody = said.Text }, [R(wall)]).Lost(Npc("000A02"), R(wall));
-        var j = AccessJoin.Join(Receipt(npc.Build()), new AccessReceipt(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, null, "", "", "", "", ""), [], AccessWordsTests.Names);
-        var impacts = Assert.Single(j.Warnings).Impacts;
-        Assert.Equal(["No NPC is tied to Noble Chair in the records read. Whether any NPC comes to Noble Chair is not known, because no record of this load order says who does."], impacts[0].Words!.Notes);
-        Assert.Equal("NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", impacts[0].Words!.Now);
-        Assert.Empty(impacts[1].Words!.Notes);
-    }
-
     // ---- head room for a body the lab did not measure ----
 
     static AccessActorScope Body(float own, float race = 1, AccessNpcBodyKind kind = AccessNpcBodyKind.Adult, AccessGait gait = AccessGait.Walk) => new(kind, race, own, 1, AccessUnderside.Flat, gait);

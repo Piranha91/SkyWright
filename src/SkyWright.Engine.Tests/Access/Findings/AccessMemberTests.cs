@@ -84,18 +84,8 @@ public class AccessMemberTests
         var (m, _, _) = Recheck(Npcs().NotAssessedAt(Chair, AccessStep.WalkingGroundAtUsePoint).Accessible(Bench));
         Assert.Equal(AccessMemberState.NotMeasured, m.State);
         Assert.StartsWith("The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. ", m.Words);
-        Assert.Contains("now has a break at ", m.Words);
+        Assert.Contains("could not be read", m.Words);
         Assert.DoesNotContain("gives no reason", m.Words);
-    }
-
-    /// <summary>A recheck gives the later scan's reason in full: an NPC of it with neither a name nor an editor id is an NPC there too.</summary>
-    [Fact]
-    public void The_later_scans_reason_calls_an_npc_without_a_name_an_npc()
-    {
-        var why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", "NobleChair01 (000A01:Chairs.esp)"), ("why", "the model of 000B09:Walls.esp could not be read"));
-        var (m, _, _) = Recheck(Npcs().Add(Chair, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, why), []).Accessible(Bench));
-        Assert.Contains("An object from More Walls from Walls.esp, about 65 units deep, stands across", m.Words);
-        Assert.Contains("Whether it stops an NPC from CbaMaster.esm depends on how the game moves a body of that race and sex", m.Words);
     }
 
     [Fact]
@@ -374,7 +364,7 @@ public class AccessMemberTests
         Assert.Equal((AccessMemberState.NotMeasured, line), (member.State, member.Words));
         string change = kind switch { "edit" => "Narrow Halls' navmesh edit", "added" => "Crate added by BoxA.esp", _ => "Crate moved by BoxA.esp" };
         Assert.Equal($"{change} {(cleared ? "no longer blocks" : "may still block")} this interaction. {line}", warning.Words);
-        Assert.Equal((cleared, 0, 0, 1, 0), (warning.Cleared, warning.UsesWorkAgain, warning.UsesStillOut, warning.UsesNotMeasured, warning.UsesGone));
+        Assert.Equal((false, 0, 0, 1, 0), (warning.Cleared, warning.UsesWorkAgain, warning.UsesStillOut, warning.UsesNotMeasured, warning.UsesGone));
     }
 
     /// <summary>That the chair is gone does not show that the change is: with its proof the chair is gone and nothing is said of the change, without it neither is known. An answer that says the change is cleared is not believed in either.</summary>

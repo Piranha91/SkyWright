@@ -109,16 +109,12 @@ public static partial class SelfTestFinalize
         static Func<string, string> Node(Action<JsonNode> how) => text => { var n = JsonNode.Parse(text)!; how(n); return n.ToJsonString(); };
 
         Case("access answer: an earlier results folder that verifies is compared, and no file in it changes", () => Asked(_ => { }, null));
-        // which clear interactions have a named NPC's walk open or blocked: a scan this version wrote has that list, and another version's is compared without it
-        static void NoNamedWalks(string dir) => Change(dir, Join, n => { if (!n["join"]!.AsObject().Remove("clearInRoom")) throw new InvalidOperationException("the fixture's file has no such list"); });
-        Case("access answer: an earlier scan of another version, without the list of named NPCs' walks, is compared", () => Asked(dir => { NoNamedWalks(dir); By(dir, "another"); }, null));
         foreach (var (what, sentence, damage) in new (string, string, Action<string>)[]
         {
             ("contradicts itself", Contradicts, InJoin(Node(n => n["join"]!["rows"]![0]!["use"]!["target"] = "0FFFFF:Chairs.esp"))),
             ("another version made", OtherEarlier, dir => Change(dir, Join, n => n["schemaVersion"] = 2)),
             ("holds a property twice", Unread, InJoin(text => $"{{ \"schemaVersion\": {AccessJoinFile.SchemaVersion}," + text[(text.IndexOf('{') + 1)..])),
             ("names no whole number as its format", Unread, InJoin(Node(n => n["schemaVersion"] = "broken"))),
-            ("this version wrote lacks its list of named NPCs' walks", Contradicts, NoNamedWalks),
             ("cannot be read", Unread, InJoin(text => text[..(text.Length / 2)])),
             ("has lost its manifest", Unread, dir => File.Delete(Path.Combine(dir, "manifest.json"))),
             ("no longer holds the check's own result as recorded", Contradicts, dir => File.AppendAllText(Directory.EnumerateFiles(dir, "npc-access.json", SearchOption.AllDirectories).Single(), " ")),

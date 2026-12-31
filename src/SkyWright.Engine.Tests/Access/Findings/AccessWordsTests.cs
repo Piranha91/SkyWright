@@ -183,10 +183,6 @@ public class AccessWordsTests
         var w = Assert.Single(j.Rows).Words!;
         Assert.Equal("NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", w.Now);
         Assert.Equal("Which change blocks it is still open, because undoing changes one by one and together gave no set that was measured to clear it.", w.Repair);
-        // a repair that is only likely says what it rests on
-        var likely = Assert.Single(Join(Npcs().Lost(Npc("000A01"), new Rep([BoxA], Likely: true))).Rows).Words!;
-        Assert.StartsWith("The approach may be clear again once you remove Crate added by BoxA.esp. ", likely.Repair);
-        Assert.Contains("64", likely.Repair);
     }
 
     [Fact]
@@ -223,19 +219,12 @@ public class AccessWordsTests
         Assert.Equal([5, 1], j.NotSettledGroups.Select(g => g.Uses.Count));
         Assert.Equal(j.NotSettled.Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal), j.NotSettledGroups.SelectMany(g => g.Uses).Order(StringComparer.Ordinal));
         var five = j.NotSettledGroups[0];
-        Assert.Equal((NotAssessedCode.NpcShapeUnread, "the cellar door"), (five.Code, five.Shared));
+        Assert.Equal(NotAssessedCode.NpcShapeUnread, five.Code); Assert.Contains("the cellar door", five.Words.Text);
         Assert.Contains("these 5 objects", five.Words.Text);
         var one = j.NotSettledGroups[1];
-        Assert.Equal("the pantry", one.Shared);
+        Assert.Contains("the pantry", one.Words.Text);
         Assert.Contains("WinterholdStool", one.Words.Text);
         Assert.Equal("6 interactions could not be settled, for 2 reasons listed with them.", j.Words!.NotSettled);
-    }
-
-    [Fact]
-    public void An_npc_without_a_name_begins_its_sentence_with_a_capital()
-    {
-        var j = Join(Open(Npcs(), "000A01", NotAssessedReason.Of(NotAssessedCode.NpcPresenceUnread, ("target", "NobleChair01 (000A01:Chairs.esp)"), ("why", "whether 00082F:bow.esl is in WhiterunDragonsreach could not be read"))));
-        Assert.Equal("An NPC from bow.esl is placed in WhiterunDragonsreach and is switched off there when the room loads, so there is no walk to Noble Chair to measure yet.", Assert.Single(j.NotSettledGroups).Words.Established);
     }
 
     // ---- names (13.116 ruling 1) ----

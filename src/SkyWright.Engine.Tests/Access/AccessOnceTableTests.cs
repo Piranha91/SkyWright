@@ -11,7 +11,7 @@ public class AccessOnceTableTests
         var once = new AccessOnceTable<NotAssessedCode, string> { [NotAssessedCode.NpcShapeUnread] = "one", [NotAssessedCode.NpcNoStart] = "two" };
         Assert.Equal(("one", "two"), (once[NotAssessedCode.NpcShapeUnread], once[NotAssessedCode.NpcNoStart]));
         var e = Assert.Throws<InvalidOperationException>(() => new AccessOnceTable<NotAssessedCode, string> { [NotAssessedCode.NpcShapeUnread] = "one", [NotAssessedCode.NpcShapeUnread] = "two" });
-        Assert.Equal("The table has two entries for ShapeUnread; join them into one.", e.Message);
+        Assert.Equal("The table has two entries for NpcShapeUnread; join them into one.", e.Message);
     }
 
 }

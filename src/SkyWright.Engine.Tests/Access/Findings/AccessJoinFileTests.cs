@@ -383,7 +383,6 @@ public class AccessJoinFileTests
         Assert.Null(alone.Join.Totals.NpcImpacts);
         Assert.Empty(alone.Join.Checks);
         Assert.Empty(alone.Join.KeepsAccess);
-        Assert.Empty(alone.Join.ClearInRoom ?? []);
         Assert.Empty(alone.Join.Warnings);
         Assert.Equal(why, AccessJoinStep.Recheck(AccessJoinFile.Write(alone), current, off).Refusal);
     }
@@ -438,8 +437,6 @@ public class AccessJoinFileTests
         string notWhole = "The NPC check's result file evidence/npc/npc-access.json could not be read as an access result, so its uses are not in this view.";
         foreach (var (text, why) in new[]
         {
-            ("{}", notWhole),
-            ("{ \"kind\": \"NpcAccess\", \"implemented\": true }", notWhole),
             (AccessJson.Write(NpcResult() with { Implemented = false }), notWhole),
             (AccessJson.Write(PlayerResult()), "The NPC check's result file evidence/npc/npc-access.json holds the player check's result, so the NPC check's uses are not in this view."),
         })

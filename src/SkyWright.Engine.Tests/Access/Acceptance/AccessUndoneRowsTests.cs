@@ -14,7 +14,7 @@ public class AccessUndoneRowsTests
     static (AccessCheckResult Result, AccessUseResult Use) Lost(string actor, params AccessMeasurement[] measured)
     {
         var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", Chair, actor);
-        var row = new AccessUseResult(use, "cell", new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint), [], [], [], null, "test", []) { SpeaksFor = 2 };
+        var row = new AccessUseResult(use, "cell", new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint), [], [], [], null, "test", []);
         return (new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, [row], [], []) { Measurements = [.. measured.Select(m => m with { UseKey = AccessIdentity.Use(use) })] }, row);
     }
 
@@ -62,7 +62,7 @@ public class AccessUndoneRowsTests
         var (r, u) = Lost(AccessActors.NpcsInRoom, M("m1", AccessStep.Completion, [Wardrobe]));
         string group = AccessUndoneRows.Who(u, AccessUndoneRows.Of(r, u), "npcs-in-room");
         Assert.DoesNotContain("same NPC", group);
-        Assert.Contains("the group of NPCs in the room (the records name 2)", group);
+        Assert.Contains("the group of NPCs in the room", group);
         Assert.Contains("which NPC or start", group);
         (r, u) = Lost(Guest, M("m1", AccessStep.Start, []), M("m3", AccessStep.Completion, [Wardrobe]));
         Assert.StartsWith("Every row is the same NPC, Guest, from the place it stands in", AccessUndoneRows.Who(u, AccessUndoneRows.Of(r, u), "Guest"));

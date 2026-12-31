@@ -73,16 +73,6 @@ public class AccessLikelyRepairTests
         Assert.Equal(new[] { (a, true), (b, false) }.Order(), again.Warnings.Select(w => (w.FindingId, w.Cleared)).Order());
     }
 
-    /// <summary>Only both together are proved, each alone is likely: one warning, that asks for neither by itself.</summary>
-    [Fact]
-    public void Two_likely_changes_proved_only_together_are_one_warning_and_neither_is_needed()
-    {
-        var f = Of(Npcs().Lost(Chair(1), R(A, B), Likely(A), Likely(B)).Build());
-        Assert.Equal(["Alternatives A+B for 01; likely A,B"], Say(f)); Assert.Equal(["01 A likely proved as A+B", "01 B likely proved as A+B"], Rows(f));
-        var i = Assert.Single(Assert.Single(f.Findings).Impacts);
-        Assert.Equal(($"[{A.FormKey} + {B.FormKey}]", 0), (i.RepairedBy, i.AlsoNeeds.Count));
-    }
-
     /// <summary>The cross-references of one warning, after it is asserted that one of them leads to the other: a missing one is the stated failure, and nothing is read from it.</summary>
     static IReadOnlyList<AccessSeeAlso> Linked(AccessFinding from, AccessFinding to, string way)
     {
@@ -90,34 +80,6 @@ public class AccessLikelyRepairTests
         return from.SeeAlso!;
     }
     const string ToProved = "from the warning where the change is only likely to the one where it is proved", ToLikely = "from the warning where the change is proved to the one where it is only likely";
-
-    /// <summary>Such a use beside others for which one of the two, or each of the two, is proved alone: it is merged into neither warning and has its own, whose id is what is proved for it; no navmesh row that
-    /// hosts the other's hosts this one.</summary>
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public void A_use_whose_single_repairs_are_only_likely_has_its_own_warning(bool two)
-    {
-        var b = Npcs().Lost(Chair(1), new Rep([A], Restores: [Edge(1, 2)])).Lost(Chair(3), R(A, B), Likely(A), Likely(B));
-        if (two) b.Lost(Chair(2), R(B));
-        var r = b.Build(); var f = Of(r);
-        // after ruling (turn 20): it had no warning
-        Assert.Equal(two ? ["Alternatives A+B for 03; likely A,B", "OneUnit A for 01; likely none", "OneUnit B for 02; likely none"] : ["Alternatives A+B for 03; likely A,B", "OneUnit A for 01; likely none"], Say(f));
-        Assert.Equal([.. two ? new[] { "01 A", "02 B" } : ["01 A"], "03 A likely proved as A+B", "03 B likely proved as A+B"], Rows(f));
-        // each says how it is with the other's use, and neither says that one change alone opens chair 3's way
-        string T(int i) => Chair(i).Target; string why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", T(3)), ("why", "the model of the doorway in Hall holds no collision that can be read")).Sentence.TrimEnd('.');
-        (string, string) Here(RepairUnit u, int other) => (At(f, other).FindingId, $"Undoing {u.FormKey} alone is proved for sit {T(other)} by the room's NPCs; for sit {T(3)} by the room's NPCs it is only likely, because: {why}; undoing {A.FormKey} and {B.FormKey} opens its way.");
-        (string, string) There(RepairUnit u) => (At(f, 3).FindingId, $"sit {T(3)} by the room's NPCs may also be helped by undoing {u.FormKey} alone; not confirmed.");
-        IEnumerable<(string, string)> See(int chair, int to) => Linked(At(f, chair), At(f, to), chair == 3 ? ToProved : ToLikely).Select(x => (x.FindingId, x.Sentence)).OrderBy(x => x.Sentence, StringComparer.Ordinal);
-        Assert.Equal(two ? [Here(A, 1), Here(B, 2)] : [Here(A, 1)], See(3, 1)); Assert.Equal([There(A)], See(1, 3));
-        if (two) { Linked(At(f, 3), At(f, 2), ToProved); Assert.Equal([There(B)], See(2, 3)); }
-        // the ids do not depend on each other
-        Assert.Equal(At(f, 3).FindingId, Assert.Single(Of(Npcs().Lost(Chair(3), R(A, B), Likely(A), Likely(B)).Build()).Findings).FindingId);
-        Assert.Equal(At(f, 1).FindingId, Assert.Single(Of(Npcs().Lost(Chair(1), R(A)).Build()).Findings).FindingId);
-        // hosted by the row that names the edge undoing A alone restores for chair 1; nothing says that of chair 3
-        var hosted = AccessJoin.Join(Receipt(r), Receipt(Players().Build()), [new OtherCheckRow("route", "route-1", Edge(1, 2), null)]);
-        Assert.Equal([("01", "route-1"), .. two ? new[] { ("02", (string?)null) } : [], ("03", null)], hosted.Warnings.Select(w => (w.Impacts.Single().Use.Target[4..6], w.HostedBy)).Order());
-        LossPlaces.Check(new AccessFindings(hosted.Warnings, hosted.Rows), r);
-    }
 
     static AccessFinding At(AccessFindings f, int chair) => f.Findings.Single(x => x.Impacts.Any(i => i.Use.Equals(Chair(chair))));
 

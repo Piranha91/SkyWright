@@ -18,6 +18,7 @@ public sealed class NpcNavGraph
     const float Cell = 128;
     readonly List<Vector3[]> _tri = [];
     readonly List<Link[]> _links = [];
+    readonly List<(FormKey Mesh, int Index)> _of = [];
     readonly List<float> _slope = [];
     readonly Dictionary<(int, int), List<int>> _grid = [];
     readonly Dictionary<FormKey, List<int>> _doors = [];
@@ -26,6 +27,8 @@ public sealed class NpcNavGraph
     readonly HashSet<FormKey> _out = [];
     public int LinksBroken { get; }
     public int Count => _tri.Count;
+    /// <summary>The navmesh and the triangle of it a triangle is, or is a part of.</summary>
+    public (FormKey Mesh, int Index) Of(int tri) => _of[tri];
     public Vector3 Corner(int tri, int i) => _tri[tri][i];
     public Vector3 Middle(int tri) => (_tri[tri][0] + _tri[tri][1] + _tri[tri][2]) / 3;
     /// <summary>The triangles the navmesh marks as standing before a door.</summary>
@@ -42,7 +45,7 @@ public sealed class NpcNavGraph
                 if (NavmeshReach.IsDeleted((ushort)t.Flags) || new[] { t.A, t.B, t.C }.Any(v => v < 0 || v >= m.Vertices.Count)) continue;
                 Vector3 V(short v) => new(m.Vertices[v].X, m.Vertices[v].Y, m.Vertices[v].Z);
                 Vector3[] c = [V(t.A), V(t.B), V(t.C)]; var n = Vector3.Cross(c[1] - c[0], c[2] - c[0]);
-                at[(m.FormKey, i)] = _tri.Count; _tri.Add(c); _slope.Add(MathF.Abs(n.Z) < 1e-3f ? 10 : new Vector2(n.X, n.Y).Length() / MathF.Abs(n.Z));
+                at[(m.FormKey, i)] = _tri.Count; _of.Add((m.FormKey, i)); _tri.Add(c); _slope.Add(MathF.Abs(n.Z) < 1e-3f ? 10 : new Vector2(n.X, n.Y).Length() / MathF.Abs(n.Z));
             }
         foreach (var m in all)
         {
@@ -124,7 +127,7 @@ public sealed class NpcNavGraph
         // what leads in over the edge that goes to the new triangle leads there now
         for (int t = 0; t < _tri.Count; t++) for (int e = 0; e < 3; e++) if (t != tri && _links[t][e].To == tri && (_tri[t][e] + _tri[t][(e + 1) % 3]) / 2 is var m && Away(m, b, o) < MathF.Min(Away(m, o, a), Away(m, a, b))) _links[t][e] = _links[t][e] with { To = more };
         _tri[tri] = [a, p, o]; _links[tri] = [l[edge], new(more, false), l[(edge + 2) % 3]];
-        _tri.Add([p, b, o]); _links.Add([l[edge], l[(edge + 1) % 3], new(tri, false)]); _slope.Add(_slope[tri]);
+        _of.Add(_of[tri]); _tri.Add([p, b, o]); _links.Add([l[edge], l[(edge + 1) % 3], new(tri, false)]); _slope.Add(_slope[tri]);
         foreach (var d in _doors.Values) if (d.Contains(tri)) d.Add(more);
         return more;
         static float Away(Vector3 m, Vector3 p, Vector3 q) { var d = q - p; float t = d.LengthSquared() is var s and > 0 ? Math.Clamp(Vector3.Dot(m - p, d) / s, 0, 1) : 0; return Vector3.Distance(m, p + d * t); }

@@ -381,13 +381,6 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
     public IReadOnlyList<AccessWithheld> AlsoWithheldBy { get; init; } = [];
 
-    /// <summary>For an NPC use of an object whose users were read and are none: the sentence that says so, whatever the outcome; null for any other use.</summary>
-    public string? TiedToNobody { get; init; }
-
-    /// <summary>For an NPC use of an object to which the records send a person whose way there was not judged, or, where this check starts from no NPC for it, whose users were not all read: the sentence that says so, whatever the outcome; null for any other use.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? UsersNotJudged { get; init; }
-
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
 
@@ -790,7 +783,14 @@ public sealed record AccessUnreadSwitch(IReadOnlyList<AccessSwitchLink> Chain, A
 }
 
 /// <summary>An object of a room of which the records do not decide whether it is there when the room loads, and which could change what an NPC can do there.</summary>
-public sealed record AccessUndecidedRef(FormKey Key, string Plugin, AccessRefRole Role, AccessUnreadSwitch? Switch);
+public sealed record AccessUndecidedRef(FormKey Key, string Plugin, AccessRefRole Role, AccessUnreadSwitch? Switch)
+{
+    /// <summary>The upright box round it where it would stand.</summary>
+    public Aabb Room { get; init; } = Aabb.Empty;
+
+    /// <summary>Why it is not known to be there, as a clause.</summary>
+    public string Said => $"{Key} from {Plugin} " + (Switch is { } s ? $"is switched on and off by {s.Said}" : "hangs on a switch that could not be read");
+}
 
 /// <summary>A reference in a room of which a setup's records do not decide whether it is there when the room loads, as a saved result keeps it: its name, and the switches it hangs on with why they could not be read.</summary>
 public sealed record AccessSwitchNotRead(string Reference, string Name, string Switch)
