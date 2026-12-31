@@ -391,7 +391,7 @@ public sealed class AccessReadArmView : IAccessArmView
             Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: could not build {Place(cell)}: {SceneFailures[cell]}");
             return null;
         }
-        SceneSeconds[cell] = sw.Elapsed.TotalSeconds;
+        SceneSeconds[cell] = sw.Elapsed.TotalSeconds; _shapesOf[cell] = [.. s.ShapesRead.Select(x => (x.Path, x.Sha256))];
         Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: read {Place(cell)} in {sw.Elapsed.TotalSeconds:0.00} s");
         return s;
     }
@@ -399,6 +399,11 @@ public sealed class AccessReadArmView : IAccessArmView
     /// <summary>Lets go of every room read so far, for a run that judges room by room and is done with them: a room asked for
     /// again is read again, the same.</summary>
     public void ForgetRooms() { _scenes.Clear(); _views.Clear(); }
+    public void LetGo(string cell) { _scenes.Remove(cell); _views.Remove(FormKey.Factory(cell)); }
+
+    /// <summary>The model files each room's scene was built from, kept when the room is let go.</summary>
+    public IReadOnlyList<(string Path, string? Sha256)> ShapesOf(string cell) => _shapesOf.GetValueOrDefault(cell) ?? [];
+    readonly Dictionary<string, List<(string Path, string? Sha256)>> _shapesOf = new(StringComparer.Ordinal);
 
     public IReadOnlyList<AccessCandidateUse> Uses(string cell)
     {

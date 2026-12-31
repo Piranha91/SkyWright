@@ -1,3 +1,4 @@
+using HarnessShared;
 using SkyWright.Engine;
 using Xunit;
 
@@ -19,6 +20,11 @@ public partial class AccessRealScenesTests
         Assert.NotNull(held);
         Assert.Same(held, view.Scene(hall.Cell.ToString()));
         source.ForgetRooms();
+        Assert.NotSame(held, view.Scene(hall.Cell.ToString()));
+        // the check lets each room go itself once its uses are judged, and what a saved result is keyed by stays known
+        held = view.Scene(hall.Cell.ToString()); var shapes = ((AccessReadArmView)view).ShapesOf(hall.Cell.ToString());
+        Assert.Equal(held!.ShapesRead.Select(x => (x.Path, x.Sha256)), shapes);
+        Assert.Equal(first, Answers(NpcAccessCheck.Run(real)));
         Assert.NotSame(held, view.Scene(hall.Cell.ToString()));
         Assert.Equal(first, Answers(NpcAccessCheck.Run(real)));
     }

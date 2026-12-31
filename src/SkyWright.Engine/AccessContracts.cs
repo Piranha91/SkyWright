@@ -820,6 +820,9 @@ public interface IAccessArmView
     /// <summary>The cell as the arm leaves it (null: the arm has no such cell).</summary>
     AccessScene? Scene(string cell);
 
+    /// <summary>The check is done with a room: what was read of it need not be held. Asked for again, it is read again, the same.</summary>
+    void LetGo(string cell) { }
+
     /// <summary>The uses of the cell in this arm (plan 2.2), named and unnamed.</summary>
     IReadOnlyList<AccessCandidateUse> Uses(string cell);
 

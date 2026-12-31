@@ -21,9 +21,11 @@ public sealed class NpcObstacles
     readonly Dictionary<(int, int), List<int>> _grid = [];
     readonly List<int> _large = [];
     readonly Dictionary<int, List<int>> _of = [];
-    /// <summary>The object taken away (-1: none).</summary>
-    readonly int _gone = -1;
+    /// <summary>The objects taken away.</summary>
+    readonly IReadOnlySet<int> _gone = new HashSet<int>();
     readonly float _stop, _pass;
+    /// <summary>How far above the ground the body asks for room.</summary>
+    public float Head => _pass;
 
     public NpcObstacles(AccessScene scene, float bodyScale)
     {
@@ -49,9 +51,10 @@ public sealed class NpcObstacles
     }
     readonly int[] _asked; int _ask;
 
-    NpcObstacles(NpcObstacles of, int gone) { (_all, _grid, _large, _of, _stop, _pass, _box, _foot, _gone) = (of._all, of._grid, of._large, of._of, of._stop, of._pass, of._box, of._foot, gone); _asked = new int[_all.Count]; }
+    NpcObstacles(NpcObstacles of, IReadOnlySet<int> gone) { (_all, _grid, _large, _of, _stop, _pass, _box, _foot, _gone) = (of._all, of._grid, of._large, of._of, of._stop, of._pass, of._box, of._foot, gone); _asked = new int[_all.Count]; }
     /// <summary>The same room with one object taken away.</summary>
-    public NpcObstacles Without(int owner) => new(this, owner);
+    public NpcObstacles Without(int owner) => new(this, new HashSet<int> { owner });
+    public NpcObstacles Without(IReadOnlySet<int> owners) => new(this, owners);
 
     void Add(AccessWorldTriangle t, NpcContactWhy open)
     {
@@ -71,7 +74,7 @@ public sealed class NpcObstacles
             foreach (int id in ids)
             {
                 if (_asked[id] == _ask) continue; _asked[id] = _ask; var s = _all[id];
-                if (s.T.Owner == except || s.T.Owner == _gone || s.Min.Z > high || s.Max.Z < low || s.Min.X > max.X || s.Max.X < min.X || s.Min.Y > max.Y || s.Max.Y < min.Y) continue;
+                if (s.T.Owner == except || _gone.Contains(s.T.Owner) || s.Min.Z > high || s.Max.Z < low || s.Min.X > max.X || s.Max.X < min.X || s.Min.Y > max.Y || s.Max.Y < min.Y) continue;
                 if (AccessCollisionIndex.SheetMeets(a, b, r, low, high, s.T)) into.Add(id);
             }
         }

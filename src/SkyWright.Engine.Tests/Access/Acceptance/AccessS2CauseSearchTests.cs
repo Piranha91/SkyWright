@@ -58,11 +58,12 @@ public class AccessS2CauseSearchTests
     [Fact]
     public void The_budget_stops_the_search_and_the_row_says_where_with_the_repairs_found_so_far()
     {
-        var (s, _, north, south) = AccessCase6AlternativesTests.BuildTwoPieces();
-        using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1, ContinuedMeasurementsPerCell = 2 }));
+        // one box in each opening: either undone opens a way, and one undo is all the budget allows
+        var (s, hall, _) = DividedHall.Build("Ac6c"); using var _s = s;
+        var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box"); var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1, ContinuedMeasurementsPerCell = 1 }));
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at OnTheWay; tried 2; complete False; budget stops 1; stop said: True",
+        Assert.Equal("Lost at OnTheWay; tried 1; complete False; budget stops 1; stop said: True",
                      $"{u.Outcome.Kind} at {u.Outcome.Step}; tried {u.Search!.Measurements}; complete {u.Search.Complete}; budget stops {r.Work.BudgetStops}; " +
                      $"stop said: {(u.Repairs.Count > 0 ? u.Search.StoppedAfterRepairs is not null && u.Search.StoppedAt is null : u.Search.StoppedAt?.Code == NotAssessedCode.BlameSearchLimit)}");
     }
@@ -124,11 +125,11 @@ public class AccessS2CauseSearchTests
     }
 
     [Fact]
-    public void Candidates_are_tried_those_the_earlier_way_touched_first_then_the_reach_as_it_is_now_then_the_rest()
+    public void Only_what_stands_on_the_way_is_a_candidate_and_not_what_the_reach_touches_elsewhere_or_what_lies_far_off()
     {
         // The divided hall with a pen before its closed north opening; the chair is reached by the south. South closes that
-        // way (the box touches what the earlier setup reached). Open takes the pen's wall away and Inner puts a small box in the
-        // pen (only the reach as it is now touches it). Aaa's box stands outside the hall.
+        // way. Open takes the pen's wall away and Inner puts a small box in the pen, where no way to the chair leads. Aaa's box
+        // stands outside the hall.
         var (s, hall, _) = DividedHall.Build("Ac6o");
         using var _s = s;
         var m = s.F.Master;
@@ -141,7 +142,7 @@ public class AccessS2CauseSearchTests
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, aaa, inner, open, south]));
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("south box, inner box, far box", string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Where(x => x != "pen wall")));
+        Assert.Equal("south box", string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Where(x => x != "pen wall")));
     }
 
     /// <summary>Two boxes that each alone close the only opening left: each put back alone is measured to fail, and the budget ends before the pair. Nothing is proved and nothing is likely: no change is named, alone

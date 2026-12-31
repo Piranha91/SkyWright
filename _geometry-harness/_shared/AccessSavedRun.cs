@@ -455,7 +455,7 @@ public sealed class AccessSavedRun
     /// check read in the combined setup, of the room and of the rooms its key names.</summary>
     string RoomResult(string room, IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? run)
     {
-        var shapes = KeyRooms(room).Where(_comb.SceneSeconds.ContainsKey).SelectMany(c => _comb.Scene(c)?.ShapesRead ?? []).Select(x => new ShapeDependency(x.Path, "", x.Sha256 ?? ""));
+        var shapes = KeyRooms(room).Where(_comb.SceneSeconds.ContainsKey).SelectMany(_comb.ShapesOf).Select(x => new ShapeDependency(x.Path, "", x.Sha256 ?? ""));
         return AccessJson.Write(new RoomAnswers(uses, run is null ? null : run with { Arms = null, Shapes = AccessConfigurationIdentity.Listed(shapes) }));
     }
 

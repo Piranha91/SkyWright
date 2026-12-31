@@ -33,11 +33,23 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
 {
     /// <summary>Pairs of changes are tried among this many of the likeliest.</summary>
     const int PairsAmong = 10;
+    /// <summary>So many setups are built with something undone for one use, the likeliest first. Where more would have to be, the search says it is not complete.</summary>
+    const int MostBuilt = 24;
+    /// <summary>So many rooms with something undone are held at once; one asked for again later is built again.</summary>
+    const int RoomsHeld = 12;
+    /// <summary>So many rooms are read ahead of the one whose turn it is, and so many of them are judged at once.</summary>
+    const int RoomsAhead = 24, JudgedAtOnce = 8;
 
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly Dictionary<string, AccessArmBuild> _arms = new(StringComparer.Ordinal);
     readonly Dictionary<string, NpcRoomNow> _before = new(StringComparer.Ordinal);
     readonly Dictionary<string, (AccessArmBuild Arm, NpcRoomNow? Room)> _undone = new(StringComparer.Ordinal);
+    /// <summary>The undone rooms held, the one asked for last at the end.</summary>
+    readonly List<string> _held = [];
+    int _builtHere;
+    /// <summary>The rooms read ahead, each with the work of judging it.</summary>
+    readonly Dictionary<string, Task> _judging = new(StringComparer.Ordinal);
+    volatile bool _ending;
     readonly List<AccessMeasurement> _measurements = new();
     readonly Dictionary<string, ShapeDependency[]> _shapes = new(StringComparer.Ordinal);
     int _searches, _setsTried, _setsLeaving, _budgetStops;
@@ -57,27 +69,25 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         using var beat = options.Heartbeat is not { } h ? null : new System.Threading.Timer(_ => h(new(_step, AccessArms.Combined, _place, "", 0, 0, _shapes.Count, _clock.Elapsed.TotalSeconds)), null, options.HeartbeatInterval, options.HeartbeatInterval);
         var then = Arm(_earlier);
         var cells = view.Cells.Where(Asked).ToList(); var uses = new List<AccessUseResult>(); var costs = new List<AccessRoomCost>();
-        // the rooms are read one after another and judged side by side, a few at a time so that few are held at once
-        foreach (var part in cells.Chunk(Math.Clamp(Environment.ProcessorCount, 1, 8)))
+        // the rooms are read one after another, judged side by side ahead of their turn, and told and searched in their order: a slow room holds up no other
+        var ahead = new Queue<Ahead>(); int next = 0; using var slots = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount, 1, JudgedAtOnce));
+        try
         {
-            var rooms = part.Select(cell => new NpcRoomNow(view, cell, listed: true)).ToList(); var judged = new IReadOnlyList<NpcAccessResult>?[part.Length]; var failed = new string?[part.Length]; var took = new double[part.Length];
-            bool over = Over();
-            if (!over)
+            while (true)
             {
-                _step = "reading a room";
-                for (int i = 0; i < part.Length; i++) { _place = part[i]; failed[i] = Failure(rooms[i].Read); if (rooms[i].Scene is { } s) _shapes[part[i]] = [.. s.ShapesRead.Select(x => new ShapeDependency(x.Path, x.Provider ?? "", x.Sha256 ?? ""))]; }
-                _step = "measuring a use";
-                Parallel.For(0, part.Length, i => { var one = Stopwatch.StartNew(); failed[i] ??= Failure(() => judged[i] = rooms[i].Judge(rooms[i].Asked)); took[i] = one.Elapsed.TotalSeconds; });
-            }
-            for (int i = 0; i < part.Length; i++)
-            {
-                _place = part[i]; var from = _clock.Elapsed.TotalSeconds; int first = uses.Count;
-                uses.AddRange(Room(rooms[i], part[i], judged[i], over || Over(), failed[i], view, then));
-                costs.Add(new(part[i], uses.Count - first, took[i] + _clock.Elapsed.TotalSeconds - from, 0, took[i], 0, 0));
-                options.Progress?.Invoke(new(costs.Count, cells.Count, part[i], "", !over));
-                _undone.Clear();
+                while (next < cells.Count && ahead.Count < RoomsAhead) ahead.Enqueue(Start(cells[next++], view, then.View, slots));
+                if (!ahead.TryDequeue(out var at)) break;
+                _step = "measuring a use"; _place = at.Cell; at.Done.GetAwaiter().GetResult();
+                var from = _clock.Elapsed.TotalSeconds; int first = uses.Count; bool over = at.Over || Over(); _ending |= over;
+                uses.AddRange(Room(at.Room, at.Cell, at.Judged, over, at.Fault, view, then));
+                costs.Add(new(at.Cell, uses.Count - first, at.Took + _clock.Elapsed.TotalSeconds - from, 0, at.Took, 0, 0));
+                options.Progress?.Invoke(new(costs.Count, cells.Count, at.Cell, "", !over));
+                // done with: a scan of many rooms holds a few at a time
+                _undone.Clear(); _held.Clear(); _builtHere = 0; _judging.Remove(at.Cell); view.LetGo(at.Cell); then.View?.LetGo(at.Cell);
+                foreach (var cell in _before.Keys.Where(c => !_judging.ContainsKey(c)).ToList()) { then.View?.LetGo(cell); _before.Remove(cell); }
             }
         }
+        finally { _ending = true; foreach (var left in ahead) Task.WaitAny(left.Done); }
         var identity = Identity();
         var done = new AccessCheckResult(AccessCheckKind.NpcAccess, true, identity, uses, [AccessStanding.Coverage(uses)], [])
         {
@@ -85,6 +95,42 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             Work = new(0, _searches) { UndoSetsTried = _setsTried, UndoSetsLeavingObjects = _setsLeaving, BudgetStops = _budgetStops }, SearchWork = AccessSearchWork.None with { Rooms = costs },
         };
         return Answered(done);
+    }
+
+    /// <summary>A room judged ahead of its turn. All that is read is read before <see cref="Done"/> starts, which only works out answers.</summary>
+    sealed class Ahead(string cell, NpcRoomNow room)
+    {
+        public string Cell => cell; public NpcRoomNow Room => room;
+        public IReadOnlyList<NpcAccessResult>? Judged; public string? Fault; public double Took; public bool Over; public Task Done = Task.CompletedTask;
+    }
+
+    Ahead Start(string cell, IAccessArmView view, IAccessArmView? earlier, SemaphoreSlim slots)
+    {
+        var at = new Ahead(cell, new(view, cell, listed: true)) { Over = _ending || Over() }; if (at.Over) return at;
+        _step = "reading a room"; _place = cell; at.Fault = Failure(at.Room.Read);
+        if (at.Room.Scene is { } s) _shapes[cell] = [.. s.ShapesRead.Select(x => new ShapeDependency(x.Path, x.Provider ?? "", x.Sha256 ?? ""))];
+        // the uses that are not clear are asked of the room as it was too, all together: what its navmesh and solids leave open is worked out once for every use of it. A fault here is met again, and told, where a use is compared
+        NpcRoomNow? was = null; var itsUses = new Dictionary<string, NpcInteraction>(StringComparer.Ordinal);
+        if (at.Fault is null && earlier is not null)
+            Failure(() =>
+            {
+                foreach (var a in at.Room.Asked) if (WasIn(a, earlier) == cell && AskedOf(Before(earlier, cell), a) is { } then) itsUses[a.Key] = then;
+                if (itsUses.Count > 0) { Before(earlier, cell).Read(); was = Before(earlier, cell); }
+            });
+        async Task Work()
+        {
+            await slots.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_ending) { at.Over = true; return; }
+                var one = Stopwatch.StartNew(); at.Fault ??= Failure(() => at.Judged = at.Room.Judge(at.Room.Asked));
+                if (was is not null && at.Judged?.Where(r => r.State is NpcAccessState.Blocked or NpcAccessState.PotentiallyProblematic).Select(r => itsUses.GetValueOrDefault(r.Asked.Key)).OfType<NpcInteraction>().ToList() is { Count: > 0 } open)
+                    Failure(() => was.Judge(open));
+                at.Took = one.Elapsed.TotalSeconds;
+            }
+            finally { slots.Release(); }
+        }
+        _judging[cell] = at.Done = Task.Run(Work); return at;
     }
 
     /// <summary>What went wrong, where something did: one room's fault leaves its own uses open and no other's.</summary>
@@ -125,7 +171,17 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
     }
 
     AccessPreviousState Previous => AccessPreviousState.Parse(_earlier)!;
-    NpcRoomNow Before(IAccessArmView earlier, string cell) => _before.TryGetValue(cell, out var r) ? r : _before[cell] = new(earlier, cell);
+    /// <summary>The room of the earlier setup. One that is being judged ahead of its turn is waited for.</summary>
+    NpcRoomNow Before(IAccessArmView earlier, string cell)
+    {
+        if (_judging.TryGetValue(cell, out var busy)) Task.WaitAny(busy);
+        return _before.TryGetValue(cell, out var r) ? r : _before[cell] = new(earlier, cell);
+    }
+    /// <summary>The room an object is used in in the earlier setup; null where it was not there.</summary>
+    static string? WasIn(NpcInteraction a, IAccessArmView earlier) => earlier.AtLoad(a.Target) is AccessAtLoad.Off or AccessAtLoad.Deleted ? null : earlier.CellOf(a.Target);
+    /// <summary>A use as another setup's room has it; null where the object is not used in this way there.</summary>
+    static NpcInteraction? AskedOf(NpcRoomNow there, NpcInteraction a) => !there.Rows.TryGetValue((a.Target, a.Action), out var row) ? null
+        : there.Asked.FirstOrDefault(x => x.Target == a.Target && x.Action == a.Action && x.Actor == a.Actor) ?? a with { Cell = row.Cell, Furniture = row.Furniture };
     static string Num(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>The plugin whose change takes an object away: the last one that changed the state of the record <see cref="EnableState.CauseOf"/> finds, never one that only repeats it. Null: no record explains it, and then no mod is named.</summary>
@@ -197,11 +253,11 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         AccessUseResult No(string note) => row with { PreviousState = Previous, Outcome = row.Outcome with { Note = note } };
         string target = view.Name(a.Target);
         if (then.View is not { } earlier) return No(NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", Previous.Words), ("target", target), ("why", (then.Failure ?? "it could not be read").TrimEnd('.'))).Sentence);
-        if (earlier.CellOf(a.Target) is not { } cell || earlier.AtLoad(a.Target) is AccessAtLoad.Off or AccessAtLoad.Deleted) return No($"{target} was not there before these mods.");
+        if (WasIn(a, earlier) is not { } cell) return No($"{target} was not there before these mods.");
         NpcRoomNow was = Before(earlier, cell); NpcAccessResult? old = null;
         // an object that could not be used this way then lost nothing; whoever walks to it now is asked of the room as it was
-        if (!was.Rows.TryGetValue((a.Target, a.Action), out var itsRow)) return No($"{target} was not used in this way before these mods.");
-        string? fault = Failure(() => old = was.Judge([was.Asked.FirstOrDefault(x => x.Target == a.Target && x.Action == a.Action && x.Actor == a.Actor) ?? a with { Cell = cell, Furniture = itsRow.Furniture }])[0]);
+        if (AskedOf(was, a) is not { } itsUse) return No($"{target} was not used in this way before these mods.");
+        string? fault = Failure(() => old = was.Judge([itsUse])[0]);
         if (old is null) return No(NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", Previous.Words), ("target", target), ("why", fault ?? "it gave no answer")).Sentence);
 
         bool lost = now.State == NpcAccessState.Blocked && old.State == NpcAccessState.Accessible;
@@ -212,7 +268,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             Comparisons = [new(AccessComparisonKind.Literal, _earlier, AccessArms.Combined, lost ? AccessComparisonVerdict.Loss : AccessComparisonVerdict.NoLoss, Step: StepOf(now.Reason))],
         };
         // the mods are asked about only where the way was better before them
-        return Better(old.State, now.State) && was.Scene is not null && room.Scene is not null ? Search(a, now, room, row, lost, view, earlier, was) : row;
+        return Better(old.State, now.State) && was.Scene is not null && room.Scene is not null ? Search(a, now, room, row, lost, view, earlier, was, old) : row;
     }
 
     static int Rank(NpcAccessState s) => s switch { NpcAccessState.Accessible => 2, NpcAccessState.PotentiallyProblematic => 1, NpcAccessState.Blocked => 0, _ => -1 };
@@ -220,32 +276,62 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
 
     /// <summary>Which changes, undone, give the way back. Each change alone, then, where none does, pairs of the likeliest. For a loss a change that gives a clear way is a proved repair; any other that gives a better way is
     /// evidence beside the warning (<see cref="AccessUseResult.UndoneNow"/>).</summary>
-    AccessUseResult Search(NpcInteraction a, NpcAccessResult now, NpcRoomNow room, AccessUseResult row, bool lost, IAccessArmView view, IAccessArmView earlier, NpcRoomNow was)
+    AccessUseResult Search(NpcInteraction a, NpcAccessResult now, NpcRoomNow room, AccessUseResult row, bool lost, IAccessArmView view, IAccessArmView earlier, NpcRoomNow was, NpcAccessResult old)
     {
         _searches++;
         string use = AccessIdentity.Use(row.Use), target = view.Name(a.Target); var at = StepOf(now.Reason);
         var met = now.All.SelectMany(s => new[] { s.Blocker ?? -1, s.Owner }).Where(i => i >= 0 && i < room.Scene!.Refs.Count).Select(i => room.Scene!.Refs[i].Key).ToHashSet();
         var along = now.All.SelectMany(s => new[] { s.Where, s.Start.Point }).OfType<Vector3>().ToList();
         if (room.Scene!.Refs.FirstOrDefault(r => r.Key == a.Target) is { } own) along.Add(new(own.Position.X, own.Position.Y, own.Position.Z));
-        var units = NpcRoomChanges.Of(view, room.Scene, earlier, was.Scene!, a.Target, met, along);
+        foreach (int i in now.All.SelectMany(s => s.Closing)) met.Add(room.Scene!.Refs[i].Key);
+        var starts = new[] { now.By, old.By }.OfType<NpcFromStart>().Select(s => s.Start.Of).ToHashSet(); var ways = new[] { now.By?.Way, old.By?.Way }.OfType<NpcWay>().ToList();
+        var units = NpcRoomChanges.Of(view, room.Scene, earlier, was.Scene!, a.Target, met, starts, ways, along);
         var sets = new Dictionary<string, (NpcAccessState State, string? Generous)>(StringComparer.Ordinal); var repairs = new List<AccessRepair>(); var together = new List<AccessWorkedTogether>(); var better = new List<NpcUndoneNow>(); var untested = new List<NotAssessedReason>();
         HashSet<string> refused = new(StringComparer.Ordinal), leaving = new(StringComparer.Ordinal);
         if (lost) sets[""] = (now.State, Save(use, [], now, at).Generous);
-        int tried = 0; bool stopped = false;
+        var asked = new HashSet<string>(StringComparer.Ordinal); int built = 0; bool stopped = false; var done = new HashSet<string>(StringComparer.Ordinal);
+        // whether a use can be better with changes undone: asked of the room as it is, without the solids they brought, before a setup is built to measure it
+        var solids = units.ToDictionary(u => u.Identity, u => room.OnlySolids(u, a.Target, starts), StringComparer.Ordinal);
+        bool MayHelp(IReadOnlyList<RepairUnit> set)
+        {
+            if (set.Any(u => solids[u.Identity] is null)) return true;
+            return Could(room, a, set.SelectMany(u => solids[u.Identity]!));
+        }
+        bool Could(NpcRoomNow there, NpcInteraction use, IEnumerable<int> gone, bool readable = true)
+        {
+            _step = "measuring a use"; var best = there.Without.Best(use, gone.ToHashSet(), now.State == NpcAccessState.PotentiallyProblematic);
+            return best == NpcAccessState.NotAssessed && readable || Better(best, now.State);
+        }
+        // the same of a change that does more, together with others that only bring solids: asked of the room already built with it undone, without their solids
+        bool MayHelpBeside(RepairUnit more, IReadOnlyList<RepairUnit> set)
+        {
+            if (!_undone.TryGetValue(Key([more]), out var u) || u.Room is not { Scene: not null } there || AskedOf(there, a) is not { } use) return true;
+            var gone = set.Select(x => there.OnlySolids(x, a.Target, starts)).ToList(); if (gone.Any(g => g is null)) return true;
+            // where it could not be judged with that change undone alone, which is told, no solid less makes it readable
+            bool readable = false; Failure(() => readable = there.Judge([use])[0].State != NpcAccessState.NotAssessed); return Could(there, use, gone.SelectMany(g => g!), readable);
+        }
+        // those that may help alone. Where a group gone together does not, none of it does, so whole groups are ruled out at once
+        List<RepairUnit> Helping(IReadOnlyList<RepairUnit> of)
+        {
+            if (of.Count == 0 || Over() || !MayHelp(of)) return [];
+            return of.Count == 1 ? [of[0]] : [.. Helping([.. of.Take(of.Count / 2)]), .. Helping([.. of.Skip(of.Count / 2)])];
+        }
         void Try(IReadOnlyList<RepairUnit> set)
         {
-            string key = Key(set); tried++;
+            string key = Key(set); if (!done.Add(key)) return; asked.Add(key);
             if (!_undone.TryGetValue(key, out var u))
             {
-                if (_undone.Count >= input.Limits.ContinuedMeasurementsPerCell || Over()) { stopped = true; tried--; return; }
-                _step = "building a setup"; _setsTried++; var arm = input.Scenes!.Build(AccessArms.Combined, set, _earlier);
-                _undone[key] = u = (arm, arm.View is { } v ? new NpcRoomNow(v, a.Cell, name: false) : null);
+                if (built >= MostBuilt || _builtHere >= input.Limits.ContinuedMeasurementsPerCell || Over()) { stopped = true; asked.Remove(key); return; }
+                _step = "building a setup"; _setsTried++; _builtHere++; built++; var arm = input.Scenes!.Build(AccessArms.Combined, set, _earlier);
+                _undone[key] = u = (arm, arm.View is { } v ? new NpcRoomNow(v, a.Cell, name: false, doorsOf: set.All(x => SameDoors(x, v)) ? room : null, linksOf: set.All(x => x.Kind != RepairUnitKind.NavmeshRecord) ? room : null) : null);
+                if (u.Room is not null) { _held.Add(key); if (_held.Count > RoomsHeld) { _undone.Remove(_held[0]); _held.RemoveAt(0); } }
                 if (arm.LeftWithoutSwitch is { Count: > 0 }) _setsLeaving++;
             }
+            else if (_held.Remove(key)) _held.Add(key);
             _step = "measuring a use"; NpcAccessResult? r = null; string? why = u.Arm.Failure;
             if (why is null && u.Room is { } undone)
-                why = u.Arm.View!.AtLoad(a.Target) is AccessAtLoad.Off or AccessAtLoad.Deleted || !undone.Rows.TryGetValue((a.Target, a.Action), out var c) ? $"{target} is not there to use with this undone"
-                    : Failure(() => r = undone.Judge([undone.Asked.FirstOrDefault(x => x.Target == a.Target && x.Action == a.Action && x.Actor == a.Actor) ?? a with { Furniture = c.Furniture }])[0]);
+                why = u.Arm.View!.AtLoad(a.Target) is AccessAtLoad.Off or AccessAtLoad.Deleted || AskedOf(undone, a) is not { } itsUse ? $"{target} is not there to use with this undone"
+                    : Failure(() => r = undone.Judge([itsUse])[0]);
             // a change that can be undone, but leaves a room that cannot be read, may still give a way back beside another: of two linked navmeshes, one put back alone fits the other no more
             bool unreadable = r is { State: NpcAccessState.NotAssessed };
             if (unreadable) why = (r!.Missing ?? NpcAccessWords.Of(r.Reason)).TrimEnd('.');
@@ -272,13 +358,35 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             }
             else if (Better(r.State, now.State)) better.Add(new(set, r.State, r.Reason));
         }
-        foreach (var u in units) { Try([u]); if (stopped) break; }
+        // whether a change, undone, leaves every door into the room as it is: it is no load door itself and turns none on or off
+        bool SameDoors(RepairUnit x, IAccessArmView undone) => x.Kind is RepairUnitKind.MeshFile or RepairUnitKind.NavmeshRecord
+            || x.Kind == RepairUnitKind.PlacedReference && FormKey.TryFactory(x.FormKey, out var k) && room.Scene!.Refs.FirstOrDefault(r => r.Key == k) is { Role: not AccessRefRole.LoadDoor }
+                && (x.Undo == UndoKind.ReferenceRemoved || EnableFacts.Same(view.EnableOf(k), undone.EnableOf(k)));
+        var alone = Helping([.. units.Where(u => solids[u.Identity] is not null)]).Select(u => u.Identity).ToHashSet(StringComparer.Ordinal); stopped = Over();
+        foreach (var u in units) { if (stopped) break; asked.Add(Key([u])); if (solids[u.Identity] is null || alone.Contains(u.Identity)) Try([u]); }
         bool open = repairs.Count == 0 && !better.Any(b => b.State == NpcAccessState.Accessible); int max = Math.Min(input.Limits.MaxUndoSetSize, 2);
         if (!stopped && open && max > 1)
         {
             var likely = units.Where(u => !refused.Contains(u.Identity)).Take(PairsAmong).ToList();
-            for (int j = 1; j < likely.Count && !stopped; j++) for (int i = 0; i < j && !stopped; i++) Try([likely[i], likely[j]]);
+            bool never = likely.All(u => solids[u.Identity] is not null) && !MayHelp(likely);
+            var beside = new Dictionary<string, bool>(StringComparer.Ordinal);   // whether a change that does more may help beside any of those that do not
+            bool Pair(RepairUnit x, RepairUnit y)
+            {
+                if (solids[x.Identity] is null == solids[y.Identity] is null) return !never && MayHelp([x, y]);
+                var (more, other) = solids[x.Identity] is null ? (x, y) : (y, x);
+                if (!beside.TryGetValue(more.Identity, out bool any)) beside[more.Identity] = any = MayHelpBeside(more, [.. likely.Where(u => solids[u.Identity] is not null)]);
+                return any && MayHelpBeside(more, [other]);
+            }
+            for (int j = 1; j < likely.Count && !stopped; j++) for (int i = 0; i < j && !stopped; i++)
+                {
+                    if (Over()) { stopped = true; break; }
+                    asked.Add(Key([likely[i], likely[j]])); if (!Pair(likely[i], likely[j])) continue;
+                    // that a pair is needed is shown by each of its changes measured alone
+                    foreach (var u in new[] { likely[i], likely[j] }) if (!stopped && !refused.Contains(u.Identity)) Try([u]);
+                    if (!stopped) Try([likely[i], likely[j]]);
+                }
         }
+        int tried = asked.Count; room.Forget(); foreach (var key in _held) _undone[key].Room?.Forget();
         if (stopped) _budgetStops++;
         // a pair that does no more than one of its changes alone says nothing of the other
         better = [.. better.Where(b => b.Units.Count == 1 || !better.Any(o => o.Units.Count == 1 && !Better(b.State, o.State) && b.Units.Any(x => x.Identity == o.Units[0].Identity)))];

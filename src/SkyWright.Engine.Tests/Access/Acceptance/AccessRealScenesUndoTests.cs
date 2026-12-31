@@ -21,7 +21,7 @@ public partial class AccessRealScenesTests
     }
 
     [Fact]
-    public void Undoing_the_one_blocking_change_brings_the_use_back_and_undoing_another_does_not()
+    public void Undoing_the_one_blocking_change_brings_the_use_back_and_a_pebble_off_the_way_is_not_undone()
     {
         var (s, hall, _) = DividedHall.Build("Ru1");
         using var _s = s;
@@ -30,7 +30,7 @@ public partial class AccessRealScenesTests
         var free = s.F.Plugin("Free"); s.L(free.Solid(hall, new Vector3(100, 100, 0), new Vector3(16, 16, 16)), "pebble");
         var (fixture, real, _, _) = Inputs(s, [s.F.Master, south, free]);
         var r = NpcAccessCheck.Run(real);
-        Assert.Equal("Lost; repairs [south box] Proved; tried pebble, south box; complete True; untested ", Causes(s, r));
+        Assert.Equal("Lost; repairs [south box] Proved; tried south box; complete True; untested ", Causes(s, r));
         Assert.Equal(Answers(NpcAccessCheck.Run(fixture)), Answers(r));
     }
 

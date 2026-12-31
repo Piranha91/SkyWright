@@ -208,5 +208,30 @@ public class NpcAccessScanTests
         Assert.StartsWith("No warning lists an interaction by NPCs", AccessWords.Counts(AccessCounting.Of(j, (_, _) => false)!));      // a filter that keeps neither
     }
 
+    /// <summary>A mod closes the hall with one wall and puts much else into it. Only what reaches into the way is undone to find the cause; a thing beside the way becomes a candidate once it stands in it.</summary>
+    [Theory]
+    [InlineData(false, 1)] [InlineData(true, 2)]
+    public void Only_changes_that_reach_into_the_way_are_undone_in_a_room_full_of_changes(bool oneInTheWay, int candidates)
+    {
+        using var s = new Scene(oneInTheWay ? "Sc15" : "Sc16"); var hall = s.BuildHall(); var chair = s.F.Master.Place(hall, s.F.Chair(), new Vector3(900, 256, 0), -MathF.PI / 2);
+        var mod = s.F.Plugin("Mod"); var wall = mod.Solid(hall, new Vector3(480, 256, 0), new Vector3(16, 1200, 256));
+        for (int i = 0; i < 120; i++) mod.Solid(hall, new Vector3(100 + i % 40 * 20, i % 2 == 0 ? 40 : 470, i / 40 * 20), new Vector3(8, 8, 8));
+        mod.Solid(hall, new Vector3(300, oneInTheWay ? 290 : 400, 0), new Vector3(16, 16, 128));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod])); var u = Of(r, chair);
+        Assert.Equal((AccessOutcomeKind.Lost, candidates), (u.Outcome.Kind, u.Search!.Candidates.Count));
+        Assert.Equal(wall.Key.ToString(), Assert.Single(Assert.Single(u.Repairs).Units).FormKey); Assert.Equal(RepairStrength.Proved, u.Repairs[0].Strength); Assert.True(u.Search.Complete);
+    }
+
+    /// <summary>More changes stand on the way than are undone for one use: the search ends, and says that it is not complete.</summary>
+    [Fact]
+    public void A_way_with_very_many_changes_on_it_ends_its_search_and_says_so()
+    {
+        using var s = new Scene("Sc17"); var hall = s.BuildHall(); var chair = s.F.Master.Place(hall, s.F.Chair(), new Vector3(900, 256, 0), -MathF.PI / 2); var mod = s.F.Plugin("Mod");
+        for (int i = 0; i < 26; i++) mod.Solid(hall, new Vector3(200 + i * 20, 256, 0), new Vector3(8, 1200, 256));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod], limits: AccessLimits.Default with { MaxUndoSetSize = 1 })); var u = Of(r, chair);
+        Assert.Equal((AccessOutcomeKind.Lost, 26, false, NotAssessedCode.BlameSearchLimit), (u.Outcome.Kind, u.Search!.Candidates.Count, u.Search.Complete, u.Search.StoppedAt?.Code));
+        Assert.Empty(u.Repairs); Assert.Equal(26, u.Search.Measurements); Assert.Equal(0, r.Work.UndoSetsTried);
+    }
+
     static AccessCheckResult NpcResultOf(string text) => AccessJson.Read<AccessCheckResult>(text)!;
 }
