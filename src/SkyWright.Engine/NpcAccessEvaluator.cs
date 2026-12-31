@@ -1,0 +1,422 @@
+using System.Numerics;
+using Mutagen.Bethesda.Plugins;
+
+namespace SkyWright.Engine;
+
+// CAN AN NPC GET THERE NOW (rescue plan 2026-12-30, section 3 B to D). One search. First the way the game itself would take, over navmesh triangles and their links, with the body swept along it: clear is Accessible. Only
+// where something stands on that way is the ground searched for room round it: a way round is PotentiallyProblematic (NPCs do not reliably take one), none is Blocked. NotAssessed is for inputs that are missing or could not
+// be read. What mod did it, and what was so before, is not asked here.
+
+public enum NpcAccessState { Accessible, PotentiallyProblematic, Blocked, NotAssessed }
+
+public enum NpcAccessReason
+{
+    /// <summary>The way is clear.</summary>
+    Clear,
+    // PotentiallyProblematic
+    /// <summary>Something stands on the way, and there is room round it.</summary>
+    WayRound,
+    /// <summary>The way leads over or past something whose effect on a body is not settled (<see cref="NpcAccessResult.Contact"/>).</summary>
+    UncertainContact,
+    /// <summary>The navmesh is broken between here and there, with nothing solid in the break.</summary>
+    NavmeshGap,
+    /// <summary>The navmesh on the way is a long strip narrower than NPCs were seen to walk.</summary>
+    NarrowNavmesh,
+    /// <summary>The walk ends short of the object, by more than was seen to work and less than was seen to fail, or something stands between.</summary>
+    LastStretch,
+    // Blocked
+    /// <summary>Solids close every way.</summary>
+    NoWayRound,
+    /// <summary>A solid stands before every side the seat may be taken from.</summary>
+    SeatFront,
+    /// <summary>No linked navmesh leads there.</summary>
+    NoLinkedWay,
+    /// <summary>There is no navmesh near enough to the seat.</summary>
+    OffNavmesh,
+    // NotAssessed: an input is missing or unreadable
+    RoomUnread, NoNavmesh, NoStart, StartOffNavmesh, LinksUnread, PresenceUnread, HeightsUnread, SeatEntryUnread, ShapeUnread,
+}
+
+/// <summary>Where a walk starts: a door people come in by, a person's own place, or (for the only way out) a place in the room.</summary>
+public enum NpcStartKind { Entrance, Person }
+public sealed record NpcStart(NpcStartKind Kind, FormKey Of, Vector3 Point);
+
+/// <summary>What one start gives. <paramref name="Owner"/>: the reference that stands on the way (-1: none).</summary>
+public sealed record NpcFromStart(NpcStart Start, NpcAccessState State, NpcAccessReason Reason, int Owner, NpcContactWhy Contact, float Length, Vector3? Where)
+{
+    /// <summary>The object without which there is a way; null: none alone.</summary>
+    public int? Blocker { get; init; }
+}
+
+/// <summary>The answer for one interaction. <paramref name="By"/>: the start that gave it, first of <paramref name="All"/> with the best state.</summary>
+public sealed record NpcAccessResult(NpcInteraction Asked, NpcAccessState State, NpcAccessReason Reason, NpcFromStart? By, IReadOnlyList<NpcFromStart> All)
+{
+    /// <summary>Whether only people already in the room get there: nobody who comes in does.</summary>
+    public bool ResidentsOnly { get; init; }
+    /// <summary>Doors into the room of which it is not known whether they are there: no walk was tried from them.</summary>
+    public IReadOnlyList<FormKey> DoorsUnread { get; init; } = [];
+    /// <summary>What was not read, where it is, in a few words; for NotAssessed.</summary>
+    public string? Missing { get; init; }
+}
+
+/// <summary>One room as the evaluator is given it. <paramref name="Residents"/>: the living people placed in it.</summary>
+public sealed record NpcRoomInput(AccessScene? Scene, string? SceneFailure, IReadOnlyList<AccessArrival> Arrivals, IReadOnlyList<FormKey> Residents, AccessPlayableHeights? Heights);
+
+public sealed class NpcAccessEvaluator
+{
+    readonly NpcRoomInput _in; readonly AccessScene _scene; readonly NpcNavGraph _nav; readonly Dictionary<FormKey, int> _ref;
+    readonly Dictionary<float, NpcBody> _bodies = [];
+
+    /// <summary>The answers for a room's interactions, in their order.</summary>
+    public static IReadOnlyList<NpcAccessResult> Room(NpcRoomInput room, IReadOnlyList<NpcInteraction> asked)
+    {
+        NpcAccessResult None(NpcInteraction a, NpcAccessReason why, string what) => new(a, NpcAccessState.NotAssessed, why, null, []) { Missing = what };
+        if (room.Scene is not { } scene) return [.. asked.Select(a => None(a, NpcAccessReason.RoomUnread, room.SceneFailure ?? "the room could not be read"))];
+        if (room.Heights is { Unread: { } heights }) return [.. asked.Select(a => None(a, NpcAccessReason.HeightsUnread, heights))];
+        // a door that stands open one way or the other is there both ways: what is clear then is clear however it stands
+        if (scene.Standing is { } standing) scene = standing(new(new Dictionary<FormKey, int>(), Every: true));
+        var e = new NpcAccessEvaluator(room, scene);
+        if (e._nav.Count == 0) return [.. asked.Select(a => None(a, NpcAccessReason.NoNavmesh, "the room has no navmesh"))];
+        return [.. asked.Select(e.One)];
+    }
+
+    NpcAccessEvaluator(NpcRoomInput room, AccessScene scene)
+    {
+        _in = room; _scene = scene; _ref = scene.Refs.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.First().Index);
+        _nav = new(scene.Navmeshes.Select(n => n.Geometry), scene.Navcuts);
+    }
+
+    static Vector3 V(Vec3 v) => new(v.X, v.Y, v.Z);
+    static Vector2 D(Vector3 v) => new(v.X, v.Y);
+
+    // ---- who walks, and from where -----------------------------------------------------------------------------------------
+
+    float ScaleOf(NpcInteraction a) => a.Bodies.SelectMany(b => b.Each).Select(b => b is { RaceHeight: { } r, OwnHeight: { } o } ? r * o * b.PlacedScale : 0).Append(_in.Heights?.Greatest?.Height ?? 1).Max();
+
+    List<NpcStart> Entrances(NpcInteraction a) => [.. _in.Arrivals.Where(x => x.Door != a.Target && !x.PresenceUnresolved).Select(x => new NpcStart(NpcStartKind.Entrance, x.Door, x.Point))];
+    List<NpcStart> People(IEnumerable<FormKey> who) => [.. who.Where(_ref.ContainsKey).Select(k => new NpcStart(NpcStartKind.Person, k, V(_scene.Refs[_ref[k]].Position)))];
+
+    NpcAccessResult One(NpcInteraction a)
+    {
+        NpcAccessResult None(NpcAccessReason why, string what) => new(a, NpcAccessState.NotAssessed, why, null, []) { Missing = what };
+        if (a.PresenceUnread) return None(NpcAccessReason.PresenceUnread, "what switches the object on or off could not be read");
+        if (!_ref.TryGetValue(a.Target, out int target)) return None(NpcAccessReason.PresenceUnread, "the object is not in the room as it was read");
+        var seat = a.Kind == AccessTargetKind.Furniture ? _scene.Seats.FirstOrDefault(s => s.Ref == target) : null;
+        if (a.Kind == AccessTargetKind.Furniture && (seat is null || seat.ForAction(a.Action).Entries.Count == 0)) return None(NpcAccessReason.SeatEntryUnread, "where the furniture is taken from could not be read");
+        var body = Body(ScaleOf(a)); var goals = Goals(a, target, seat?.ForAction(a.Action), body);
+
+        // a person placed in the room sets out from there; one from elsewhere comes in by a door
+        var visitors = a.Actor is { } who && People([who]) is { Count: > 0 } own ? own : Entrances(a);
+        var residents = a.Walker == NpcWalkerKind.Anyone ? People(_in.Residents) : [];
+        // the doors in that may or may not be there: nobody is walked from them, and they are told beside every answer
+        IReadOnlyList<FormKey> unread = visitors.Any(s => s.Kind == NpcStartKind.Person) ? [] : [.. _in.Arrivals.Where(x => x.Door != a.Target && x.PresenceUnresolved).Select(x => x.Door).Distinct()];
+        if (visitors.Count + residents.Count == 0)
+            return None(NpcAccessReason.NoStart, unread.Count > 0 ? "whether the doors into the room are there could not be read" : _in.Arrivals.Any(x => x.Door == a.Target) ? "this is the only door into the room and nobody is placed in it" : "no door leads into the room and nobody is placed in it") with { DoorsUnread = unread };
+
+        var all = visitors.Select(s => From(s, a, target, goals, body)).ToList();
+        bool Good(NpcFromStart r) => r.State == NpcAccessState.Accessible;
+        bool alone = false;
+        if (!all.Any(Good) && residents.Count > 0)
+        {
+            var inside = new List<NpcFromStart>(); foreach (var s in residents) { inside.Add(From(s, a, target, goals, body)); if (Good(inside[^1])) break; }
+            alone = inside.Any(Good); all.AddRange(inside);
+        }
+        // the best of what the starts give; a start that could not be judged decides only where no other gives a way
+        int Rank(NpcFromStart r) => r.State switch { NpcAccessState.Accessible => 0, NpcAccessState.PotentiallyProblematic => 1, NpcAccessState.NotAssessed => 2, _ => 3 };
+        var by = all.OrderBy(Rank).First();
+        if (by.State == NpcAccessState.NotAssessed && by.Reason == NpcAccessReason.StartOffNavmesh && all.FirstOrDefault(r => r.State == NpcAccessState.Blocked) is { } shut) by = shut;
+        // a door that may be there may be the one that works
+        if (by.State == NpcAccessState.Blocked && unread.Count > 0) return new(a, NpcAccessState.NotAssessed, NpcAccessReason.PresenceUnread, by, all) { Missing = $"whether the door {unread[0]} into the room is there could not be read", DoorsUnread = unread };
+        return new(a, by.State, by.Reason, by, all)
+        {
+            ResidentsOnly = alone, DoorsUnread = unread,
+            Missing = by.State != NpcAccessState.NotAssessed ? null : by.Reason switch
+            {
+                NpcAccessReason.StartOffNavmesh => $"no navmesh lies near the start at {_scene.Refs.FirstOrDefault(r => r.Key == by.Start.Of)?.Key.ToString() ?? by.Start.Of.ToString()}",
+                NpcAccessReason.LinksUnread => "a link of the navmesh leads to navmesh that could not be read",
+                _ => by.Owner >= 0 ? $"the shape of {_scene.Refs[by.Owner].Key} on the way could not be read" : "an input on the way could not be read",
+            },
+        };
+    }
+
+    // ---- where the object is used from ---------------------------------------------------------------------------------------
+
+    /// <summary>A place the walk may end. <paramref name="Sure"/>: the use from there was measured, or is as good.</summary>
+    /// <paramref name="Shut"/>: a solid stands between it and the seat, further out than any seat was taken past one.
+    readonly record struct Goal(NpcNavGraph.Place At, bool Sure, Vector3 Marker, bool Shut = false);
+
+    List<Goal> Goals(NpcInteraction a, int target, AccessSeatFacts? seat, NpcBody body)
+    {
+        var res = new List<Goal>(); var origin = V(_scene.Refs[target].Position);
+        if (a.Kind == AccessTargetKind.LoadDoor && _nav.BeforeDoor(a.Target) is { Count: > 0 } before) return [.. before.Select(t => new Goal(new(t, _nav.Middle(t)), true, origin))];
+        if (seat is null)
+        {
+            // a marker or a door: the nearest navmesh, then places round it
+            Around(origin, Enumerable.Range(0, 8).Select(i => new Vector2(MathF.Sin(i * MathF.PI / 4), MathF.Cos(i * MathF.PI / 4))), 0, NpcPhysics.MarkerReach, 250, a.Kind == AccessTargetKind.LoadDoor);
+            return res;
+        }
+        var own = _scene.Collision.Triangles.Where(t => t.Owner == target && !_scene.ExcludesNpc(t)).ToList();
+        foreach (var entry in seat.Entries)
+        {
+            Vector2 front = new(MathF.Sin(entry.Heading), MathF.Cos(entry.Heading)), right = new(front.Y, -front.X);
+            var sides = new List<Vector2>();
+            if (entry.Allowed.HasFlag(AccessEntrySides.Front)) sides.Add(front);
+            if (entry.Allowed.HasFlag(AccessEntrySides.Right)) sides.Add(right);
+            if (entry.Allowed.HasFlag(AccessEntrySides.Left)) sides.Add(-right);
+            if (entry.Allowed.HasFlag(AccessEntrySides.Behind)) sides.Add(-front);
+            foreach (var d in sides)
+            {
+                // the first place on this side where the body is clear of the seat itself
+                float t = 0; var m = entry.Point;
+                while (t < 200 && own.Any(x => AccessCollisionIndex.ColumnMeets(m.X + d.X * t, m.Y + d.Y * t, NpcPhysics.Radius, m.Z - 96, m.Z + 96, x))) t += 2;
+                Around(m, [d], t + 1, MathF.Max(NpcPhysics.SeatReach, t + 36), MathF.Max(NpcPhysics.SeatRefused, t + 86), false);
+            }
+        }
+        return res;
+
+        void Around(Vector3 m, IEnumerable<Vector2> sides, float first, float reach, float refused, bool door)
+        {
+            var seen = new List<Goal>(); NpcNavGraph.Place? shut = null;
+            void Take(NpcNavGraph.Place at)
+            {
+                float d = Vector2.Distance(D(at.P), D(m)); if (d >= refused || seen.Any(g => Vector3.DistanceSquared(g.At.P, at.P) < 16)) return;
+                bool apart = !door && _between(at.P);
+                if (apart && d > NpcPhysics.SeatPastSolid) { shut ??= at; return; }
+                seen.Add(new(at, d <= reach + 0.5f && !apart, m));
+            }
+            bool _between(Vector3 p) => body.Solids.Between(p, m, target) >= 0;
+            NpcNavGraph.Place? On(Vector2 p) => _nav.Nearest(new(p, m.Z), 1, 96);
+            var dirs = sides.ToList();
+            foreach (var d in dirs)
+                for (float t = first; t < refused; t += 1)
+                    if (On(D(m) + d * t) is { } at && body.Fits(at)) { Take(at); if (seen.Any(g => g.Sure)) break; }
+            // navmesh that ends short of the object: its nearest place, on a side the object is taken from
+            if (!seen.Any(g => g.Sure))
+                foreach (var d in dirs)
+                    if (_nav.Nearest(m + new Vector3(d * MathF.Max(first, 1), 0), refused, 96) is { } near && (dirs.Count > 1 || Vector2.Dot(D(near.P - m), d) >= 0.25f * Vector2.Distance(D(near.P), D(m)))) Take(near);
+            // nothing a body fits at: the place itself is still what a way is looked for to, so that what covers it is found
+            if (seen.Count == 0 && shut is { } closed) seen.Add(new(closed, false, m, true));
+            if (seen.Count == 0) foreach (var d in dirs) if (On(D(m) + d * first) is { } at) seen.Add(new(at, true, m));
+            res.AddRange(seen);
+        }
+    }
+
+    // ---- the way ---------------------------------------------------------------------------------------------------------------
+
+    NpcBody Body(float scale)
+    {
+        float s = MathF.Max(scale, NpcPhysics.HeadScale);   // every body up to the largest measured is asked for the same room
+        return _bodies.TryGetValue(s, out var b) ? b : _bodies[s] = new(_nav, new(_scene, s));
+    }
+
+    readonly Dictionary<NpcStart, (NpcNavGraph.Place Place, NpcNavGraph.Tree Tree)?> _trees = [];
+    (NpcNavGraph.Place Place, NpcNavGraph.Tree Tree)? TreeOf(NpcStart s) => _trees.TryGetValue(s, out var t) ? t
+        : _trees[s] = _nav.Nearest(s.Point, 160, 128) is { } p ? (p, _nav.From(p)) : null;
+
+    NpcFromStart From(NpcStart s, NpcInteraction a, int target, List<Goal> goals, NpcBody body)
+    {
+        NpcFromStart Say(NpcAccessState state, NpcAccessReason why, int owner = -1, NpcContactWhy contact = NpcContactWhy.None, float length = 0, Vector3? where = null) => new(s, state, why, owner, contact, length, where);
+        if (TreeOf(s) is not var (start, tree)) return Say(NpcAccessState.NotAssessed, NpcAccessReason.StartOffNavmesh);
+        if (goals.Count == 0) return a.Kind == AccessTargetKind.Furniture ? LinksUnread ? Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread) : Say(NpcAccessState.Blocked, NpcAccessReason.OffNavmesh) : Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.LastStretch);
+        var open = goals.Where(g => tree.Reaches(g.At.Tri)).OrderBy(g => !g.Sure).ThenBy(g => tree.Distance(g.At.Tri)).ToList();
+        if (open.Count == 0) return Apart();
+
+        NpcFromStart? maybe = null; (Hit Hit, float Length)? stopped = null; bool seatFront = a.Kind == AccessTargetKind.Furniture;
+        // a door used, or furniture one starts in, is not in one's own way
+        int except = a.Kind == AccessTargetKind.LoadDoor ? target : -1;
+        foreach (var g in open)
+        {
+            var way = _nav.Taut(tree, g.At); Hit? First(IReadOnlyList<Hit> of, NpcRoom room) { foreach (var x in of) if (!body.Slides(way, x, except, room)) return x; return null; }
+            var (hits, doubts) = body.Sweep(way, except);
+            // each thing met is slid past or not, by itself; the first that is not stops the way
+            if (First(hits, NpcRoom.Contested) is { } h)
+            {
+                stopped ??= (h, way.Length);
+                seatFront &= Vector2.Distance(D(h.At), D(g.Marker)) is var d && d > NpcPhysics.SeatPastSolid - NpcPhysics.Radius && d <= NpcPhysics.SeatLane + NpcPhysics.Radius + NpcBody.Piece && way.Length - h.Along <= NpcPhysics.SeatLane + 2 * NpcPhysics.Radius && Across(g);
+                continue;
+            }
+            if (UnreadOn(way) is int unread and >= 0) { maybe ??= Say(NpcAccessState.NotAssessed, NpcAccessReason.ShapeUnread, unread, length: way.Length); continue; }
+            var found = First(doubts, NpcRoom.Clear) is { } u ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.UncertainContact, u.Owner, u.Why, way.Length, u.At)
+                : Narrow(way) is { } strip ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.NarrowNavmesh, length: way.Length, where: strip)
+                : g.Shut && a.Kind == AccessTargetKind.Furniture ? SeatShut(g)
+                : !g.Sure ? Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.LastStretch, body.Solids.Between(g.At.P, g.Marker, target), length: way.Length, where: g.At.P)
+                : Say(NpcAccessState.Accessible, NpcAccessReason.Clear, length: way.Length);
+            if (found.State == NpcAccessState.Accessible) return found;
+            if (maybe is null || Order(found) < Order(maybe)) maybe = found;
+        }
+        if (maybe is not null && (maybe.State != NpcAccessState.Blocked || stopped is null)) return maybe;
+        var (on, far) = stopped!.Value;
+        if (seatFront) return LinksUnread ? Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread) : Say(NpcAccessState.Blocked, NpcAccessReason.SeatFront, on.Owner, NpcContactWhy.Solid, far, on.At) with { Blocker = open.Any(g => !Across(g, on.Owner)) ? on.Owner : null };
+        var ends = open.Where(g => !g.Shut).Select(g => g.At).ToList(); if (ends.Count == 0) ends = [.. open.Select(g => g.At)];
+        if (body.Reaches(start, ends, -1)) return Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.WayRound, on.Owner, on.Why, far, on.At);
+        if (LinksUnread) return Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread);
+        // named only where the way is there without it
+        int? named = null; foreach (int o in body.Between(start, ends).Take(6)) if (body.Reaches(start, ends, o)) { named = o; break; }
+        return Say(NpcAccessState.Blocked, NpcAccessReason.NoWayRound, on.Owner, on.Why, far, on.At) with { Blocker = named };
+
+        // whether a solid stands across the line a seat is taken along, as every one tried in the lab did; one beside that line only makes the way longer
+        bool Across(Goal g, int gone = -1)
+        {
+            var outward = D(g.At.P - g.Marker); if (outward.LengthSquared() < 1) return true;
+            return body.Line(g.At.P, new(D(g.Marker) + Vector2.Normalize(outward) * NpcPhysics.SeatLane, g.At.P.Z), g.At.Tri, target, gone).Room == NpcRoom.Stopped;
+        }
+        static int Order(NpcFromStart r) => r.State switch { NpcAccessState.PotentiallyProblematic => 0, NpcAccessState.NotAssessed => 1, _ => 2 };
+        NpcFromStart SeatShut(Goal g)
+        {
+            if (LinksUnread) return Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread);
+            int by = body.Solids.Between(g.At.P, g.Marker, target);
+            return Say(NpcAccessState.Blocked, NpcAccessReason.SeatFront, by, NpcContactWhy.Solid, where: g.At.P) with { Blocker = by >= 0 && body.Solids.Between(g.At.P, g.Marker, target, by) < 0 ? by : null };
+        }
+
+        // no linked navmesh from the start to any place the object is used from
+        NpcFromStart Apart()
+        {
+            if (LinksUnread) return Say(NpcAccessState.NotAssessed, NpcAccessReason.LinksUnread);
+            var gap = GapTo(tree, goals[0].At.Tri, body);
+            // only a solid in the gap is a stop: how wide a gap is still crossed was not settled
+            return gap is { Room: NpcRoom.Stopped } x ? Say(NpcAccessState.Blocked, NpcAccessReason.NoLinkedWay, x.Owner, where: x.At) : Say(NpcAccessState.PotentiallyProblematic, NpcAccessReason.NavmeshGap, where: gap?.At);
+        }
+    }
+
+    bool LinksUnread => _nav.LinksOut > 0 || _scene.NavmeshBorderMismatch.Count > 0;
+
+    readonly Dictionary<(int, int, NpcBody), (Vector3 At, NpcRoom Room, int Owner)?> _gaps = [];
+
+    /// <summary>The nearest crossing between the navmesh a start reaches and the part an object stands on, and what a body meets on it.</summary>
+    (Vector3 At, NpcRoom Room, int Owner)? GapTo(NpcNavGraph.Tree tree, int goal, NpcBody body)
+    {
+        int part = _nav.PartOf(goal); var key = (_nav.BothWays ? -1 - _nav.PartOf(tree.From.Tri) : tree.From.Tri, part, body); if (_gaps.TryGetValue(key, out var known)) return known;
+        List<Vector3> Rim(Func<int, bool> of) => [.. Enumerable.Range(0, _nav.Count).Where(of).SelectMany(t => Enumerable.Range(0, 3).Where(e => _nav.LinkOf(t, e).To < 0).SelectMany(e => new[] { _nav.Corner(t, e), (_nav.Corner(t, e) + _nav.Corner(t, (e + 1) % 3)) / 2 })).Distinct()];
+        var mine = Rim(t => _nav.PartOf(t) == part && !tree.Reaches(t)); var theirs = Rim(tree.Reaches);
+        (float D, Vector3 A, Vector3 B)? best = null;
+        foreach (var p in mine) foreach (var q in theirs)
+                if (MathF.Abs(p.Z - q.Z) <= NpcPhysics.Climb && Vector2.Distance(D(p), D(q)) is var d && d <= NpcPhysics.Gap && !(best?.D <= d)) best = (d, p, q);
+        if (best is not var (_, a, b)) return _gaps[key] = null;
+        var c = body.Line(b, a, -1, -1); return _gaps[key] = ((a + b) / 2, c.Room, c.Owner);
+    }
+
+    /// <summary>The first shape on a way that could not be read (-1: none).</summary>
+    int UnreadOn(NpcNavGraph.Route way)
+    {
+        foreach (var u in _scene.Unread)
+        {
+            var at = V(_scene.Refs[u.Ref].Position); var (min, max) = u.KnownBounds is { } k ? (new Vector3(k.Min.X, k.Min.Y, k.Min.Z), new Vector3(k.Max.X, k.Max.Y, k.Max.Z)) : (at - new Vector3(64), at + new Vector3(64));
+            for (int i = 0; i + 1 < way.Points.Count; i++)
+                for (float t = 0; t <= 1; t += MathF.Min(1, 16 / MathF.Max(16, Vector3.Distance(way.Points[i], way.Points[i + 1]))))
+                    if (Vector3.Lerp(way.Points[i], way.Points[i + 1], t) is var p && p.X > min.X - NpcPhysics.Radius && p.X < max.X + NpcPhysics.Radius && p.Y > min.Y - NpcPhysics.Radius && p.Y < max.Y + NpcPhysics.Radius && p.Z + NpcPhysics.HeadPass > min.Z && p.Z + NpcPhysics.Step < max.Z) return u.Ref;
+        }
+        return -1;
+    }
+
+    /// <summary>Where a way runs along a strip of navmesh too narrow for too long; null: nowhere.</summary>
+    Vector3? Narrow(NpcNavGraph.Route way)
+    {
+        float run = 0;
+        for (int i = 0; i + 1 < way.Points.Count; i++)
+        {
+            Vector2 a = D(way.Points[i]), d = D(way.Points[i + 1]) - a; float len = d.Length(); if (way.Drops[i] || len < 1e-3f) continue;
+            d /= len; Vector2 side = new(-d.Y, d.X); int n = Math.Max(1, (int)(len / 32));
+            for (int k = 0; k < n; k++)
+            {
+                var p = new NpcNavGraph.Place(way.Tris[i], Vector3.Lerp(way.Points[i], way.Points[i + 1], (k + 0.5f) / n)); float w = 0;
+                foreach (int s in new[] { 1, -1 }) w += Vector2.Distance(D(_nav.Straight(p, D(p.P) + side * s * NpcPhysics.NarrowNavmesh).End.P), D(p.P));
+                run = w < NpcPhysics.NarrowNavmesh ? run + len / n : 0; if (run >= NpcPhysics.NarrowFor) return p.P;
+            }
+        }
+        return null;
+    }
+}
+
+/// <summary>What stands on a way: which object, where, and how far along.</summary>
+public readonly record struct Hit(int Owner, NpcContactWhy Why, Vector3 At, float Along, float Until);
+
+/// <summary>One size of body in one room: what it meets on a way, and the ground it can stand on.</summary>
+sealed class NpcBody(NpcNavGraph nav, NpcObstacles solids)
+{
+    internal const float Piece = 12;
+    public NpcObstacles Solids => solids;
+    static Vector2 D(Vector3 v) => new(v.X, v.Y);
+
+    float Top(int tri, Vector3 p, Vector3 q) => tri < 0 ? p.Z : nav.TopOf(tri, (p + q) / 2, NpcPhysics.Radius + Vector3.Distance(p, q) / 2);
+
+    public bool Fits(NpcNavGraph.Place p) => solids.At(p.P, p.P, nav.TopOf(p.Tri, p.P, NpcPhysics.Radius), NpcPhysics.Radius).Room != NpcRoom.Stopped;
+
+    /// <summary>What a body meets on a straight line; the worst of it. <paramref name="tri"/>: the triangle it starts on (-1: it leaves the navmesh).</summary>
+    public NpcContact Line(Vector3 a, Vector3 b, int tri, int except, int gone = -1)
+    {
+        var worst = new NpcContact(NpcRoom.Clear, -1, NpcContactWhy.None); int n = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(a, b) / Piece));
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 p = Vector3.Lerp(a, b, (float)i / n), q = Vector3.Lerp(a, b, (i + 1f) / n); var c = solids.At(p, q, Top(tri, p, q), NpcPhysics.Radius, except, gone < 0 ? null : o => o == gone);
+            if (c.Room == NpcRoom.Stopped) return c; if (c.Room > worst.Room) worst = c;
+        }
+        return worst;
+    }
+
+    /// <summary>The solids a way meets, and the things whose effect is not settled, each meeting by itself with how far it lasts.</summary>
+    public (IReadOnlyList<Hit> Stops, IReadOnlyList<Hit> Doubts) Sweep(NpcNavGraph.Route way, int except)
+    {
+        float along = 0; List<Hit> stops = [], doubts = [];
+        // what a person starts inside of, a chair or a door frame, is not in the way of leaving it
+        var inside = new HashSet<int>(); var p0 = way.Points[0];
+        for (int k = 0; k < 4 && solids.At(p0, p0, p0.Z, NpcPhysics.Radius, except, inside.Contains) is { Room: not NpcRoom.Clear } c0; k++) inside.Add(c0.Owner);
+        for (int i = 0; i + 1 < way.Points.Count; i++)
+        {
+            Vector3 a = way.Points[i], b = way.Points[i + 1]; float len = Vector3.Distance(a, b);
+            if (way.Drops[i]) { along += len; continue; }
+            int n = Math.Max(1, (int)MathF.Ceiling(len / Piece)); 
+            for (int k = 0; k < n; k++)
+            {
+                Vector3 p = Vector3.Lerp(a, b, (float)k / n), q = Vector3.Lerp(a, b, (k + 1f) / n);
+                var c = solids.At(p, q, Top(way.Tris[i], p, q), NpcPhysics.Radius, except, along < 72 && inside.Count > 0 ? inside.Contains : null);
+                if (c.Room != NpcRoom.Clear)
+                {
+                    var hits = c.Room == NpcRoom.Stopped ? stops : doubts;
+                    if (hits.Count > 0 && along - hits[^1].Until <= 2 * Piece) hits[^1] = hits[^1] with { Until = along + len / n }; else hits.Add(new(c.Owner, c.Why, p, along, along + len / n));
+                }
+                along += len / n;
+            }
+        }
+        return (stops, doubts);
+    }
+
+    /// <summary>Whether a body slides past what it meets: over the whole of the meeting there is room a little to one side of the line, on the navmesh. <paramref name="room"/>: the worst that may be met there.</summary>
+    public bool Slides(NpcNavGraph.Route way, Hit hit, int except, NpcRoom room)
+    {
+        if (hit.Until - hit.Along > 256) return false;
+        var on = new List<(NpcNavGraph.Place P, Vector2 Side)>(); float along = 0, from = hit.Along - 48, to = hit.Until + 48;
+        for (int i = 0; i + 1 < way.Points.Count; i++)
+        {
+            Vector3 a = way.Points[i], b = way.Points[i + 1]; float len = Vector3.Distance(a, b); var d = D(b - a); int n = Math.Max(1, (int)MathF.Ceiling(len / Piece));
+            if (d.LengthSquared() > 1e-4f && !way.Drops[i]) for (int k = 0; k < n; k++) if (along + len * k / n is var s && s >= from && s <= to) on.Add((new(way.Tris[i], Vector3.Lerp(a, b, (float)k / n)), Vector2.Normalize(new(-d.Y, d.X))));
+            along += len;
+        }
+        foreach (int side in new[] { 1, -1 })
+            foreach (float off in new[] { NpcPhysics.Slide / 3, NpcPhysics.Slide * 2 / 3, NpcPhysics.Slide })
+            {
+                var line = new List<NpcNavGraph.Place>();
+                foreach (var (p, v) in on) { if (nav.Straight(p, D(p.P) + v * side * off) is not { Arrived: true, End: var e }) break; line.Add(e); }
+                if (line.Count == on.Count && line.Count > 1 && Enumerable.Range(0, line.Count - 1).All(i => Vector3.Distance(line[i].P, line[i + 1].P) < 60 && Line(line[i].P, line[i + 1].P, line[i].Tri, except).Room <= room)) return true;
+            }
+        return false;
+    }
+
+    // ---- the search round what stands on a way ------------------------------------------------------------------------------
+
+    readonly Dictionary<(int Gone, Vector3? Start), NpcCarvedGround> _ground = [];
+
+    NpcCarvedGround GroundOf(NpcNavGraph.Place start, int gone)
+    {
+        // what a person starts inside of is not in the way of leaving it
+        var inside = new HashSet<int>();
+        for (int k = 0; k < 4 && solids.At(start.P, start.P, nav.TopOf(start.Tri, start.P, NpcPhysics.Radius), NpcPhysics.Radius, -1, o => o == gone || inside.Contains(o)) is { Room: NpcRoom.Stopped } c; k++) inside.Add(c.Owner);
+        Vector3? key = inside.Count > 0 ? start.P : null;
+        return _ground.TryGetValue((gone, key), out var g) ? g : _ground[(gone, key)] = new(nav, solids, gone, inside, start.P);
+    }
+
+    /// <summary>Whether a body gets from one place to any of others over navmesh with room for it, by any way. <paramref name="gone"/>: as if this object were not there (-1: as it is).</summary>
+    public bool Reaches(NpcNavGraph.Place start, IReadOnlyList<NpcNavGraph.Place> goals, int gone) => GroundOf(start, gone).Reaches(start, goals);
+
+    /// <summary>The objects one of which, taken away alone, might open a way where there is none.</summary>
+    public IReadOnlyList<int> Between(NpcNavGraph.Place start, IReadOnlyList<NpcNavGraph.Place> goals) => GroundOf(start, -1).Between(start, goals);
+}

@@ -223,7 +223,19 @@ public sealed record AccessUnreadShape(int Ref, string What, string Why, Aabb? K
 }
 
 /// <summary>A navcut box: a reference on a layer that cuts the navmesh, with its world box.</summary>
-public sealed record AccessNavcut(int Ref, uint Layer, Aabb World);
+public sealed record AccessNavcut(int Ref, uint Layer, Aabb World)
+{
+    /// <summary>The box itself for one placed as a bare box, which has no faces and so an empty <see cref="World"/>: its middle, half its size and its turn.</summary>
+    public (Vector3 Middle, Vector3 Half, Matrix4x4 Turn)? Box { get; init; }
+
+    /// <summary>Whether a place on the ground lies in it, or no more than <paramref name="under"/> below it.</summary>
+    public bool Holds(Vector3 p, float under)
+    {
+        if (Box is not var (middle, half, turn)) return p.X > World.Min.X && p.X < World.Max.X && p.Y > World.Min.Y && p.Y < World.Max.Y && p.Z > World.Min.Z - under && p.Z < World.Max.Z;
+        bool In(float up) => Vector3.Abs(Vector3.Transform(p + new Vector3(0, 0, up) - middle, Matrix4x4.Transpose(turn))) is var q && q.X < half.X && q.Y < half.Y && q.Z < half.Z;
+        return In(0) || In(under / 2) || In(under);
+    }
+}
 
 /// <summary>A box marker and how the marker table settles it: Settled when the table measured this base and layer (solid or
 /// not), with the decision (a certified region's box, or none) and its reason.</summary>
@@ -541,7 +553,7 @@ public static class AccessSceneBuilder
             }
 
             if (r.CollisionLayerIndex is { } li && o.Layers.TryGet(li, out var layerRow) && layerRow.NavmeshObstacle)
-                navcuts.Add(new AccessNavcut(idx, li, WorldBox(tris, idx, r, b)));
+                navcuts.Add(new AccessNavcut(idx, li, WorldBox(tris, idx, r, b)) { Box = r.Primitive is { } cut ? (pos, Vector3.Abs(V(cut.Bounds)) / 2 * r.Scale, rot) : null });
             var says = new AccessDoorFacts(idx, r.OpenByDefault, input.Lock) { Owner = input.Owner, OwnerRead = input.OwnerRead, Moved = moved };
             if (role == AccessRefRole.LoadDoor && r.Teleport is { } tp)
                 loadDoors.Add(new AccessLoadDoorFacts(idx, tp.Door, tp.Arrival, tp.Rotation, input.Lock) { Record = says });
