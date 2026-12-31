@@ -38,6 +38,42 @@ public class AccessS2CauseSearchTests
         Assert.Equal("Lost at OnTheWay; repairs: [box A + box B] Proved; needed: none; in every repair: box A + box B; proofs: hold", Say(s, r, chair));
     }
 
+    [Fact]
+    public void A_pair_that_closes_another_entrance_than_the_one_the_answer_is_told_from_is_found()
+    {
+        // Codex's pre-merge case of 2026-12-31: the chair between two outside entrances, three walls west of it and two east. One wall undone gives no way on
+        // either side; the two east walls undone do. The west entrance speaks for the use, and the inner east wall stands behind the outer one.
+        using var s = new Scene("Ac6t");
+        var hall = s.BuildHall(width: 1792); var chair = s.L(s.F.Master.Place(hall, s.F.Chair(), new Vector3(896, 320, 0), 0), "chair01");
+        s.F.Master.LoadDoorOutside(hall, new Vector3(1784, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(1728, 256, 0), new Vector3(6000, 5000, 0), 0, new Vector3(6064, 5000, 0));
+        FixturePlugin west = s.F.Plugin("West"), inner = s.F.Plugin("Inner"), outer = s.F.Plugin("Outer");
+        foreach (int x in new[] { 260, 440, 620 }) s.L(west.Solid(hall, new Vector3(x, 256, 0), new Vector3(16, 700, 256)), "W" + x);
+        s.L(inner.Solid(hall, new Vector3(1200, 256, 0), new Vector3(16, 700, 256)), "E1200"); s.L(outer.Solid(hall, new Vector3(1500, 256, 0), new Vector3(16, 700, 256)), "E1500");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, west, inner, outer])); var u = Use(r, chair);
+        Assert.Equal("Lost at OnTheWay; repairs: [E1500 + E1200] Proved; needed: none; in every repair: E1200 + E1500; proofs: hold; candidates E1200, E1500, W260, W440, W620; complete True; budget stops 0",
+                     Say(s, r, u) + $"; candidates {string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal))}; complete {u.Search.Complete}; budget stops {r.Work.BudgetStops}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_pair_on_the_way_a_second_resident_walked_before_is_found_though_the_first_ones_was_clear(bool eastFirst)
+    {
+        // Nobody comes in from outside. Before the mods either resident gets to the chair. Then three walls close the west, and the east one is moved to the west and a
+        // wall put where that one's way led: nothing walked now passes that wall.
+        using var s = new Scene("Ac6u");
+        var hall = s.BuildHall(outsideDoor: false, width: 1792); var m = s.F.Master; var chair = s.L(m.Place(hall, s.F.Chair(), new Vector3(896, 320, 0), 0), "chair01");
+        FixtureRef Resident(string name, float x) => s.L(m.Actor(hall, s.F.Npc(name).Npc, new Vector3(x, 256, 0)), name);
+        FixtureRef east; if (eastFirst) { east = Resident("East", 1700); Resident("West", 100); } else { Resident("West", 100); east = Resident("East", 1700); }
+        FixturePlugin west = s.F.Plugin("Walls"), mover = s.F.Plugin("Mover"), wall = s.F.Plugin("Wall");
+        foreach (int x in new[] { 260, 440, 620 }) s.L(west.Solid(hall, new Vector3(x, 256, 0), new Vector3(16, 700, 256)), "W" + x);
+        mover.MoveActor(east, new Vector3(100, 400, 0)); s.L(wall.Solid(hall, new Vector3(1500, 256, 0), new Vector3(16, 700, 256)), "E1500");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, west, mover, wall])); var u = Use(r, chair);
+        Assert.Equal("Lost at OnTheWay; repairs: [East + E1500] Proved; proofs hold: True; candidates E1500, East, W260, W440, W620; complete True",
+                     $"{u.Outcome.Kind} at {u.Outcome.Step}; repairs: {string.Join(" or ", u.Repairs.Select(x => $"[{string.Join(" + ", x.Units.Select(y => s.Sub(y.FormKey)).OrderDescending(StringComparer.Ordinal))}] {x.Strength}"))}; proofs hold: {Say(s, r, u).EndsWith("proofs: hold")}; " +
+                     $"candidates {string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal))}; complete {u.Search.Complete}");
+    }
+
     /// <summary>Case 6e's scene (the bridge): Close blocks the old way; Bridge takes the master's northern piece out, lays a floor
     /// slab and its navmesh; Block blocks the bridge.</summary>
     static (Scene S, FixtureRef Chair, FixturePlugin[] Order) Bridge()

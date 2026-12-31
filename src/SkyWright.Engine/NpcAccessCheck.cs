@@ -175,7 +175,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
     NpcRoomNow Before(IAccessArmView earlier, string cell)
     {
         if (_judging.TryGetValue(cell, out var busy)) Task.WaitAny(busy);
-        return _before.TryGetValue(cell, out var r) ? r : _before[cell] = new(earlier, cell);
+        return _before.TryGetValue(cell, out var r) ? r : _before[cell] = new(earlier, cell, every: true);
     }
     /// <summary>The room an object is used in in the earlier setup; null where it was not there.</summary>
     static string? WasIn(NpcInteraction a, IAccessArmView earlier) => earlier.AtLoad(a.Target) is AccessAtLoad.Off or AccessAtLoad.Deleted ? null : earlier.CellOf(a.Target);
@@ -284,7 +284,8 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         var along = now.All.SelectMany(s => new[] { s.Where, s.Start.Point }).OfType<Vector3>().ToList();
         if (room.Scene!.Refs.FirstOrDefault(r => r.Key == a.Target) is { } own) along.Add(new(own.Position.X, own.Position.Y, own.Position.Z));
         foreach (int i in now.All.SelectMany(s => s.Closing)) met.Add(room.Scene!.Refs[i].Key);
-        var starts = new[] { now.By, old.By }.OfType<NpcFromStart>().Select(s => s.Start.Of).ToHashSet(); var ways = new[] { now.By?.Way, old.By?.Way }.OfType<NpcWay>().ToList();
+        // from every start, not only the one that speaks for the use: the way back may lead from another entrance or person
+        var walks = now.All.Concat(old.All).ToList(); var starts = walks.Select(s => s.Start.Of).ToHashSet(); var ways = walks.Select(s => s.Way).OfType<NpcWay>().ToList();
         var units = NpcRoomChanges.Of(view, room.Scene, earlier, was.Scene!, a.Target, met, starts, ways, along);
         var sets = new Dictionary<string, (NpcAccessState State, string? Generous)>(StringComparer.Ordinal); var repairs = new List<AccessRepair>(); var together = new List<AccessWorkedTogether>(); var better = new List<NpcUndoneNow>(); var untested = new List<NotAssessedReason>();
         HashSet<string> refused = new(StringComparer.Ordinal), leaving = new(StringComparer.Ordinal);

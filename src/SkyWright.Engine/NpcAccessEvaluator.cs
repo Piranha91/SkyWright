@@ -110,14 +110,15 @@ public sealed class NpcAccessEvaluator
     readonly NpcRoomInput _in; readonly AccessScene _scene; readonly NpcNavGraph _nav; readonly Dictionary<FormKey, int> _ref;
     readonly Dictionary<float, NpcBody> _bodies = [];
 
-    /// <summary>The answers for a room's interactions, in their order.</summary>
-    public static IReadOnlyList<NpcAccessResult> Room(NpcRoomInput room, IReadOnlyList<NpcInteraction> asked, bool name = true)
+    /// <summary>The answers for a room's interactions, in their order. <paramref name="every"/>: residents are walked too where someone else already gets there, so that <see cref="NpcAccessResult.All"/> has every start's
+    /// way; the answer is the same.</summary>
+    public static IReadOnlyList<NpcAccessResult> Room(NpcRoomInput room, IReadOnlyList<NpcInteraction> asked, bool name = true, bool every = false)
     {
         NpcAccessResult None(NpcInteraction a, NpcAccessReason why, string what) => new(a, NpcAccessState.NotAssessed, why, null, []) { Missing = what };
         if (room.Scene is not { } scene) return [.. asked.Select(a => None(a, NpcAccessReason.RoomUnread, room.SceneFailure ?? "the room could not be read"))];
         if (room.Heights is { Unread: { } heights }) return [.. asked.Select(a => None(a, NpcAccessReason.HeightsUnread, heights))];
         // a door that stands open one way or the other is first there both ways: what is clear then is clear however it stands
-        var e = new NpcAccessEvaluator(room, scene.Standing is { } standing ? standing(new(new Dictionary<FormKey, int>(), Every: true)) : scene, name);
+        var e = new NpcAccessEvaluator(room, scene.Standing is { } standing ? standing(new(new Dictionary<FormKey, int>(), Every: true)) : scene, name, every);
         if (e._nav.Count == 0) return [.. asked.Select(a => None(a, NpcAccessReason.NoNavmesh, "the room has no navmesh"))];
         var res = asked.Select(e.One).ToList(); var doors = scene.DoorsInQuestion.Where(d => d.Bounded).ToList();
         // what a door in question leaves in doubt is asked again with the doors in one position each, and every such room has to give a way. Doors that stand open are doubts and no stops, so
@@ -128,7 +129,7 @@ public sealed class NpcAccessEvaluator
         for (int way = 0; way < ways; way++)
         {
             var pick = new Dictionary<FormKey, int>(); int left = way; foreach (var d in doors) { pick[d.Key] = left % d.Poses; left /= d.Poses; }
-            var posed = new NpcAccessEvaluator(room, way == 0 ? scene : scene.Standing!(new(pick)), name);
+            var posed = new NpcAccessEvaluator(room, way == 0 ? scene : scene.Standing!(new(pick)), name, every);
             foreach (int i in hang) if (each[i].All(r => r.State == NpcAccessState.Accessible)) each[i].Add(posed.One(asked[i]));
         }
         foreach (int i in hang) res[i] = each[i].FirstOrDefault(r => r.State != NpcAccessState.Accessible) ?? each[i].FirstOrDefault(r => r.ResidentsOnly) ?? each[i][0];
@@ -153,10 +154,10 @@ public sealed class NpcAccessEvaluator
     /// <summary>In how many rooms, each with its doors in other positions, an answer is looked for: four doors of two.</summary>
     const int MostDoorRooms = 16;
 
-    readonly bool _name; bool _clearOnly;
-    NpcAccessEvaluator(NpcRoomInput room, AccessScene scene, bool name)
+    readonly bool _name, _every; bool _clearOnly;
+    NpcAccessEvaluator(NpcRoomInput room, AccessScene scene, bool name, bool every = false)
     {
-        _name = name; _in = room; _scene = scene; _ref = scene.Refs.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.First().Index);
+        _name = name; _every = every; _in = room; _scene = scene; _ref = scene.Refs.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.First().Index);
         _nav = new(scene.Navmeshes.Select(n => n.Geometry), scene.Navcuts);
     }
 
@@ -216,11 +217,11 @@ public sealed class NpcAccessEvaluator
 
         var all = visitors.Select(s => From(s, a, target, goals, body)).ToList();
         bool Good(NpcFromStart r) => r.State == NpcAccessState.Accessible;
-        bool alone = false;
-        if (!all.Any(Good) && residents.Count > 0)
+        bool alone = false, visited = all.Any(Good);
+        if ((!visited || _every) && residents.Count > 0)
         {
-            var inside = new List<NpcFromStart>(); foreach (var s in residents) { inside.Add(From(s, a, target, goals, body)); if (Good(inside[^1])) break; }
-            alone = inside.Any(Good); all.AddRange(inside);
+            var inside = new List<NpcFromStart>(); foreach (var s in residents) { inside.Add(From(s, a, target, goals, body)); if (Good(inside[^1]) && !_every) break; }
+            alone = !visited && inside.Any(Good); all.AddRange(inside);
         }
         // the best of what the starts give; one that could not be judged leaves open what is blocked from the others
         int Rank(NpcFromStart r) => r.State switch { NpcAccessState.Accessible => 0, NpcAccessState.PotentiallyProblematic => 1, NpcAccessState.NotAssessed => 2, _ => 3 };
