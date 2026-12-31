@@ -150,9 +150,8 @@ public static class Registry
             if (adapter.ContainsKey("primitiveSolidityFlag"))
             {
                 if (!((PyValue.Eq(kind, "probe-emit") && PyValue.Eq(adapter.Get("exe"), "stateprobe"))
-                    || (PyValue.Eq(kind, "ordersweep-probe") && PyValue.Eq(adapter.Get("exe"), "strandprobe"))
                     || (PyValue.Eq(kind, "probe-json") && PyValue.Eq(adapter.Get("exe"), "npcaccessprobe"))))
-                    problems.Add($"{cid}: only the state, stranded object and NPC access checks accept adapter.primitiveSolidityFlag");
+                    problems.Add($"{cid}: only the state and NPC access checks accept adapter.primitiveSolidityFlag");
                 else if (!PyValue.Eq(adapter["primitiveSolidityFlag"], "--primitive-solidity"))
                     problems.Add($"{cid}: adapter.primitiveSolidityFlag must be \"--primitive-solidity\"");
             }

@@ -928,47 +928,6 @@
       }
     },
     {
-      "id": "strandprobe",
-      "kind": "csharp-exe",
-      "path": "_geometry-harness/strandprobe/strandprobe.csproj",
-      "adapter": "csharp",
-      "stageSource": "counted",
-      "answers": [
-        "Which indoor objects are farther from NPC walking ground after another mod changes the navmesh?"
-      ],
-      "useWhen": "Optional. Compare distance with the object's own plugin and its masters against the current load order. Ordinary warnings require an increase from below 138 units to above 162. Distances within 12 units of 150 cannot establish a warning. Triggers use contact with the space above the navmesh. Check the player's route before moving an object. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground. None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed.",
-      "evidence": [
-        {
-          "path": "_geometry-harness/strandprobe/Program.cs",
-          "anchor": "// strandprobe — objects another mod's navmesh leaves out of reach"
-        }
-      ],
-      "inputs": [
-        "A load order from a profile or --order, an optional earlier result (--base) and the measured marker table (--primitive-solidity)."
-      ],
-      "outputs": [
-        "A conflict file with reported and unmeasured objects and counts by reason. With --base, a previous subject needs a measured return to reach for clearance. A missing row alone leaves the outcome unresolved.",
-        "Beside it OUT.json.reach.json: every row's distances, its box and its nearest solid object's body, rendered-triangle bounds and reach region; with --cells, every object without a row and its reason."
-      ],
-      "flagCoverage": {
-        "parser": "csharp-args",
-        "path": "_geometry-harness/strandprobe/Program.cs"
-      },
-      "modifiers": {
-        "--instance": "MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).",
-        "--game": "Game directory (supplied for this run).",
-        "--profile": "MO2 profile name (supplied for this run).",
-        "--order": "Walk this candidate configuration (CandidateFile) instead of the profile's order.",
-        "--emit": "Write the conflict file here (required); OUT.json.reach.json beside it.",
-        "--base": "An earlier strandprobe emit: each of its rows re-measured under this order (Predicates).",
-        "--primitive-solidity": "Read the marker measurements. Without a matching measurement, a nearby marker can leave contact uncertain. An unread collision layer differs from an absent one. The packaged sweep supplies and fingerprints the table.",
-        "--cells": "Only these cells (editor ids or FormKeys, comma-separated): an instrument run.",
-        "--no-mirror": "An instrument flag: also judge rows the winning navmesh's own author had in the editor (measuring the reach rule alone).",
-        "--self-test": "Run the known answers on a synthetic order and exit.",
-        "--write-ks09-emits": "Write the self-test's KS09 emits (baseline, arm, reverse) into a folder, for runcontrol's self-test, and exit."
-      }
-    },
-    {
       "id": "occlprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/occlprobe/occlprobe.csproj",
@@ -7561,7 +7520,6 @@
       "modifiers": {
         "--self-test": "Run every known answer; exit 0 when all pass. The live cases with the Python tools that remain are skipped, visibly, when python is not on PATH.",
         "--doors-self-test": "Run only the held-door registry and real differential integration controls; missing required probe builds fail instead of passing by omission.",
-        "--stranded-self-test": "Run the optional reach check's integration tests. A failed or skipped case makes the command fail.",
         "--names-self-test": "Run the record-name batching and real bundle-creation known answers without a live load-order read.",
         "--pairs-self-test": "Run the pair planning, differential sweep, and finalized-row known answers without a live load-order read.",
         "--access-join-self-test": "Run only the access join step's cases: the NPC and player checks' results joined into the bundle's access-join.json in every state of each check (ran, not planned, skipped, stopped, stale, absent, failed, refused), the verifier's rule for that file, and the recheck against an earlier joined file.",

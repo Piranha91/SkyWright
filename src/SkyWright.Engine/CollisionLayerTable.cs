@@ -5,7 +5,7 @@ namespace SkyWright.Engine;
 
 /// <summary>The load order's collision layer (COLL) table, by INDEX: the number a placed reference's XTRI carries, which is
 /// not a form ID (B12, B28/C12). The one place SkyWright reads COLL records: blockprobe, the overlap index (and through it the
-/// switch census and stateprobe), proofprobe, viewprobe, strandprobe and the workbench all build their table here. Note the
+/// switch census and stateprobe), proofprobe, viewprobe and the workbench all build their table here. Note the
 /// plugins in load order: a later COLL record with the same index replaces the earlier one, as the game takes them.
 /// Whether a layer cuts the navmesh is <see cref="NavcutLayers"/>'s rule.</summary>
 public sealed class CollisionLayerTable

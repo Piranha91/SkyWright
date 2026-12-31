@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Previous Results | ResultsView, ResultsReader, ResultTable, ResultDetail, ResultMarks | Patch coverage, mod pairs, scene selection, filters, empty states, row details and clipboard |
 | Scan findings and review decisions | FindingReaders, ConflictRanking, ReviewList, ClashList, BundleConflicts, Decisions, DecisionCompare, ConflictMarks | Report inputs, ranking, saved decisions and view availability |
-| Per-check findings | DoorWords, RouteWords, OverlapWords, StrandedWords, SwitchWords, LightRows, OcclusionRows, CheckCoverage | Possible issues, measured results, unavailable data and unfinished searches |
+| Per-check findings | DoorWords, RouteWords, OverlapWords, SwitchWords, LightRows, OcclusionRows, CheckCoverage | Possible issues, measured results, unavailable data and unfinished searches |
 | Record comparison and patch preview | RecordConflictWindow, RecordConflictView, RecordConflictState, RecordConflictSource | Value sources, writable and read-only views, per-property and record-wide choices, undo and warnings |
 | Loss of work | NotKeptFact and consumers | Which changes were lost and what the user can recover |
 

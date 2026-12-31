@@ -81,7 +81,6 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     /// <summary>Places the check could not judge (never rows, items 61 (a) and 49), and why, for the one "Not tested" line.</summary>
     internal int NotTested { get; init; }
     internal string? NotTestedWhy { get; init; }
-    internal string? NotTestedDetails { get; init; }
     /// <summary>Rows that cannot be sorted (B1, <see cref="RowScope.Unsorted"/>): listed among <see cref="Rows"/> under
     /// "Everything" (<see cref="UnsortedListed"/>); in the default choice not listed, and said in one line.</summary>
     internal int Unsorted { get; init; }
@@ -196,13 +195,7 @@ internal static class CheckStatusWords
     {
         if (c.Said is { } said) return said;
         if (c.State == "rejected" && c.CheckId == DoorWords.CheckId && c.Lines.Count == 1) return c.Lines[0];
-        var summary = Punctuate(c, Counts(c, held));
-        if (c.CheckId != StrandedWords.CheckId || c.NotTested == 0 || c.NotTestedWhy is not { Length: > 0 } why)
-            return summary;
-        bool onlyGaps = c.Rows == 0 && c.Own == 0 && c.Unsorted == 0 && held == 0 && c.Lines.Count == 0 && !c.ComparedNothing;
-        var counted = onlyGaps ? "" : summary.TrimEnd('.') + ". ";
-        var label = c.NotTested == 1 ? "object" : "objects";
-        return $"{counted}Skipped {c.NotTested} {label}. {char.ToUpperInvariant(why[0])}{why[1..].TrimEnd('.')}.";
+        return Punctuate(c, Counts(c, held));
     }
 
     static string Counts(CheckStatus c, int held) =>
@@ -332,7 +325,7 @@ internal sealed class BundleConflicts
 
     /// <summary>W1d: why a lighting or occlusion row's presence without the mods is not known.</summary>
     internal const string NeverCompared = "its check does not compare your load order with and without the mods";
-    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", "geometry.load-door", LightRows.CheckId, OcclusionRows.CheckId };
+    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.load-door", LightRows.CheckId, OcclusionRows.CheckId };
 
     internal required string Dir { get; init; }
     internal required string PlanId { get; init; }
@@ -381,15 +374,6 @@ internal sealed class BundleConflicts
             var untested = whole.Findings.Where(f => f.CheckId == c.CheckId && f.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)
                 .Concat(whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)).ToList();
             var why = untested.Count == 0 ? null : string.Join("; ", untested.GroupBy(w => w).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()}: {g.Key}"));
-            if (c.CheckId == StrandedWords.CheckId && untested.Count > 0)
-            {
-                var details = whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested)
-                    .Select(r => $"{r.RefBaseEditorId ?? r.RefBaseType ?? "Object"} ({r.RefKey}) — {ScanScope.NotTestedWhy(r)}.");
-                c = c with { NotTestedDetails = string.Join(Environment.NewLine, details) };
-                why = untested.Distinct().Count() == 1 ? untested[0]
-                    : string.Join(". ", untested.GroupBy(w => w).OrderByDescending(g => g.Count())
-                        .Select(g => $"For {g.Count()}, {g.Key.TrimEnd('.')}"));
-            }
             if (c.State != "ran" || c.Rows is null) return c with { NotTested = untested.Count, NotTestedWhy = why };
             int listed = rows.Count(r => r.CheckId == c.CheckId) + findings.Count(f => f.CheckId == c.CheckId && Counted(f));
             // R64: the mod's own rows counted in every choice; OwnShown of them are among the rows the choice lists

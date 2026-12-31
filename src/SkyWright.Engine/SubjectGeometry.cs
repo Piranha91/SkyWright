@@ -3,7 +3,7 @@ using System.Numerics;
 namespace SkyWright.Engine;
 
 // THE SUBJECT'S GEOMETRY for a distance to the navmesh: which shape of a placed reference the distance is measured from.
-// One choice, called by floorgapprobe reach (the instrument) and strandprobe (the stranded check):
+// One choice, called by floorgapprobe reach (the instrument):
 //   a base with a model: its visible render geometry at the stored pose, when the mesh is read, complete, and no visible
 //     shape is posed at run time; otherwise the reference has no readable body (Unread), and the reason says why;
 //   no model and a Box primitive (a trigger): the box at the reference's pose;

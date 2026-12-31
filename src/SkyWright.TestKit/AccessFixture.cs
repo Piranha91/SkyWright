@@ -10,7 +10,7 @@ using SkCell = Mutagen.Bethesda.Skyrim.Cell;
 namespace SkyWright.TestKit;
 
 // ACCESS FIXTURES: synthetic cells for the player and NPC access checks' acceptance cases (plan 2026-12-21 interaction access,
-// sections 5 and 9), written with Mutagen into a temp folder in the manner of strandprobe's self-test: rooms with navmesh,
+// sections 5 and 9), written with Mutagen into a temp folder as the probes' own self-tests do: rooms with navmesh,
 // floors and box solids on chosen collision layers, furniture with entry markers, doors and load doors with arrival markers,
 // placed actors with a package naming a target, and plugins with masters that add, move, remove, disable or override any of
 // them. Models are not written as NIF files: every model path a record names is entered in Meshes (its collision boxes and

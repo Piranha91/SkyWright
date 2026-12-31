@@ -13,8 +13,8 @@ namespace HarnessShared;
 // every actor is placed, and which references packages and quest aliases name. From that it answers, per cell:
 //
 //   - the COMBINED view (every plugin) and a use's BASELINE view (the plugin that last placed the target and its masters,
-//     DetectorModel.MasterClosure; every base-game plugin for a base-game target, BaseGamePlugins.IsBaseGame, as StrandScan
-//     does), each the last sighting among its plugins (LastSighting's rule; NavViews for the navmeshes), with the navmesh links
+//     DetectorModel.MasterClosure; every base-game plugin for a base-game target, BaseGamePlugins.IsBaseGame),
+//     each the last sighting among its plugins (LastSighting's rule; NavViews for the navmeshes), with the navmesh links
 //     across records matched again by border geometry (NavEdit.UseVersionSet's matcher; a refusal is the named not-assessed
 //     reason NavmeshBorderMismatch);
 //   - the POPULATION: every NPC and player use with why it is in and its evidence class, and every candidate left out with why;

@@ -483,56 +483,6 @@
       "manualDecisionAllowed": false
     },
     {
-      "id": "geometry.stranded-object",
-      "family": "geometry",
-      "title": "Distance from NPC walking ground",
-      "required": false,
-      "optIn": true,
-      "heldWhy": "all 10 earlier confirmations came from the mod pair used to develop the check and none of four new reports was confirmed",
-      "applicability": {
-        "trigger": {
-          "anyOf": [
-            {
-              "navmesh": true
-            },
-            {
-              "placed": true
-            }
-          ]
-        },
-        "note": "A target that edits navmesh can move walkable ground away from another plugin's objects; a target that only places objects can have them stranded by a later plugin's navmesh. Either footprint needs the check."
-      },
-      "prerequisites": [
-        "loadability.masters-and-order"
-      ],
-      "inputs": {
-        "arms": "all",
-        "states": "baseline"
-      },
-      "adapter": {
-        "kind": "ordersweep-probe",
-        "exe": "strandprobe",
-        "primitiveSolidityFlag": "--primitive-solidity",
-        "args": [
-          "--order",
-          "{order}",
-          "--emit",
-          "{emit}",
-          "--base",
-          "{base}"
-        ],
-        "reverse": true,
-        "output": "conflict-file",
-        "commonFlags": true
-      },
-      "evidence": {
-        "strength": "calibrated-inference",
-        "claim": "Increased distance from NPC walking ground",
-        "limits": "Optional indoor comparison of distance to NPC walking ground. Player access requires a separate check. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground. None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed. An ordinary warning requires a change from less than 138 units with the object's plugin and its masters to more than 162 with the current navmesh. The 12 units either side of 150 allow for the difference between navmesh and floor. Triggers must lose contact with the space 0–128 units above the navmesh by more than 12 units. A missing measurement needed for the decision, unreadable model, absent or uncertain nearby solid or contact with another mod's solid leaves the case unassessed. Excludes unchanged navmesh, changes by a plugin that requires the object's plugin, pairs of original game files and editor markers. Does not read quest aliases or AI packages."
-      },
-      "manualDecisionAllowed": false
-    },
-    {
       "id": "geometry.load-door",
       "family": "geometry",
       "title": "Load door return links and arrival evidence",

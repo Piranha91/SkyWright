@@ -1172,13 +1172,13 @@ internal sealed class Launcher : IAsyncDisposable
         return asked;
     }
 
-    // Both checks that use the measured file receive it even in a relocated installation.
+    // The switch check receives the measured file even in a relocated installation.
     // The controller freezes it with the plan. Resume continues to use that original copy.
     internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth, string directory)
     {
         var select = checks.ToArray();
         var optIn = Registry().Where(c => c.Held && checks.Contains(c.Id)).Select(c => c.Id).ToArray();
-        if (!checks.Contains(Conditional) && !checks.Contains(StrandedWords.CheckId)) return new { select, depth, optIn };
+        if (!checks.Contains(Conditional)) return new { select, depth, optIn };
 
         const string file = SkyWright.Engine.PrimitiveSolidity.FileName;
         const string digest = SkyWright.Engine.PrimitiveSolidity.ShippedHash;

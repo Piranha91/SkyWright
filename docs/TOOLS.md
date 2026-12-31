@@ -429,7 +429,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which findings change across every enumerated switch flip?](#tool-stateprobe.all) — `stateprobe.all`
 - [Which fixture do the capture-fallback tests render?](#tool-viewprobe.write-capture-fixture) — `viewprobe.write-capture-fixture`
 - [Which helpers do the evaluation tools on both sides of the houseCARL integration fence share?](#tool-evalbase) — `evalbase`
-- [Which indoor objects are farther from NPC walking ground after another mod changes the navmesh?](#tool-strandprobe) — `strandprobe`
 - [Which installed houseCARL command, arguments and environment does the client name?](#tool-runcontrol.housecarl-launch) — `runcontrol.housecarl-launch`
 - [Which installed plugins should one new mod be evaluated against, and why is each other plugin left out?](#tool-selectprobe) — `selectprobe`
 - [Which interior cells would the player and NPC access checks measure on this load order, with which uses, baselines and shapes?](#tool-npcaccessprobe) — `npcaccessprobe`
@@ -6687,7 +6686,6 @@ Modifiers (do not select a separate mode):
 - `--self-test` — Run every known answer; exit 0 when all pass. The live cases with the Python tools that remain are skipped, visibly, when python is not on PATH.
 - `--settings` — plan: refused in one sentence: the plan reads no evaluation settings file; give --depth, --no-reverse, --budget-minutes and --opt-in
 - `--states` — plan: name the states by hand (baseline[,NAME...]); overrides the depth
-- `--stranded-self-test` — Run the optional reach check's integration tests. A failed or skipped case makes the command fail.
 - `--supplied` — plan: PLUGIN[,PLUGIN...]=candidate-NN.json, an ESP-only supplied-combination arm (repeatable)
 - `--through` — run: stop after this stage; census to bundle run here, report-plan and later are refused
 - `--working-dir` — Project directory for housecarl-launch's project-before-user resolution.
@@ -7282,35 +7280,6 @@ Modifiers (do not select a separate mode):
 - `--write-row-identity-fixture` — --write-row-identity-fixture DIR: write the row identity fixture (_shared/RowIdentityFixture.cs) that tests/test_state_row_identity.py runs the real probe on; test-only.
 - `--write-scope-fixture` — --write-scope-fixture DIR: write the population scope fixture (_shared/ScopeFixture.cs) that tests/test_population_scope.py runs the real probes on; test-only.
 - `--write-state-lane-fixture` — --write-state-lane-fixture DIR: write the marker-box and placed-actor fixture (_shared/StateLaneFixture.cs) that tests/test_state_marker_box_and_actors.py runs the real stateprobe on; test-only.
-
-<a id="tool-strandprobe"></a>
-
-### strandprobe
-
-**Which indoor objects are farther from NPC walking ground after another mod changes the navmesh?**
-
-Optional. Compare distance with the object's own plugin and its masters against the current load order. Ordinary warnings require an increase from below 138 units to above 162. Distances within 12 units of 150 cannot establish a warning. Triggers use contact with the space above the navmesh. Check the player's route before moving an object. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground. None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed.
-
-Inputs: A load order from a profile or --order, an optional earlier result (--base) and the measured marker table (--primitive-solidity).
-
-Outputs: A conflict file with reported and unmeasured objects and counts by reason. With --base, a previous subject needs a measured return to reach for clearance. A missing row alone leaves the outcome unresolved.; Beside it OUT.json.reach.json: every row's distances, its box and its nearest solid object's body, rendered-triangle bounds and reach region; with --cells, every object without a row and its reason.
-
-Source: [_geometry-harness/strandprobe/Program.cs](../_geometry-harness/strandprobe/Program.cs) — `// strandprobe — objects another mod's navmesh leaves out of reach`
-
-
-Modifiers (do not select a separate mode):
-
-- `--base` — An earlier strandprobe emit: each of its rows re-measured under this order (Predicates).
-- `--cells` — Only these cells (editor ids or FormKeys, comma-separated): an instrument run.
-- `--emit` — Write the conflict file here (required); OUT.json.reach.json beside it.
-- `--game` — Game directory (supplied for this run).
-- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).
-- `--no-mirror` — An instrument flag: also judge rows the winning navmesh's own author had in the editor (measuring the reach rule alone).
-- `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
-- `--primitive-solidity` — Read the marker measurements. Without a matching measurement, a nearby marker can leave contact uncertain. An unread collision layer differs from an absent one. The packaged sweep supplies and fingerprints the table.
-- `--profile` — MO2 profile name (supplied for this run).
-- `--self-test` — Run the known answers on a synthetic order and exit.
-- `--write-ks09-emits` — Write the self-test's KS09 emits (baseline, arm, reverse) into a folder, for runcontrol's self-test, and exit.
 
 <a id="tool-subject-gate"></a>
 

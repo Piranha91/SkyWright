@@ -444,7 +444,7 @@ public static class AccessSceneBuilder
         AccessShapeRead Shape(string model) => cache.TryGetValue(model, out var known) ? known : cache[model] = shapes(model);
         ReachRegion Region(PlacedRef r, AccessBaseRecord? b)
         {
-            // the box of an activator with no model is no body, whatever its shape, layer or scale: the reach rules' own measured rule, asked first as strandprobe asks it.
+            // the box of an activator with no model is no body, whatever its shape, layer or scale: the reach rules' own measured rule, asked first.
             // A deleted base may only have lost its model, so it is not decided by that
             if (b is { Deleted: false } && MeshReach.OfPrimitiveRule(b.RecordType, b.Model is not null, r.CollisionLayerIndex, o.MarkerRefusal) is { Status: "no_geometry" } none) return none;
             var p = r.Primitive!.Value;

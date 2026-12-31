@@ -67,14 +67,6 @@ public static partial class SelfTest
         return _red == 0 && _skipped == 0 ? 0 : 1;
     }
 
-    public static int RunStranded()
-    {
-        _green = _red = _skipped = 0;
-        SelfTestStranded.Run(Case, Skip);
-        Console.WriteLine($"stranded integration: {_green} passed, {_red} failed, {_skipped} skipped");
-        return _red == 0 && _skipped == 0 ? 0 : 1;
-    }
-
     // One case: null from the body is a pass, a sentence is the reason it failed.
     static void Case(string name, Func<string?> body)
     {
@@ -232,7 +224,6 @@ public static partial class SelfTest
         SelfTestLighting.Run(Case);
         BoundaryCases(Skip);
         LiveCases();
-        SelfTestStranded.Run(Case, Skip);
         SelfTestOcclusion.Run(Case);
         SelfTestDoors.Run(Case, Skip);
         SelfTestDangling.Run(Case, Skip);

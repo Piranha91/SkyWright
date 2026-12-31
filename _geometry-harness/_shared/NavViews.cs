@@ -5,7 +5,7 @@ using SkyWright.Engine;
 namespace HarnessShared;
 
 // NAVMESH VIEWS, one owner for the checks that judge an object or a door in its own plugin's view (Gate A review ruling 9,
-// 2026-11-27; moved out of strandprobe's StrandScan unchanged): every plugin's navmesh sightings of a cell, kept in load
+// 2026-11-27): every plugin's navmesh sightings of a cell, kept in load
 // order, and the navmesh a set of plugins resolves for that cell (the last sighting among them, a deletion taking the
 // navmesh out). The WINNING view includes every plugin; an OWN view includes a plugin and its master closure
 // (DetectorModel.MasterClosure). A navmesh is read in the cell it is filed in; one moved to another cell is not followed.

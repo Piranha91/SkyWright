@@ -585,7 +585,7 @@ internal static partial class SelfTestAccessJoin
             }
             return Planted(AccessJoinFile.Write(saved with { Join = saved.Join with { Totals = saved.Join.Totals with { Warnings = 4 } } }), "access-join-totals")
                 ?? Planted(AccessJoinFile.Write(saved with { Receipts = [saved.Receipts[0] with { ResultSha256 = "00" }, saved.Receipts[1]] }), "access-join-receipts")
-                ?? Planted(AccessJoinFile.Write(saved with { Receipts = [saved.Receipts[0], saved.Receipts[1] with { Program = "strandprobe" }] }), "access-join-receipts")
+                ?? Planted(AccessJoinFile.Write(saved with { Receipts = [saved.Receipts[0], saved.Receipts[1] with { Program = "doorprobe" }] }), "access-join-receipts")
                 ?? Planted(good[..(good.Length / 2)], "access-join-unreadable")
                 // a part no total covers: the uses that keep access, counted one short
                 ?? Planted(AccessJoinFile.Write(saved with { Join = saved.Join with { Totals = saved.Join.Totals with { NpcAccessible = 1 } } }), "access-join-content");

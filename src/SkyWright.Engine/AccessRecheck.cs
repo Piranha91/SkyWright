@@ -461,7 +461,7 @@ public static class AccessRecheck
 }
 
 /// <summary>How an older saved result of another kind reads when reopened beside the access checks (plan 2.10): a result saved
-/// by the distance check (strandprobe's STRANDED) is distance evidence only and is never rechecked by the access programs.</summary>
+/// by the retired distance check (its STRANDED rows) is distance evidence only and is never rechecked by the access programs.</summary>
 public static class AccessOlderResults
 {
     /// <summary>The saved kinds that measured distances between objects only.</summary>

@@ -122,20 +122,6 @@ internal static class ProbeHelp
             Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked. This check is off by default because it has yet to find a confirmed conflict between mods.
             """),
 
-        ["geometry.stranded-object"] = new(
-            "Finds objects left farther from NPC walking ground. The player may still be able to reach them.",
-            """
-            NPCs plan routes on a surface called the navmesh. Another mod can change that surface without moving the objects in a room. Check the route and whether the player can use the object before moving it.
-
-            SkyWright compares each indoor object with the navmesh its mod was made with and the one in your load order. A warning needs the distance to increase from below 138 units to above 162. The 12 units either side of 150 allow for the gap between the navmesh and the floor. For a trigger, the check looks for a loss of contact with the space up to 128 units above the navmesh.
-
-            A solid object from another mod touching this one makes the result uncertain. SkyWright skips editor markers, changes between original game files and changes from a mod that requires the object's mod.
-
-            This check stays off by default. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground.
-
-            None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed.
-            """),
-
         ["geometry.load-door"] = new(
             "Finds load doors whose return link changed. Safe arrival and NPC movement after arrival are unconfirmed.",
             """

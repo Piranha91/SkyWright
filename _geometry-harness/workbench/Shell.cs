@@ -442,7 +442,6 @@ internal static class Shell
         $"{r.Row.Kind}  {r.Row.A} / {r.Row.B}{(r.Row.Mesh is not null ? " (its mesh)" : "")}  ref {r.Row.RefKey}{(r.Row.RefBaseEditorId is { } e ? " " + e : "")}"
         + $"  [physical {r.PhysicalLabel}; check's evidence grade {r.EvidenceLabel}; {r.NewLabel}; severity {r.Severity} ({r.SeverityLabel})]"
         + (r.Row.MeshSentence is { } ms ? "\n      " + ms : "")
-        + (StrandedWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } st ? "\n      " + st : "")
         + string.Concat(r.Row.History.Select(x => "\n      " + x.Detail))
         + (DoorWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } dw ? "\n      " + dw : "");
 
@@ -1416,9 +1415,7 @@ internal static class Shell
         if (c.NotTested <= 0) return null;
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 0, 0) };
         line.Inlines.Add(new System.Windows.Documents.Run($"Not tested ({c.NotTested.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})"));
-        if (c.NotTestedDetails is not null && c.NotTestedWhy is { } why)
-            line.Inlines.Add(new System.Windows.Documents.Run(" — " + why + ". "));
-        line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(c.NotTestedDetails ?? c.NotTestedWhy ?? "the check could not judge these places")) { BaselineAlignment = BaselineAlignment.Center });
+        line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(c.NotTestedWhy ?? "the check could not judge these places")) { BaselineAlignment = BaselineAlignment.Center });
         return new ListBoxItem { Content = line, Foreground = Brushes.DarkGray, Tag = "not tested" };
     }
 

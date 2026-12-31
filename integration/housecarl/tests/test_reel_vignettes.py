@@ -60,9 +60,6 @@ POLICY = {
               "geometry.fixture-empty-space": "contact", "records.contested-fields": "record",
               "records.cell-attributes": "cell", "state.conditional-geometry": "state",
               "geometry.navmesh-ownership": "navmesh", "geometry.placement-contact": "contact",
-              # the app groups the held stranded check's rows as their own type; "stranded" is in no typeOrder, so the reel
-              # and its cards leave such rows out by rule (no reel work for it: the owner's direction, 2026-11-26)
-              "geometry.stranded-object": "stranded",
               # the lighting check's rows are their own type too; "light" is in no typeOrder, so the reel leaves them out by rule
               "environment.lighting": "light",
               # the held load-door check's rows are their own type; "door" is in no typeOrder, so the reel leaves them out by rule

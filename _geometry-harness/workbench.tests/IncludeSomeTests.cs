@@ -58,9 +58,6 @@ public sealed class IncludeSomeTests : IDisposable
         var other = Launcher.EvaluationSelection(["state.switch-census"], "standard", _root);
         Assert.False(JsonSerializer.SerializeToElement(other).TryGetProperty("primitiveSolidity", out _));
         Assert.False(File.Exists(Path.Combine(_root, "primitive-solidity.json")));
-        var strand = Launcher.EvaluationSelection(["geometry.stranded-object"], "standard", _root);
-        var data = JsonSerializer.SerializeToElement(strand).GetProperty("primitiveSolidity").GetString();
-        Assert.Equal(bytes, File.ReadAllBytes(data!));
     }
 
     // Lab() in test_state_marker_box_and_actors.py writes the two-plugin instance. The usual

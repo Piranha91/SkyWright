@@ -453,7 +453,7 @@ static partial class MotionProof
             return (decision == "never", detail);
         });
 
-        // Review RS4-2 (chunk S4b, 2026-12-11): MeshReach.OfModel without rules (strandprobe, overlapprobe --reach) keeps a refused
+        // Review RS4-2 (chunk S4b, 2026-12-11): MeshReach.OfModel without rules (overlapprobe --reach) keeps a refused
         // model's file geometry when only switch-node or wind shapes refuse and no animation was read. A key refusal drops the bad
         // sequence before it is read, so the mesh then read as a certified (switch) or wind-labelled box. Fixture: Rig's "Mover" (the
         // quad x 99..101) with one sequence "Open" whose second quaternion key has zero length, plus a static "Frame"; 2a adds a
