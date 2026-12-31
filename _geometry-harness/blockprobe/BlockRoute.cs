@@ -50,11 +50,11 @@ static class BlockRoute
     /// measurement, whichever needs it first.</summary>
     public static StepResult Step(RouteGate.CellCut cut, string baseType, MeshColumnIndex? columns, Aabb world, float[] ladder,
                                   Func<NavmeshIndex, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf,
-                                  Func<Func<float, float, float, float>?>? floorOf = null, string? unreadWhy = null)
+                                  Func<Func<float, float, float, float>?>? floorOf = null, string? unreadWhy = null, bool heldFast = false)
     {
         // the floor read once, whether the gate (V1-1) or the measurement asks for it first: the same delegate for both
         var floor = new Lazy<Func<float, float, float, float>?>(() => floorOf?.Invoke());
-        var gate = RouteGate.Decide(baseType, cut, columns, world, out var why, out var stand, unreadWhy, () => floor.Value);
+        var gate = RouteGate.Decide(baseType, cut, columns, world, out var why, out var stand, unreadWhy, () => floor.Value, heldFast);
         if (gate is not (RouteGate.Outcome.Measure or RouteGate.Outcome.OverCut) || columns is null) return new(gate, why, stand, null, null, null, null);
         (RouteFacts Facts, (RouteCutVerdict Verdict, string Why) V) MeasureOn(NavmeshIndex ground, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>? graph)
         {

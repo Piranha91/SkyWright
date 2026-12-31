@@ -49,6 +49,13 @@ static class StateSelfTest
             bool aside = RouteGate.SetAside(type, out var why) != RouteGate.Outcome.Measure;
             t.Check($"PD4-S-{id} {type} is set aside: {want}", aside && why == want, $"{aside}: {why}");
         }
+        // Batch 1A, R3: bottles, goblets, a broom and a garlic braid were warned of as if they were walls
+        foreach (var item in new[] { "MiscItem", "Ingredient", "Ingestible", "Book", "Weapon", "Armor", "Ammunition", "SoulGem", "Key", "Scroll", "LeveledItem" })
+            t.Check($"PD4-S-A4 a loose {item} is set aside; one its mesh holds fast is measured",
+                    RouteGate.SetAside(item, out var looseWhy) == RouteGate.Outcome.Movable && looseWhy == "a loose item: pushed aside, set aside"
+                    && RouteGate.SetAside(item, out _, heldFast: true) == RouteGate.Outcome.Measure, looseWhy);
+        foreach (var fixedType in new[] { "Furniture", "Container", "Activator", "Tree", "Flora", "Light", "" })
+            t.Check($"PD4-S-A5 {(fixedType == "" ? "a collision box" : fixedType)} is measured", RouteGate.SetAside(fixedType, out _) == RouteGate.Outcome.Measure, "");
         bool staticAside = RouteGate.SetAside("Static", out var staticWhy) != RouteGate.Outcome.Measure;
         t.Check("PD4-S-A3 a Static is measured", !staticAside && staticWhy == "", $"{staticAside}: '{staticWhy}'");
 

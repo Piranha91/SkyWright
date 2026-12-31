@@ -430,33 +430,33 @@ if (routeOn)
             sb.Append("\n      " + FloorFeed.Tally.CellLine($"{kv.Key.Cell} @ {kv.Key.State}", kv.Value!.Value.Floor));
         return sb.ToString();
     };
-    var soupCache = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<(Aabb Box, TriangleSoup? Soup, string Source)>>(StringComparer.OrdinalIgnoreCase);
-    (Aabb Box, TriangleSoup? Soup, string Source) Obstacle(string rel)
-        => soupCache.GetOrAdd(rel, r => new Lazy<(Aabb Box, TriangleSoup? Soup, string Source)>(() => { lock (StateGeometry.MeshGate) return ReadObstacle(r); })).Value;
-    (Aabb Box, TriangleSoup? Soup, string Source) ReadObstacle(string rel)
+    var soupCache = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<(Aabb Box, TriangleSoup? Soup, string Source, bool HeldFast)>>(StringComparer.OrdinalIgnoreCase);
+    (Aabb Box, TriangleSoup? Soup, string Source, bool HeldFast) Obstacle(string rel)
+        => soupCache.GetOrAdd(rel, r => new Lazy<(Aabb Box, TriangleSoup? Soup, string Source, bool HeldFast)>(() => { lock (StateGeometry.MeshGate) return ReadObstacle(r); })).Value;
+    (Aabb Box, TriangleSoup? Soup, string Source, bool HeldFast) ReadObstacle(string rel)
     {
         var full = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
         var res = assets.ResolveForPlacement(full);
-        if (res.Sources.Count == 0) return (Aabb.Empty, null, RouteGate.Unresolved);
+        if (res.Sources.Count == 0) return (Aabb.Empty, null, RouteGate.Unresolved, false);
         var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
-        if (bytes is null) return (Aabb.Empty, null, RouteGate.Unresolved);
+        if (bytes is null) return (Aabb.Empty, null, RouteGate.Unresolved, false);
         var o = NifGeometry.Measure(bytes, includeTriangles: true);
-        if (o.Model is null) return (Aabb.Empty, null, RouteGate.Unreadable);
+        if (o.Model is null) return (Aabb.Empty, null, RouteGate.Unreadable, false);
         var m = o.Model;
         bool anySolid = m.CollisionBodies is not null && m.CollisionBodies.Any(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer));
-        if (!m.HasCollision || !anySolid) return (Aabb.Empty, null, "none");
+        if (!m.HasCollision || !anySolid) return (Aabb.Empty, null, "none", false);
         var solid = m.CollisionSoupFor(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer));
         if (m.CollisionComplete && solid is { TriangleCount: > 0 })
         {
             var bx = Aabb.Empty;
             foreach (var v in solid.Vertices) bx = bx.Add(v);
-            return (bx, solid, "collision");
+            return (bx, solid, "collision", RouteGate.HeldFast(m));
         }
         // R114: when the collision was not read whole the model stands in; one with no triangles or more than a probe reads
         // leaves the shape unknown, which the route gate says (RouteObstacle.UnreadWhy), never "no actor-solid geometry"
-        if (m.Soup is not { TriangleCount: > 0 }) return (m.Bounds, null, RouteGate.CollisionUnread);
-        if (m.Soup.TriangleCount > 200_000) return (m.Bounds, null, RouteGate.Oversized);
-        return (m.Bounds, m.Soup, "fallback");
+        if (m.Soup is not { TriangleCount: > 0 }) return (m.Bounds, null, RouteGate.CollisionUnread, RouteGate.HeldFast(m));
+        if (m.Soup.TriangleCount > 200_000) return (m.Bounds, null, RouteGate.Oversized, RouteGate.HeldFast(m));
+        return (m.Bounds, m.Soup, "fallback", RouteGate.HeldFast(m));
     }
     var Ladder = new[] { 0f, 32f, 64f, 96f, 128f };
     // The floor the band stands on and the band's top belong to the STATE being judged (Q27): a flip can bring in a floor
@@ -545,7 +545,7 @@ if (routeOn)
         foreach (var (um, _) in unmodelled) cutNotModelled.TryAdd((arm.Name, um.FormKey.ToString()), um.Primitive!.Value.Type);
         Func<string, Func<NavCell>, NavCell> cutMemo = (k, make) => navIndex.GetOrAdd((w.Cell, k), _ => new Lazy<NavCell>(make)).Value;
         if (RouteObstacle.CutOf(navs.Values.ToList(), cuts, field.BandTop, cutMemo).Index.TriangleCount == 0) { why = "the cell's navmesh is empty"; Interlocked.Increment(ref routeNoNav); return null; }
-        TriangleSoup? soup; Aabb model; string type = "", source = "";
+        TriangleSoup? soup; Aabb model; string type = "", source = ""; bool heldFast = false;
         if (navcut)
         {
             // a collision marker measured solid by its primitive box (station Q); a navcut box never reaches here
@@ -560,11 +560,11 @@ if (routeOn)
             if (b.IsNull || !idx.BaseMesh.TryGetValue(b, out var rel)) { why = "no mesh"; Interlocked.Increment(ref routeNoGeo); return null; }
             type = idx.BaseInfo.TryGetValue(b, out var bi) ? bi.Type : "?";
             var g = Obstacle(rel);
-            model = g.Box; soup = g.Soup; source = g.Source;
+            model = g.Box; soup = g.Soup; source = g.Source; heldFast = g.HeldFast;
         }
         // R116: the per-obstacle step is RouteObstacle.Step, which the self-test calls too; this oracle only looks things up
         // and counts what it decided
-        var st = RouteObstacle.Step(navs.Values.ToList(), cuts, field.BandTop, field.Floor.FloorAt, w.Pos, w.Rot, w.Scale, model, soup, source, type, Ladder, cutMemo);
+        var st = RouteObstacle.Step(navs.Values.ToList(), cuts, field.BandTop, field.Floor.FloorAt, w.Pos, w.Rot, w.Scale, model, soup, source, type, Ladder, cutMemo, heldFast);
         why = st.Why;
         switch (st.Outcome)
         {

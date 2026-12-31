@@ -26,7 +26,8 @@ static class RouteGate
 
     /// <summary>R127: the gate's rule as one name, carried by blockprobe's route-cut rows so two emits made under different
     /// rules do not read as comparable. Bump it whenever a change to this gate changes an answer (R110 to R112, R124 and
-    /// V1-1 did; v2, 2026-12-31: the passage measured on the geometry).</summary>
+    /// V1-1 did; v2, 2026-12-31: the passage measured on the geometry,
+    /// headroom from people only, loose items set aside).</summary>
     public const string MeasurementPolicy = "route-gate/v2";
 
     /// <summary>The note a verdict measured both ways carries (R41's fallback, amended).</summary>
@@ -34,6 +35,7 @@ static class RouteGate
 
     public const string DoorWhy = "a Door: passable by design, set aside";
     public const string MovableWhy = "a MoveableStatic: pushed aside, set aside";
+    public const string LooseWhy = "a loose item: pushed aside, set aside";
     public const string NeverEntersWhy = "never enters an actor column over walkable ground";
     /// <summary>R76: an object whose shape could not be read (no triangles to build its columns from), wherever it stands.</summary>
     public const string ShapeUnreadWhy = NavcutRule.ShapeUnreadWhy;
@@ -99,15 +101,23 @@ static class RouteGate
         }
     }
 
-    /// <summary>The set-aside by the base record's type alone: <see cref="Outcome.Door"/>, <see cref="Outcome.Movable"/>,
-    /// or <see cref="Outcome.Measure"/> (with an empty reason) for everything else.</summary>
-    public static Outcome SetAside(string baseType, out string why)
+    /// <summary>The set-aside by what the object is: <see cref="Outcome.Door"/>, <see cref="Outcome.Movable"/>, or
+    /// <see cref="Outcome.Measure"/> (with an empty reason) for everything else. Movable is a MoveableStatic or an item
+    /// (<see cref="DetectorModel.ClassifyMotion"/>: a bottle, a goblet, a broom), which physics pushes out of the way, unless the
+    /// item's own collision is <paramref name="heldFast"/> (<see cref="HeldFast"/>): then it is as solid as a wall.</summary>
+    public static Outcome SetAside(string baseType, out string why, bool heldFast = false)
     {
         if (baseType == "Door") { why = DoorWhy; return Outcome.Door; }
         if (baseType == "MoveableStatic") { why = MovableWhy; return Outcome.Movable; }
+        if (!heldFast && DetectorModel.ClassifyMotion(baseType, null) == DependentMotion.Movable) { why = LooseWhy; return Outcome.Movable; }
         why = "";
         return Outcome.Measure;
     }
+
+    /// <summary>Does the mesh hold any of its actor-solid collision still (a fixed or keyframed body)? Physics moves none of that,
+    /// whatever the record's type says.</summary>
+    public static bool HeldFast(NifGeometryModel mesh) => mesh.CollisionBodies?.Any(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer)
+                                                                                         && (b.MotionSystem is "MO_SYS_FIXED" or "MO_SYS_KEYFRAMED")) == true;
 
     /// <summary>The gate, in its one order, on the cell's cut. <paramref name="columns"/> is the object's solid, null when its
     /// shape could not be read; <paramref name="world"/> its world box. <paramref name="standing"/> is where it stands (None
@@ -119,10 +129,10 @@ static class RouteGate
     /// asked first whether it stands in the band over any floor at all (<see cref="NothingInBand"/>, V1-1); it is asked
     /// for only then.
     public static Outcome Decide(string baseType, CellCut cut, MeshColumnIndex? columns, Aabb world, out string why, out NavcutRule.CutStand standing,
-                                 string? unreadWhy = null, Func<Func<float, float, float, float>?>? floorOf = null)
+                                 string? unreadWhy = null, Func<Func<float, float, float, float>?>? floorOf = null, bool heldFast = false)
     {
         standing = NavcutRule.CutStand.None;
-        var aside = SetAside(baseType, out why);
+        var aside = SetAside(baseType, out why, heldFast);
         if (aside != Outcome.Measure) return aside;
         var removed = cut.Boxes.Count > 0 ? RemovedInWindow(cut, world) : new List<(int Nav, int Tri)>();
         if (removed.Count > 0 || cut.Boxes.Count > 0 && BoxMeetsQuery(cut, world))

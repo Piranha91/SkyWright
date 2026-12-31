@@ -492,12 +492,12 @@ Geo Geometry(string rel)
     {
         var box = Aabb.Empty;
         foreach (var v in solid.Vertices) box = box.Add(v);
-        return geoCache[rel] = new Geo(box, true, true, solid, "collision");
+        return geoCache[rel] = new Geo(box, true, true, solid, "collision", RouteGate.HeldFast(m));
     }
     // R114: when the collision was not read whole the model stands in; one with no triangles or more than a probe reads
     // leaves the shape unknown, which the route gate says (RouteGate.UnreadWhy)
-    if (render is null) return geoCache[rel] = new Geo(m.Bounds, m.HasCollision, true, null, m.Soup is { TriangleCount: > 0 } ? RouteGate.Oversized : RouteGate.CollisionUnread);
-    return geoCache[rel] = new Geo(m.Bounds, m.HasCollision, true, render, "fallback");
+    if (render is null) return geoCache[rel] = new Geo(m.Bounds, m.HasCollision, true, null, m.Soup is { TriangleCount: > 0 } ? RouteGate.Oversized : RouteGate.CollisionUnread, RouteGate.HeldFast(m));
+    return geoCache[rel] = new Geo(m.Bounds, m.HasCollision, true, render, "fallback", RouteGate.HeldFast(m));
 }
 
 // ---------- 4. test the target's OWN references against the winning navmesh ----------
@@ -775,7 +775,7 @@ foreach (var (cellKey, tcell) in targetCells)
             // R114: a shape the model read could not give goes to the gate with no columns (the set-aside and the stand first,
             // then its reason), as stateprobe's oracle sends it; the row stays a not-judged row
             var uWorld = SpatialOverlap.ToWorld(g.Box, eff.Position, eff.Rotation, eff.Scale);
-            var uStep = BlockRoute.Step(cellCut, bm.Type, null, uWorld, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, unreadWhy: unreadWhy);
+            var uStep = BlockRoute.Step(cellCut, bm.Type, null, uWorld, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, unreadWhy: unreadWhy, heldFast: g.HeldFast);
             if (uStep.Gate == RouteGate.Outcome.Door) { routeDoors++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
             if (uStep.Gate == RouteGate.Outcome.Movable) { routeMovable++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
             Judge(r.FormKey, cname, "NotJudged", uStep.Why); noGeo++; continue;
@@ -852,7 +852,7 @@ foreach (var (cellKey, tcell) in targetCells)
         // are its own; this passes the object's type, columns (null when its shape could not be read, R76) and world box.
         if (!built) { columns = BlockRoute.Columns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
         // R116: the gate and the route measurement are BlockRoute.Step, which BN-R116 calls too; this loop counts and lists
-        var step = BlockRoute.Step(cellCut, bm.Type, columns, world, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, () => FloorRead(floor, r.FormKey));
+        var step = BlockRoute.Step(cellCut, bm.Type, columns, world, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, () => FloorRead(floor, r.FormKey), heldFast: g.HeldFast);
         var (gate, gateWhy, stand) = (step.Gate, step.Why, step.Stand);
         if (gate == RouteGate.Outcome.NotTested)
         {
@@ -1138,4 +1138,5 @@ return 0;
 static string Short(string s, int n) => s.Length <= n ? s : "..." + s[^(n - 3)..];
 
 
-record Geo(Aabb Box, bool HasCollision, bool Ok, TriangleSoup? Soup, string Source);
+/// <param name="HeldFast">Its collision holds a body physics does not move (<see cref="RouteGate.HeldFast"/>).</param>
+record Geo(Aabb Box, bool HasCollision, bool Ok, TriangleSoup? Soup, string Source, bool HeldFast = false);
