@@ -5194,11 +5194,11 @@ Before a reach run: count the cells whose combined order differs from a use's ba
 
 Inputs: Explicit mod instance, profile, game and output folder; optionally a candidate load order and the measured marker table, or an arm-orders file naming an evaluation's previous and candidate arms.
 
-Outputs: census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell.; With --arm-orders: arm-census.json and arm-census.md: cells differing between the arms, the measured set by reason, uses by class and by previous state, targets the evaluated mods place or move, candidates per cell for the previous arm and the synthesised arms, model files differing, locks, time and peak memory.; With --check: npc-access.json (the NPC check's result as saved) and npc-access.md (uses judged, outcomes, not assessed by reason, the arms built, the rooms read, time per room and in total, peak memory); narrowing.tsv: for each setup and each named use's target, how many rooms the records' doors were read in, how many lead on to the target, and the exits that were not read.; With --check --evaluated-rooms: footprint.md, rooms.tsv (each room in question and why it is judged or not) and models.tsv (each replaced model compared, with how many parts of its collision differ).; With --check --saved-results: keys.json (what each room's key names beyond the room: other rooms, rooms outside the scan whose doors it holds; and how often the setups, the named NPCs' homes and the rooms' inputs were read to make the keys).; With --end-states: uses.tsv, walks.tsv, starts.tsv and rooms.tsv (every NPC use with its end, what ended its walk, and the objects at blocked starts).; With --rooms-to-judge: rooms-to-judge.tsv (the list --check --cells-file reads) and rooms-to-judge.md (rooms measured, rooms added by doors and actors, uses in each).
+Outputs: census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell.; With --arm-orders: arm-census.json and arm-census.md: cells differing between the arms, the measured set by reason, uses by class and by previous state, targets the evaluated mods place or move, candidates per cell for the previous arm and the synthesised arms, model files differing, locks, time and peak memory.; With --check: npc-access.json (the NPC check's result as saved) and npc-access.md (uses judged, outcomes, not assessed by reason, the arms built, the rooms read, time per room and in total, peak memory).; With --check --evaluated-rooms: footprint.md, rooms.tsv (each room in question and why it is judged or not) and models.tsv (each replaced model compared, with how many parts of its collision differ).; With --check --saved-results: keys.json (what each room's key names beyond the room: other rooms, rooms outside the scan whose doors it holds; and how often the setups, the named NPCs' homes and the rooms' inputs were read to make the keys).; With --diagnostic-rooms: counts.tsv, interactions.tsv, left-out.tsv and results.tsv (each interaction of the fixed rooms with its state and reason).; With --rooms-to-judge: rooms-to-judge.tsv (the list --check --cells-file reads) and rooms-to-judge.md (rooms measured, rooms added by doors and actors, uses in each).
 
 Limit: A census only: no route, reach or access verdict is measured. Which way a furniture marker's heading points in game is assumed, not measured.
 
-Limit: --check builds no setup with changes undone yet, so no cause is isolated: such measurements are reported as not built, with that reason.
+Limit: --check puts back each change on the way alone, and then pairs of the likeliest; a loss that needs three or more changes put back is told of without a repair.
 
 Source: [src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs](../src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs) — `public class AccessOrderReadTests`
 
@@ -5210,7 +5210,7 @@ Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessJudgedRoomsTests.cs]
 
 Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRoomsReadingTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessRoomsReadingTests.cs) — `public class AccessRoomsReadingTests`
 
-Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessNpcUseEndsTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessNpcUseEndsTests.cs) — `public class AccessNpcUseEndsTests`
+Source: [src/SkyWright.Engine.Tests/Access/NpcAccessEvaluatorTests.cs](../src/SkyWright.Engine.Tests/Access/NpcAccessEvaluatorTests.cs) — `class NpcAccessEvaluatorTests`
 
 
 Modifiers (do not select a separate mode):
@@ -5224,25 +5224,19 @@ Modifiers (do not select a separate mode):
 - `--cells-file` — With --check: judge the rooms of a list file (its first column; # starts a comment), as --rooms-to-judge writes it.
 - `--census` — Walk the order (or, with --arm-orders, both arms) and write the census.
 - `--check` — Run the NPC access check on the arms an --arm-orders file names and write npc-access.json and npc-access.md.
-- `--compare-walks` — With --check: answer each use from the room table and by walking the room, and stop where the two differ.
 - `--diagnostic-calibration` — With --check: allow --calibration to be a test file; every page of the run is labelled diagnostic: test calibration.
-- `--end-states` — Write uses.tsv, walks.tsv, starts.tsv, named-ways.tsv and rooms.tsv: every NPC use of the evaluation's rooms (or the named ones) in the one state it ends in, what ended its walk in each setup it was compared with, and what stands at each start no NPC can stand at; room by room, so a run given the same folder goes on with the rooms still missing. With a test calibration its answers are no finding about the load order.
+- `--diagnostic-rooms` — Judge the fixed rooms the check is measured on in the finished setup alone, and say where what is counted differs from the frozen list; takes --rooms-file for another list.
 - `--entry` — With --write-arm-orders: the evaluation entry's entry.json, read only.
 - `--evaluated-rooms` — With --check: judge the rooms the evaluation's own two setups put in question (every room that differs and those behind its doors, in door windows and on named actors' ways), and write footprint.md and rooms.tsv: what the selected mods change, the rooms judged, reused, screened out and left open with why, the uses in each and the seconds each part took; with --cells or --cells-file, a sample of those rooms.
-- `--every-room-outdoors` — With --check: weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to the target; for comparing the answers.
 - `--fix-plugin` — With --base, repeatable: a plugin file added or taken away as the fix since that run; any other difference between the two selections refuses the comparison.
 - `--game` — Skyrim game folder, read only.
 - `--heartbeat` — With --check: seconds between the check's heartbeat lines (default 10).
 - `--help` — Show supported options.
-- `--input-shares` — With --check: also count, per judged room, the walking-ground samples whose surroundings differ between the setups.
 - `--inputs-only` — With --check: write inputs.txt (each judged room's inputs in every setup the check builds without an undo set: the combined, the previous and each selected mod on its own) and inputs.md (time and memory) instead of running the check, so two readings can be compared.
 - `--instance` — Mod Organizer instance folder, read only.
-- `--look-past-head-room` — With --check: walk a use that stops where head room was not measured once more with the head room left aside, and say what else stops it. It settles no use and names no repair; off unless given.
 - `--memory-at` — With --check, measurement only: write the memory held before and after each use whose text holds one of the given texts, when the check ends and around the save.
 - `--motion-cache` — With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.
 - `--no-motion-cache` — With --arm-orders: keep no model access content on disk.
-- `--no-room-table` — With --check: walk the room for every use as before the room table, to compare its answers and time with the table's.
-- `--one-way-links` — Write one-way-links.tsv and .txt, one-way-rooms.tsv, one-way-places.tsv and one-way-needs.tsv: the navmesh links with no return link in the rooms in question, with and without the evaluated mods, by plugin and room; for each room that has any, the uses that need one, how many could at most, and every start and use that found no walking ground, with the reason. It walks no NPC.
 - `--open-cost` — Write open-cost.md: the seconds, counts and held memory of each pass opening the candidate arm whole makes, and of reading the named rooms' placements alone; it measures and changes no reading.
 - `--order` — Optional candidate load order (the combined order), resolved by the shared load-order reader.
 - `--output` — Work folder for census.json and census.md; must be outside the instance and game.

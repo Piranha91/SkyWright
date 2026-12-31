@@ -55,7 +55,7 @@ public class NpcAccessEvaluatorTests
         public void Layer(uint index, CollisionLayer.Flag flags = 0)
         {
             var key = new FormKey(F.Master.Key, 0xF20 + index);
-            F.Master.Mod.CollisionLayers.Add(new CollisionLayer(key, AccessFixture.Rel) { Index = index, EditorID = "NvLayer" + index, Name = "NvLayer" + index, Flags = flags, CollidesWith = [new FormLink<Mutagen.Bethesda.Skyrim.ICollisionLayerGetter>(key)] });
+            var layer = new CollisionLayer(key, AccessFixture.Rel) { Index = index, EditorID = "NvLayer" + index, Name = "NvLayer" + index, Flags = flags }; CollisionLayerTable.LetTouch(layer, layer); F.Master.Mod.CollisionLayers.Add(layer);
         }
         public void Navcut(float x, float y, float dx, float dy)
         {

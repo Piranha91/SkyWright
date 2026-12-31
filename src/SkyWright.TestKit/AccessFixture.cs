@@ -1,3 +1,4 @@
+using SkyWright.Engine;
 using System.Numerics;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
@@ -575,12 +576,7 @@ public sealed partial class AccessFixture
             return record;
         }
         var walker = Add(30);
-        foreach (uint index in new uint[] { 1, 2, 4, 5 })
-        {
-            var layer = Add(index);
-            layer.CollidesWith!.Add(new FormLink<ICollisionLayerGetter>(walker.FormKey));
-            walker.CollidesWith!.Add(new FormLink<ICollisionLayerGetter>(layer.FormKey));
-        }
+        foreach (uint index in new uint[] { 1, 2, 4, 5 }) CollisionLayerTable.LetTouch(Add(index), walker);
     }
 
     FormKey BaseKey() => new(Master.Key, _base++);

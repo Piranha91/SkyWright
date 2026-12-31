@@ -39,6 +39,13 @@ public sealed class CollisionLayerTable
         foreach (var c in mod.CollisionLayers) Note(c);
     }
 
+    /// <summary>Let the bodies of two layers touch, in both records: for a made load order's own COLL records.</summary>
+    public static void LetTouch(CollisionLayer a, CollisionLayer b)
+    {
+        (a.CollidesWith ??= new()).Add(new FormLink<ICollisionLayerGetter>(b.FormKey));
+        if (!ReferenceEquals(a, b)) (b.CollidesWith ??= new()).Add(new FormLink<ICollisionLayerGetter>(a.FormKey));
+    }
+
     /// <summary>The table of a load order: each plugin's COLL records noted in order.</summary>
     public static CollisionLayerTable Of(IEnumerable<ISkyrimModGetter> modsInLoadOrder)
     {

@@ -63,7 +63,7 @@ using SkyWright.RunLog;
 //   --diagnostic-calibration  allow --calibration to be a test file; every page of the run is labelled "diagnostic: test calibration"
 //   --inputs-only  write inputs.txt (each judged room's inputs in the combined and the previous arm, AccessRoomsReading) and
 //              inputs.md (time and memory) instead of running the check, so two readings can be compared
-//   An undo set (the cause search) is not built in this version: such a measurement is said to be not built, with that reason.
+//   The cause search puts back each change on the way alone, then pairs of the likeliest.
 //
 // usage: npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]
 //   writes rooms-to-judge.tsv and rooms-to-judge.md in --output: the rooms the evaluation's scan measured (the cells of its
