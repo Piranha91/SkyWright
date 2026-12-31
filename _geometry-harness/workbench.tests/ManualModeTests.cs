@@ -346,9 +346,12 @@ public sealed class FindingReaderTests : IDisposable
              "Rows":[{"Verdict":"Blocked","FormKey":"000801:Syn.esp","Cell":"000900:Syn.esp","Mesh":"m.nif","By":[],"Why":"w"},
                      {"Verdict":"LikelyBlocked","FormKey":"000802:Syn.esp","Cell":"SynTunnels03","Mesh":"m.nif","By":[],"Why":"w"},
                      {"Verdict":"NoLine","FormKey":"000803:Syn.esp","Cell":"SynTunnels03","Mesh":"m.nif","By":[],"Why":"w"},
-                     {"Verdict":"Unjudgeable","FormKey":"000804:Syn.esp","Cell":"SynTunnels03","Mesh":"m.nif","By":[],"Why":"w"}]}
+                     {"Verdict":"Unjudgeable","FormKey":"000804:Syn.esp","Cell":"SynTunnels03","Mesh":"m.nif","By":[],"Why":"w"},
+                     {"Verdict":"Unjudgeable","FormKey":"000805:Syn.esp","Cell":"SynTunnels03","Mesh":"gone.nif","By":[],"Why":"w","NotTested":"its model file was not found, so it was not tested"},
+                     {"Verdict":"NoThroughRoute","FormKey":"000806:Syn.esp","Cell":"SynTunnels03","Mesh":"m.nif","By":[],"Why":"on walkable ground (3 cells), but"},
+                     {"Verdict":"NoThroughRoute","FormKey":"000807:Syn.esp","Cell":"SynTunnels03","Mesh":"m.nif","By":[],"Why":"it stands on ground SkyWright excludes under a navcut box"}]}
             """);
-        Assert.Equal(4, rows.Count);
+        Assert.Equal(7, rows.Count);
         Clickable(rows[0], "000801:Syn.esp", "000900:Syn.esp");
         Role(rows[0], "finding");
         // an editor ID for a cell is not a cell key: without the names enrichment the row says so
@@ -357,6 +360,14 @@ public sealed class FindingReaderTests : IDisposable
         Role(rows[1], "finding");
         Role(rows[2], "context");
         Role(rows[3], "incomplete");
+        // a missing mesh is a row that says so, never an object left out
+        Role(rows[4], "incomplete");
+        Assert.Equal("its model file was not found, so it was not tested", (string?)Contract.Prop(rows[4], "NotJudged"));
+        Assert.Contains("its model file was not found", (string?)Contract.Prop(rows[4], "Summary"));
+        // no route past the object is an answer: neither a clash nor untested, and it says which kind
+        foreach (var r in new[] { rows[5], rows[6] }) { Role(r, "counted, not a clash"); Assert.Null(Contract.Prop(r, "NotJudged")); }
+        Assert.Contains("dead end", (string?)Contract.Prop(rows[5], "Summary"));
+        Assert.Contains("navcut box", (string?)Contract.Prop(rows[6], "Summary"));
         // with the names enrichment's cell for the reference, the same row opens there
         var p = Path.Combine(_dir, "geometry.route-cut.json");
         var resolved = ((System.Collections.IEnumerable)Contract.Static("FindingReaders", "Read", "the route-cut reader with names", "geometry.route-cut", p,

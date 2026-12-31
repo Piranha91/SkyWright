@@ -37,8 +37,8 @@ sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
 PROBES = Path(os.environ.get("HC_RC_HARNESS") or buildlayout.root())
 FAILURES, PASSED = [], []
-LISTING = "---- Blocked / LikelyBlocked / NoLine / Unjudgeable references (route-cut) ----"
-ROW = re.compile(r"^\s+(Blocked|LikelyBlocked|NoLine|Unjudgeable)\s+was \S+\s+touched\s+\d+ passage\s+(≥?\s*\d+|-)\s.*?\)\s+(\S+)\s+.*?"
+LISTING = "---- Blocked / LikelyBlocked / NoLine / NoThroughRoute / Unjudgeable references (route-cut) ----"
+ROW = re.compile(r"^\s+(Blocked|LikelyBlocked|NoLine|NoThroughRoute|Unjudgeable)\s+touched\s+\d+ passage\s+(≥?\s*\d+|-)\s.*?\)\s+(\S+)\s+.*?"
                  r"([0-9A-F]{6}:\S+\.es[mpl])")
 
 
@@ -106,6 +106,16 @@ class Lab:
         self.capped_path = tmp / "rows-capped.json"
         self.capped = run([exe("blockprobe"), "RcMaster.esm", "--list", "1", "--rows", self.capped_path], self.env)
 
+        # the first listed object's mesh file taken out of the mod folder, and put back
+        first = json.loads(self.rows_path.read_text(encoding="utf-8"))["Rows"][0]
+        self.lost = [r["FormKey"] for r in json.loads(self.rows_path.read_text(encoding="utf-8"))["Rows"] if r["Mesh"] == first["Mesh"]]
+        nif = next(p for p in (inst / "mods" / "RcMaster").rglob("*.nif") if str(p).lower().endswith(first["Mesh"].lower()))
+        away = tmp / "away.nif"
+        shutil.move(nif, away)
+        self.lost_path = tmp / "rows-lost.json"
+        self.lost_run = run([exe("blockprobe"), "RcMaster.esm", "--rows", self.lost_path], self.env)
+        shutil.move(away, nif)
+
     def rows(self, path, proc):
         assert proc.returncode == 0, f"blockprobe --rows exit {proc.returncode}: {proc.stderr.strip()[-400:]}"
         assert path.exists(), f"blockprobe --rows exit 0 but wrote no rows file at {path}"
@@ -149,9 +159,26 @@ def main() -> int:
         def c1442():
             assert len(want) == 5, f"the plain run lists {len(want)} route-cut rows, want 5"
             assert not any(p.name.startswith("rows") for p in L.tmp.iterdir() if p.is_file() and p.suffix == ".json"
-                           and p not in (L.rows_path, L.capped_path)), "a rows file appeared without --rows"
+                           and p not in (L.rows_path, L.capped_path, L.lost_path)), "a rows file appeared without --rows"
 
-        for name, fn in [("1439 --rows writes every listed route-cut row as the listing states it", c1439),
+        def missing_mesh():
+            # Rejects: an object whose mesh file is missing left out of the rows or the counts, so it reads as clear.
+            doc = L.rows(L.lost_path, L.lost_run)
+            got = {r["FormKey"]: r for r in doc["Rows"]}
+            assert L.lost, "no listed object to take the mesh from"
+            for k in L.lost:
+                assert k in got and got[k]["Verdict"] == "Unjudgeable" and "model file was not found" in (got[k].get("NotTested") or ""), got.get(k)
+            judged = {j["FormKey"]: j["Verdict"] for j in doc["Judged"]}
+            assert all(judged[k] == "Unjudgeable" for k in L.lost), judged
+            n = {k: int(re.search(k + r": ([\d,]+)", L.lost_run.stdout).group(1).replace(",", ""))
+                 for k in ("objects checked against walking paths", "objects that could not be checked")}
+            before = {k: int(re.search(k + r": ([\d,]+)", L.plain.stdout).group(1).replace(",", "")) for k in n}
+            assert sum(n.values()) == sum(before.values()), (before, n)
+            untested = sum(1 for r in doc["Rows"] if r["Verdict"] in ("NoLine", "Unjudgeable"))
+            assert n["objects that could not be checked"] == untested, (n, untested)
+
+        for name, fn in [("a missing mesh is a row with its reason, counted with the objects that could not be checked", missing_mesh),
+                         ("1439 --rows writes every listed route-cut row as the listing states it", c1439),
                          ("1440 the rows file is not capped by --list", c1440),
                          ("1441 the passage share is the probe's, on LikelyBlocked rows only", c1441),
                          ("1442 control: without --rows, the listing as today and no file", c1442)]:

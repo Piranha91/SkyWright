@@ -137,8 +137,8 @@ internal static class ProbeNames
             // depprobe's verdicts.Unjudgeable (DetectorModel: an end the player, deleted, not placeable, its authoring view
             // missing, or its enable state unresolved)
             "geometry.declared-dependencies" => "links between placed objects it could not judge, such as a link whose object is deleted or has no place or state it can read",
-            // blockprobe's "navmesh triangles that could not be judged (inset consumed them)"
-            "geometry.route-cut" => "navmesh triangles near objects that were too small for it to test",
+            // blockprobe's "objects that could not be checked"
+            "geometry.route-cut" => "objects near walking paths it could not check, each listed with its reason",
             _ => null,
         }
         : Population(key);

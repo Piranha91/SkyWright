@@ -404,7 +404,7 @@
       "extentUnnamed": "an area this report does not describe in words (named in the evidence index)",
       "unjudgeableByCheck": {
         "about": "Words for a check whose adapter reads its could-not-judge count with no reason attached.",
-        "geometry.route-cut": "navmesh triangles the route test could not judge, because its inset consumed them",
+        "geometry.route-cut": "objects near walking paths the route test could not check; each is listed with its reason in the check's rows",
         "geometry.declared-dependencies": "the linked host is the player, has no placement, or is deleted, so there are no two positions to compare",
         "patch.discovery-pool": "downloads whose archive could not be listed or whose plugins could not be read"
       },

@@ -744,8 +744,8 @@
         "result": {
           "kind": "detector",
           "findings": null,
-          "judged": "regex:rule comparison, all on the same (?P<n>[\\d,]+) references",
-          "unjudgeable": "regex:navmesh triangles that could not be judged \\(inset consumed them\\): (?P<n>[\\d,]+)",
+          "judged": "regex:objects checked against walking paths: (?P<n>[\\d,]+)",
+          "unjudgeable": "regex:objects that could not be checked: (?P<n>[\\d,]+)",
           "note": "blockprobe prints its route-cut verdicts as a per-reference listing with no total line, so findings has no spec to read and the check reaches no verdict. Its --rows file (adapter.files) carries every listed row; the report shows the Blocked and LikelyBlocked objects in it as leads for an in-game check, never as findings."
         },
         "commonFlags": false

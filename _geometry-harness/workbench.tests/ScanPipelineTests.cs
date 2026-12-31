@@ -935,7 +935,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Contains("1,434 switched objects it does not measure for overlaps, such as markers, traps and effect volumes, or ones with no size", line);
         // review of round 7, should-fix 4: the two checks whose population runcontrol calls "rows" say what they could not judge
         Assert.Contains("Linked objects moved apart: 2,508 links between placed objects it could not judge, such as a link whose object is deleted or has no place or state it can read", line);
-        Assert.Contains($"{ProbeNames.Of("geometry.route-cut")}: 2,656 navmesh triangles near objects that were too small for it to test", line);
+        Assert.Contains($"{ProbeNames.Of("geometry.route-cut")}: 2,656 objects near walking paths it could not check, each listed with its reason", line);
         Assert.DoesNotContain("it does not name", line);
         Assert.EndsWith(" C:\\w\\run\\evaluation\\STATUS.md lists each by the check's own reason.", line);
         Assert.DoesNotContain("log", line);

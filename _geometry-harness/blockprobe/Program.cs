@@ -35,7 +35,7 @@ using SkyWright.RunLog;
 //              references whose window admitted it. Does not combine with --near or --also-at.
 //   --also-at x,y,z  another place of K (same base, rotation and scale) the set must cover: a nudge's proof gives the
 //              unpatched run the candidate's place and the patched run the load order's, so both runs judge the same set.
-//   --rows     also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects and navcut boxes)
+//   --rows     also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, NoThroughRoute, Unjudgeable)
 //              to FILE as JSON, uncapped by --list (RouteCutRows.cs). The printed output gains one line naming the file.
 //   targets   one or more plugins, judged as ONE set (P51): the union of their cells and references; each listed row
 //              names the target(s) that place it in the cell it is judged in ({by ...}), and the route-cut verdicts
@@ -501,16 +501,11 @@ Geo Geometry(string rel)
 }
 
 // ---------- 4. test the target's OWN references against the winning navmesh ----------
-// Settings match navprobe's calibrated NARROW column test exactly, so the 0.4% vanilla floor
-// is the directly comparable baseline.
 // The actor band's TOP is derived per cell (ActorBand: the tallest placed actor, else the load order's tallest
 // playable race) and printed; its bottom is the step height, still an assumption.
-float ActorHeight = ActorBand.ScaleOneHeight;
-const float Clearance = ActorBand.StepHeight;
-const float TriInset = 12f;       // navprobe's edge-graze forgiveness
 ActorBand.ResolveControllers(raceFacts, assets, consumedAssets is null ? null : (path, hash) => consumedAssets.MatchDecoded(path, hash));
 var (fallbackTop, fallbackSrc) = ActorBand.TallestPlayable(raceFacts);
-Console.WriteLine(FloorFeed.BandLine(controllerBand) + $"; top fallback {fallbackSrc}; the surface rules keep the navmesh-relative band {Clearance:0}..top");
+Console.WriteLine(FloorFeed.BandLine(controllerBand) + $"; top fallback {fallbackSrc}");
 Console.WriteLine($"   population: {(pop.Mode == PopulationMode.Flags ? "FLAGS (the record's own initially-disabled flag; the pre-Q27 default)" : $"LOAD-TIME state '{pop.StateName}' (the XESP enable chain) — obstacles, floors, the band and the navcuts all judged on it")}");
 var winRefsByCell = winRef.Values.GroupBy(r => winRefCell[r.FormKey]).ToDictionary(g => g.Key, g => g.ToList());
 
@@ -554,24 +549,16 @@ FloorField FloorFor(FormKey cellKey, List<PlacedRef>? own)
 }
 int cellsWithActors = 0, cellsTemplatedOnly = 0; float bandMin = float.MaxValue, bandMax = 0f;
 
-// The route rule (Part B): every reference whose solid crosses an actor column is measured in a window of
-// walkable ground around it, with vs without, on a clearance ladder; the verdict at two provisional thresholds
-// (Part C decides the real one) is tallied and the Blocked / Narrowed refs are listed.
+// The route-cut rule (4.7's closing step): every reference whose solid crosses an actor column is measured in a window of
+// walkable ground around it: does it cut the corridor's path line at capsule width, and how wide is the passage beside it?
+// The ladder only breaks a tie between two storeys (RouteConnectivity.Measure).
 var Ladder = new[] { 0f, 32f, 64f, 96f, 128f };
 const float RouteMargin = RouteGate.RouteMargin, RouteStep = BlockRoute.RouteStep;
-var routeTally64 = new Dictionary<RouteVerdict, int>();
-var routeTally128 = new Dictionary<RouteVerdict, int>();
-var routeHits = new List<(RouteVerdict V64, RouteVerdict V128, string Cell, string Mesh, FormKey Fk, string Why, int Touched, int Intact, int IntactWithout)>();
 long routeMeasured = 0, routeDoors = 0, routeMovable = 0;
-void Tally(Dictionary<RouteVerdict, int> d, RouteVerdict v) { d.TryGetValue(v, out var n); d[v] = n + 1; }
-
-// The route-CUT rule (4.7's closing step): the same raster, asked whether the object cuts the corridor's path line at
-// capsule width, and how wide the passage beside it is. Tallied beside the old rule, and cross-tabbed against it, so
-// the re-pricing is like for like in one pass. Band top: the derived top × the controller factor (or the nominal).
 var cutTally = new Dictionary<RouteCutVerdict, int>();
-var crossTab = new Dictionary<(RouteVerdict Old, RouteCutVerdict New), int>();
+var notTestedWhy = new Dictionary<string, int>(StringComparer.Ordinal);   // the objects that could not be tested, by reason
 var noLineWhy = new Dictionary<LineStatus, int>();
-var cutHits = new List<(RouteCutVerdict V, RouteVerdict Old, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid, IReadOnlyList<FormKey> GroundNavs, string? NotTested)>();
+var cutHits = new List<(RouteCutVerdict V, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid, IReadOnlyList<FormKey> GroundNavs, string? NotTested)>();
 void TallyCut(RouteCutVerdict v) { cutTally.TryGetValue(v, out var n); cutTally[v] = n + 1; }
 // The same verdicts per target plugin (P51): a reference two targets both carry counts under each.
 var cutByTarget = new Dictionary<(string Target, RouteCutVerdict V), int>();
@@ -579,17 +566,10 @@ var cutByTarget = new Dictionary<(string Target, RouteCutVerdict V), int>();
 var navByCell = winNav.Values.GroupBy(v => v.Cell)
                              .ToDictionary(g => g.Key, g => g.ToList());
 
-long tested = 0, blocked = 0, noGeo = 0, skipped = 0, noSolid = 0, onCollision = 0, onFallback = 0;
-long refsWithBroadHits = 0, broadHitTotal = 0, partialTotal = 0, refsBroadOnly = 0, blockedAny = 0;
-// The surface-crossing rules, priced against the same vanilla floor navprobe measures.
-long blockedCross = 0, blockedSever = 0, blockedSeverTight = 0, unjudged = 0;
-var severHits = new List<(string Cell, string Mesh, string Type, int Tris, FormKey Fk)>();
-var anyHits = new List<(string Cell, string Mesh, string Type, int Tris, FormKey Fk, bool TargetGaveNav, string NavOwner)>();
-long testedWithNav = 0, blockedWithNav = 0, testedNoNav = 0, blockedNoNav = 0;
-var hits = new List<(string Cell, string Mesh, string Type, int Tris, FormKey Fk, bool TargetGaveNav, string NavOwner)>();
+long asked = 0, tested = 0, noGeo = 0, skipped = 0, noSolid = 0, onCollision = 0, onFallback = 0;
 
 // ---- Gate E: every reference this run judges, with its verdict (the rows file's Judged list), so a reference it did not
-// judge is absent and never read as fine. Verdicts: the route-cut rule's six, or NotMeasured (nothing it could cut: no actor
+// judge is absent and never read as fine. Verdicts: the route-cut rule's seven, or NotMeasured (nothing it could cut: no actor
 // column entered, set aside, no solid, no navmesh, not present) or NotJudged (it could not be judged here).
 var judgedList = new Dictionary<FormKey, (string Cell, string Verdict, bool Navcut, string? Why)>();
 void Judge(FormKey k, string cell, string verdict, string? why, bool navcut = false)
@@ -693,8 +673,6 @@ Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
 // run's population take away the walkable ground under them before any path is found; what each box cut is kept for the
 // console and for the proposal of a "cuts another mod's path" row.
 var cellCuts = new Dictionary<FormKey, RouteGate.CellCut>();   // each cell's cut, as the route gate reads it (R81)
-long cutNearNotModelled = 0, cutOverCut = 0, shapeUnread = 0;   // R43; R41's fallback; R76
-long cutUnder = 0, cutBeside = 0, cutStraddles = 0, cutUnreadable = 0;   // B13, B25, B26: objects near the cut, by where their columns stand (NavcutRule.Stand)
 var navcutCuts = new List<(string Cell, FormKey Fk, string Plugin, int Tris, List<string> NavOf)>();   // every cell each box cut
 var navcutTally = new NavcutTally();   // B29: each box counted once, by what it did anywhere (NavcutTally.cs)
 var navcutNotModelledList = new List<(string Cell, FormKey Fk, string Type)>();   // B14: navcut primitives that are not boxes
@@ -730,17 +708,71 @@ foreach (var (cellKey, tcell) in targetCells)
     void All(string verdict, string why) { foreach (var r0 in cellJudged) Judge(r0.FormKey, cname, verdict, why); }
     if (!navByCell.TryGetValue(cellKey, out var navs) || navs.Count == 0) { All("NotMeasured", "its cell has no navmesh"); continue; }
 
-    bool targetGaveNav = tcell.Navmeshes.Count > 0;
-    string navOwner = string.Join("+", navs.Select(n => n.Plugin).Distinct().OrderBy(x => x));
-
     var index = NavmeshIndex.Build(navs.Select(n => n.Nav).ToList(), out _);
     if (index.TriangleCount == 0) { All("NotMeasured", "its cell's navmesh has no triangles"); continue; }
 
+    // The object the game loads for a judged reference, with its shape; null when there is nothing here that could block a
+    // path (gone, not present, no model, no solid), which the Judged list says.
+    (PlacedRef R, BosEffective Eff, string Mesh, string Type, Geo G)? Subject(PlacedRef tref)
+    {
+        // Test the WINNING placement — if a later patch moved or removed this reference,
+        // the target's own copy is not what the game uses.
+        if (RefAdmission.Winning(tref.FormKey, cellKey, winRef, winRefCell) is not { } r)
+        { Judge(tref.FormKey, cname, "NotJudged", "not held in this cell: a later plugin moved it to a cell this run does not judge, or deleted it"); skipped++; return null; }
+        if (!NavcutRule.Obstacle(r, IsNavcut)) { Judge(r.FormKey, cname, "NotMeasured", NavcutRule.NeverObstacle, navcut: true); skipped++; return null; }
+        if (refBy.TryGetValue((cellKey, tref.FormKey), out var placedBy)) judgedBy[r.FormKey] = placedBy;
+        // The Base Object Swapper layer: the base and transform the game LOADS for this reference (the record's own under
+        // --bos off).
+        var eff = bos.Effective(r, cellKey, bosRep);
+        // The run's population decides presence, and it already carries the layer's own-flag overrides
+        // (ApplyBosOwnFlags above) — so an override under an enable parent is ignored by the chain, exactly as the
+        // engine ignores it, and a clear with no parent brings the reference in. In --flags mode there is no chain and
+        // the BOS-effective own flag IS the population, which is the same single test the old default ran.
+        if (enabledOf is null ? eff.InitiallyDisabled : !enabledOf(r.FormKey)) { Judge(r.FormKey, cname, "NotMeasured", "not present when the cell loads"); skipped++; return null; }
+        if (r.Base is null || !baseMesh.TryGetValue(eff.Base, out var bm)) { Judge(r.FormKey, cname, "NotMeasured", "its base has no model"); noGeo++; return null; }
+        var g = Geometry(bm.Mesh);
+        if (g.Ok && (g.Source == "none" || g.Source == "render" && !g.HasCollision)) { Judge(r.FormKey, cname, "NotMeasured", "no actor-solid collision"); noSolid++; return null; }
+        asked++;
+        return (r, eff, bm.Mesh, bm.Type, g);
+    }
+    // Every answer is one row of the tally, the Judged list and (when listed) the rows file, whatever step gave it, so an
+    // object that could not be tested is counted and shown with its reason like any other.
+    void Record(PlacedRef r, BosEffective eff, string mesh, (RouteCutVerdict Verdict, string Why, string? NotTested) a, RouteFacts? facts = null, NavmeshIndex? ground = null)
+    {
+        TallyCut(a.Verdict);
+        Judge(r.FormKey, cname, a.Verdict.ToString(), facts is null ? a.Why : null);
+        if (a.Verdict == RouteCutVerdict.Unjudgeable && (a.NotTested ?? facts?.Why ?? a.Why) is var nt) notTestedWhy[nt] = notTestedWhy.GetValueOrDefault(nt) + 1;
+        if (judgedBy.TryGetValue(r.FormKey, out var byTargets))
+            foreach (var bt in byTargets) { cutByTarget.TryGetValue((bt, a.Verdict), out var bn); cutByTarget[(bt, a.Verdict)] = bn + 1; }
+        if (eff.Touched) { cutTallyBos.TryGetValue(a.Verdict, out var bt); cutTallyBos[a.Verdict] = bt + 1; }
+        var line = facts?.Line;
+        if (a.Verdict == RouteCutVerdict.NoLine && line is not null) { noLineWhy.TryGetValue(line.Status, out var nl); noLineWhy[line.Status] = nl + 1; }
+        if (!RouteCutRows.Listed(a.Verdict)) return;
+        var groundOn = new HashSet<FormKey>();
+        cutHits.Add((a.Verdict, cname, mesh, r.FormKey,
+                     (facts is null ? a.Why : facts.Judged ? a.Why + $" [storeys {facts.Storeys}, z {facts.StoreyZ:0}]" : facts.Why)
+                     + (eff.Resolution is { } bres ? " {" + BosHook.Describe(bres) + "}" : ""), facts?.Touched ?? 0, line,
+                     cellKey.ToString(), facts is { Judged: true } ? facts.StoreyZ : float.NaN,
+                     line is { Points.Length: >= 2 } && facts!.Judged ? RouteDrape.OnGround(ground!, line.Points, facts.StoreyZ, groundOn) : null,
+                     baseEdid.TryGetValue(eff.Base, out var bed) ? bed : null,
+                     // the navmesh(es) the path is on (B1): those the drawn path grounded on, else the cell's own, which the rule measured on
+                     groundOn.Count > 0 ? groundOn.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList() : navs.Select(n => n.Nav.FormKey).ToList(), a.NotTested));
+    }
+    // A cell whose people or floor could not be read: each object there that could block a path is untested, and says so.
+    void CellUntested(string why)
+    {
+        foreach (var tref in cellJudged)
+        {
+            if (Subject(tref) is not { } o) continue;
+            if (RouteGate.SetAside(o.Type, out var aside, o.G.HeldFast) != RouteGate.Outcome.Measure) { Judge(o.R.FormKey, cname, "NotMeasured", aside); continue; }
+            Record(o.R, o.Eff, o.Mesh, (RouteCutVerdict.Unjudgeable, why, why));
+        }
+    }
+
     var band = ActorBand.ForCell(winRefsByCell.TryGetValue(cellKey, out var cellRefs) ? cellRefs : Array.Empty<PlacedRef>(),
                                  npcFacts, raceFacts, fallbackTop, fallbackSrc, enabledOf);
-    if (!float.IsFinite(band.Top)) { Console.WriteLine($"UNJUDGEABLE actor band in {cellKey}: {band.Source}"); All("NotJudged", "the cell's actor band could not be derived"); continue; }
-    if (FloorLandProblem(cellKey) is { } landWhy) { Console.WriteLine($"UNJUDGEABLE floor in {cellKey}: LAND gives no heights at {landWhy}"); floorLandUnjudged++; All("NotJudged", "the floor under the cell gives no heights"); continue; }
-    ActorHeight = band.Top;
+    if (!float.IsFinite(band.Top)) { Console.WriteLine($"UNJUDGEABLE actor band in {cellKey}: {band.Source}"); CellUntested("SkyWright could not work out how tall the people in this cell are, so it was not tested"); continue; }
+    if (FloorLandProblem(cellKey) is { } landWhy) { Console.WriteLine($"UNJUDGEABLE floor in {cellKey}: LAND gives no heights at {landWhy}"); floorLandUnjudged++; CellUntested("SkyWright could not read the height of the ground here, so it was not tested"); continue; }
     // the navcut rule (item 46): the ground the present navcut boxes cut is not walkable for any object judged here
     var cellCut = CellCut(cellKey, navs.Select(n => n.Nav).ToList(), navs.Select(n => n.Plugin).ToList(), band.Top, controllerBand);
     index = cellCut.Index;
@@ -752,177 +784,32 @@ foreach (var (cellKey, tcell) in targetCells)
 
     foreach (var tref in cellJudged)
     {
-        // Test the WINNING placement — if a later patch moved or removed this reference,
-        // the target's own copy is not what the game uses.
-        if (RefAdmission.Winning(tref.FormKey, cellKey, winRef, winRefCell) is not { } r)
-        { Judge(tref.FormKey, cname, "NotJudged", "not held in this cell: a later plugin moved it to a cell this run does not judge, or deleted it"); skipped++; continue; }
-        if (!NavcutRule.Obstacle(r, IsNavcut)) { Judge(r.FormKey, cname, "NotMeasured", NavcutRule.NeverObstacle, navcut: true); skipped++; continue; }
-        if (refBy.TryGetValue((cellKey, tref.FormKey), out var placedBy)) judgedBy[r.FormKey] = placedBy;
-        // The Base Object Swapper layer: the base and transform the game LOADS for this reference (the record's own under
-        // --bos off).
-        var eff = bos.Effective(r, cellKey, bosRep);
-        // The run's population decides presence, and it already carries the layer's own-flag overrides
-        // (ApplyBosOwnFlags above) — so an override under an enable parent is ignored by the chain, exactly as the
-        // engine ignores it, and a clear with no parent brings the reference in. In --flags mode there is no chain and
-        // the BOS-effective own flag IS the population, which is the same single test the old default ran.
-        if (enabledOf is null ? eff.InitiallyDisabled : !enabledOf(r.FormKey)) { Judge(r.FormKey, cname, "NotMeasured", "not present when the cell loads"); skipped++; continue; }
-        if (r.Base is null || !baseMesh.TryGetValue(eff.Base, out var bm)) { Judge(r.FormKey, cname, "NotMeasured", "its base has no model"); noGeo++; continue; }
+        if (Subject(tref) is not { } o) continue;
+        var (r, eff, g) = (o.R, o.Eff, o.G);
+        // R114: a shape the model read could not give goes to the gate with no columns (the set-aside and the stand first,
+        // then its reason), as stateprobe's oracle sends it
+        string? unreadWhy = RouteGate.UnreadWhy(g.Source);
+        if (unreadWhy is null && (!g.Ok || g.Box.IsEmpty || g.Soup is null)) unreadWhy = NavcutRule.ShapeUnreadWhy;
+        if (unreadWhy is not null) noGeo++;
+        else { tested++; if (g.Source == "collision") onCollision++; else onFallback++; }
 
-        var g = Geometry(bm.Mesh);
-        if (g.Ok && g.Source == "none") { Judge(r.FormKey, cname, "NotMeasured", "no actor-solid collision"); noSolid++; continue; }
-        if (RouteGate.UnreadWhy(g.Source) is { } unreadWhy)
-        {
-            // R114: a shape the model read could not give goes to the gate with no columns (the set-aside and the stand first,
-            // then its reason), as stateprobe's oracle sends it; the row stays a not-judged row
-            var uWorld = SpatialOverlap.ToWorld(g.Box, eff.Position, eff.Rotation, eff.Scale);
-            var uStep = BlockRoute.Step(cellCut, bm.Type, null, uWorld, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, unreadWhy: unreadWhy, heldFast: g.HeldFast);
-            if (uStep.Gate == RouteGate.Outcome.Door) { routeDoors++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
-            if (uStep.Gate == RouteGate.Outcome.Movable) { routeMovable++; Judge(r.FormKey, cname, "NotMeasured", uStep.Why); continue; }
-            Judge(r.FormKey, cname, "NotJudged", uStep.Why); noGeo++; continue;
-        }
-        if (!g.Ok || g.Box.IsEmpty || g.Soup is null || !g.HasCollision) { Judge(r.FormKey, cname, "NotJudged", $"its mesh gives no usable shape ({g.Source})"); noGeo++; continue; }
-        if (g.Source == "collision") onCollision++; else onFallback++;
-
+        // ---- the route rule's gate (_shared/RouteGate.cs, R42: one order with stateprobe's oracle). A Door or a thing physics
+        // pushes aside is set aside first. Then B13, B25, B26: an object near the cut is never judged against ground the cut
+        // took out on a guess, nor left out without a word; by its own columns (NavcutRule.Stand): all inside a navcut box, the
+        // ground under it is gone; some inside and some beside, or beside on a triangle the cut took out whole (no game source
+        // says the cut is that coarse), the path left around it is not the game's. Then whether its solid entered an actor
+        // column at all. The gate reads the cell's cut itself (R81, R82): its trigger, its band (the top the cell was cut
+        // with) and its tests are its own; this passes the object's type, columns (null when its shape could not be read, R76)
+        // and world box. R116: the gate and the route measurement are BlockRoute.Step, which BN-R116 calls too; this loop
+        // counts and lists.
         var world = SpatialOverlap.ToWorld(g.Box, eff.Position, eff.Rotation, eff.Scale);
-        var q = SpatialOverlap.GrowDown(world, ActorHeight);
-
-        tested++;
-        if (targetGaveNav) testedWithNav++; else testedNoNav++;
-
-        MeshColumnIndex? columns = null; bool built = false;
-        int nTris = 0, broadTris = 0, partial = 0, nTrisAny = 0, nCross = 0, nSever = 0, nSeverTight = 0;
-        foreach (var t in index.Query(q))
-        {
-            if ((t.Flags & 0x08) != 0) continue;               // Deleted triangle: by the record, or by a navcut box (the gate reads the cut)
-            broadTris++;
-            if (!built) { columns = BlockRoute.Columns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
-            if (columns is null) continue;
-
-            var nav = index.NavAt(t.NavIndex);
-            var tri = nav.Triangles[t.TriangleIndex];
-            var pa = nav.Vertices[tri.A]; var pb = nav.Vertices[tri.B]; var pc = nav.Vertices[tri.C];
-            var va = new Vector3(pa.X, pa.Y, pa.Z);
-            var vb = new Vector3(pb.X, pb.Y, pb.Z);
-            var vc = new Vector3(pc.X, pc.Y, pc.Z);
-
-            // --- the OLD rule: vertex containment ---
-            int inside = 0;
-            foreach (var v in new[] { va, vb, vc })
-                if (columns.Classify(v) == ColumnPosition.Inside) inside++;
-            if (inside == 3) nTris++;
-            else if (inside > 0) partial++;
-
-            // A THIN blocker — a wall, a fence, a gate — can never put all three vertices of a
-            // navmesh triangle inside itself: the triangle straddles it, vertices on both sides,
-            // only the middle crossing. The all-3 rule is structurally blind to exactly the
-            // objects most likely to block a path. Count the any-vertex variant alongside so the
-            // two rules can be compared on the same run rather than argued about.
-            if (inside >= 1) nTrisAny++;
-
-            // --- the NEW rules, at navprobe's calibrated settings ---
-            // CROSS: does the object's surface enter the column an actor standing here occupies?
-            int x = columns.CountSurfaceCrossings(va, vb, vc, Clearance, ActorHeight, TriInset, 1f, 0.5f, stopAfter: 1);
-            if (x < 0) { unjudged++; continue; }
-            if (x == 0) continue;
-            nCross++;
-
-            // SEVER: ...and does that CUT the triangle, or merely stand on it?
-            var sev = columns.MeasureSeverance(va, vb, vc, Clearance, ActorHeight, TriInset, 32f);
-            if (!sev.Judged) { unjudged++; continue; }
-            if (sev.Severed) nSever++;
-
-            var sevT = columns.MeasureSeverance(va, vb, vc, Clearance, ActorHeight, TriInset, 48f);
-            if (sevT.Judged && sevT.Severed) nSeverTight++;
-        }
-        // DIAGNOSTIC. Separates "this object is nowhere near navmesh" (broad==0, a legitimate
-        // quiet answer) from "the broad phase saw plenty and the narrow phase rejected it all"
-        // (broad>0, narrow==0 — which would mean the narrow phase is over-filtering).
-        if (broadTris > 0) refsWithBroadHits++;
-        broadHitTotal += broadTris;
-        partialTotal += partial;
-        if (broadTris > 0 && nTris == 0) refsBroadOnly++;
-
-        // ---- the route rule's gate (_shared/RouteGate.cs, R42: one order with stateprobe's oracle). A Door or a MoveableStatic
-        // is set aside first. Then B13, B25, B26: an object near the cut is never judged against ground the cut took out on a
-        // guess, nor left out without a word; by its own columns (NavcutRule.Stand): all inside a navcut box, the ground under
-        // it is gone; some inside and some beside, or beside on a triangle the cut took out whole (no game source says the cut
-        // is that coarse), the path left around it is not the game's. Each is a Not tested row with its reason, whether or not
-        // it also met walkable ground. Then whether its solid entered an actor column at all.
-        // The gate reads the cell's cut itself (R81, R82): its trigger, its band (the top the cell was cut with) and its tests
-        // are its own; this passes the object's type, columns (null when its shape could not be read, R76) and world box.
-        if (!built) { columns = BlockRoute.Columns(g.Soup, eff.Position, eff.Rotation, eff.Scale); built = true; }
-        // R116: the gate and the route measurement are BlockRoute.Step, which BN-R116 calls too; this loop counts and lists
-        var step = BlockRoute.Step(cellCut, bm.Type, columns, world, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, () => FloorRead(floor, r.FormKey), heldFast: g.HeldFast);
-        var (gate, gateWhy, stand) = (step.Gate, step.Why, step.Stand);
-        if (gate == RouteGate.Outcome.NotTested)
-        {
-            if (gateWhy == NavcutRule.OverCutWhy) cutOverCut++;
-            else if (gateWhy == RouteGate.ShapeUnreadWhy) shapeUnread++;
-            else if (stand == NavcutRule.CutStand.None) cutNearNotModelled++;
-            else if (stand == NavcutRule.CutStand.Under) cutUnder++; else if (stand == NavcutRule.CutStand.Beside) cutBeside++;
-            else if (stand == NavcutRule.CutStand.Unreadable) cutUnreadable++; else cutStraddles++;
-            Judge(r.FormKey, cname, nameof(RouteCutVerdict.Unjudgeable), gateWhy);
-            cutHits.Add((RouteCutVerdict.Unjudgeable, RouteVerdict.Unjudgeable, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
-                         gateWhy, 0, null, cellKey.ToString(), float.NaN, null, baseEdid.TryGetValue(eff.Base, out var bed0) ? bed0 : null,
-                         navs.Select(n => n.Nav.FormKey).ToList(), gateWhy));
-            continue;
-        }
-
-        // ---- the route rule, for every reference whose solid entered an actor column ----
-        if (gate != RouteGate.Outcome.NeverEnters)
-        {
-            if (gate == RouteGate.Outcome.Door) { routeDoors++; Judge(r.FormKey, cname, "NotMeasured", gateWhy); }
-            else if (gate == RouteGate.Outcome.Movable) { routeMovable++; Judge(r.FormKey, cname, "NotMeasured", gateWhy); }
-            else if (step.Facts is { } facts)
-            {
-                routeMeasured++;
-                var (v64, v128) = (step.At64!.Value, step.At128!.Value);
-                Tally(routeTally64, v64.Verdict); Tally(routeTally128, v128.Verdict);
-                if (v64.Verdict is RouteVerdict.Blocked or RouteVerdict.Narrowed || v128.Verdict is RouteVerdict.Narrowed || v64.Verdict == RouteVerdict.Unjudgeable)
-                    routeHits.Add((v64.Verdict, v128.Verdict, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
-                                   facts.Judged ? v128.Why + $" [storeys {facts.Storeys}, z {facts.StoreyZ:0}]" : facts.Why,
-                                   facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout));
-
-                var line = facts.Line;
-                var vc = step.Cut!.Value;
-                TallyCut(vc.Verdict);
-                Judge(r.FormKey, cname, vc.Verdict.ToString(), null);
-                if (judgedBy.TryGetValue(r.FormKey, out var byTargets))
-                    foreach (var bt in byTargets) { cutByTarget.TryGetValue((bt, vc.Verdict), out var bn); cutByTarget[(bt, vc.Verdict)] = bn + 1; }
-                if (eff.Touched) { cutTallyBos.TryGetValue(vc.Verdict, out var bt); cutTallyBos[vc.Verdict] = bt + 1; }
-                crossTab.TryGetValue((v64.Verdict, vc.Verdict), out var xt); crossTab[(v64.Verdict, vc.Verdict)] = xt + 1;
-                if (vc.Verdict == RouteCutVerdict.NoLine && line is not null) { noLineWhy.TryGetValue(line.Status, out var nl); noLineWhy[line.Status] = nl + 1; }
-                var groundOn = new HashSet<FormKey>();
-                if (vc.Verdict is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable)
-                    cutHits.Add((vc.Verdict, v64.Verdict, tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, r.FormKey,
-                                 (facts.Judged ? vc.Why + $" [storeys {facts.Storeys}, z {facts.StoreyZ:0}]" : facts.Why)
-                                 + (eff.Resolution is { } bres ? " {" + BosHook.Describe(bres) + "}" : ""), facts.Touched, line,
-                                 cellKey.ToString(), facts.Judged ? facts.StoreyZ : float.NaN,
-                                 line is { Points.Length: >= 2 } && facts.Judged ? RouteDrape.OnGround(index, line.Points, facts.StoreyZ, groundOn) : null,
-                                 baseEdid.TryGetValue(eff.Base, out var bed) ? bed : null,
-                                 // the navmesh(es) the path is on (B1): those the drawn path grounded on, else the cell's own, which the rule measured on
-                                 groundOn.Count > 0 ? groundOn.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList() : navs.Select(n => n.Nav.FormKey).ToList(), null));
-            }
-        }
-
-        else Judge(r.FormKey, cname, "NotMeasured", gateWhy);
-
-        if (nTrisAny > 0) blockedAny++;
-        if (nCross > 0) blockedCross++;
-        if (nSeverTight > 0) blockedSeverTight++;
-        if (nSever > 0)
-        {
-            blockedSever++;
-            severHits.Add((tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, bm.Type, nSever, r.FormKey));
-        }
-        if (nTris > 0)
-        {
-            blocked++;
-            if (targetGaveNav) blockedWithNav++; else blockedNoNav++;
-            hits.Add((tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, bm.Type, nTris, r.FormKey, targetGaveNav, navOwner));
-        }
-        else if (nTrisAny > 0 && anyHits.Count < 4000)
-            anyHits.Add((tcell.CellEditorId ?? cellKey.ToString(), bm.Mesh, bm.Type, nTrisAny, r.FormKey, targetGaveNav, navOwner));
+        var columns = unreadWhy is null ? BlockRoute.Columns(g.Soup!, eff.Position, eff.Rotation, eff.Scale) : null;
+        var step = BlockRoute.Step(cellCut, o.Type, columns, world, Ladder, ix => gnodes ??= NavGraph.Build(ix).Nodes, () => FloorRead(floor, r.FormKey), unreadWhy, g.HeldFast);
+        if (step.Facts is not null) routeMeasured++;
+        if (step.Gate == RouteGate.Outcome.Door) routeDoors++;
+        else if (step.Gate == RouteGate.Outcome.Movable) routeMovable++;
+        if (BlockRoute.Answer(step) is { } answer) Record(r, eff, o.Mesh, answer, step.Facts, index);
+        else Judge(r.FormKey, cname, "NotMeasured", step.Why);
     }
 }
 
@@ -966,30 +853,13 @@ Console.WriteLine($"elapsed           : {sw.Elapsed.TotalSeconds:0.0}s");
 if (bosOn) foreach (var l in bosRep.Summary()) Console.WriteLine("   " + l);
 Console.WriteLine();
 
-double Rate(long b, long t) => t == 0 ? 0 : 100.0 * b / t;
-Console.WriteLine($"   {"population",-46} {"tested",9} {"blocked",9} {"rate",8}");
-Console.WriteLine($"   {"ALL target references",-46} {tested,9:N0} {blocked,9:N0} {Rate(blocked, tested),7:0.00}%");
-Console.WriteLine($"   {"  cells the target ALSO navmeshed",-46} {testedWithNav,9:N0} {blockedWithNav,9:N0} {Rate(blockedWithNav, testedWithNav),7:0.00}%");
-Console.WriteLine($"   {"  cells it did NOT navmesh",-46} {testedNoNav,9:N0} {blockedNoNav,9:N0} {Rate(blockedNoNav, testedNoNav),7:0.00}%");
-Console.WriteLine($"\n   vanilla false-positive floor for comparison: 0.4%");
-
-Console.WriteLine($"\n   ---- broad vs narrow: is the quiet REAL, or over-filtering? ----");
-Console.WriteLine($"   refs whose box touched ANY navmesh triangle : {refsWithBroadHits,7:N0} of {tested:N0}  ({Rate(refsWithBroadHits, tested):0.0}%)");
-Console.WriteLine($"   navmesh triangles seen by the broad phase   : {broadHitTotal,7:N0}");
-Console.WriteLine($"   triangles PARTIALLY inside (1-2 of 3 verts) : {partialTotal,7:N0}");
-Console.WriteLine($"   refs the narrow phase rejected entirely     : {refsBroadOnly,7:N0}");
-Console.WriteLine(refsWithBroadHits == 0
-    ? "   => objects are NOWHERE NEAR navmesh. Quiet is legitimate; this case CANNOT validate the detector."
-    : "   => the broad phase had material; narrow-phase rejection is a real judgement, not an empty query.");
-Console.WriteLine();
-Console.WriteLine($"   ---- rule comparison, all on the same {tested:N0} references ----");
-Console.WriteLine($"   {"rule",-32} {"refs",9} {"rate",9}   vanilla floor");
-Console.WriteLine($"   {"CONTAIN all-3 verts inside",-32} {blocked,9:N0} {Rate(blocked, tested),8:0.00}%      0.40%");
-Console.WriteLine($"   {"CONTAIN any-1 vert inside",-32} {blockedAny,9:N0} {Rate(blockedAny, tested),8:0.00}%      4.00%");
-Console.WriteLine($"   {"CROSS   clr32 in12",-32} {blockedCross,9:N0} {Rate(blockedCross, tested),8:0.00}%     11.09%");
-Console.WriteLine($"   {"SEVER   clr32 in12 step32",-32} {blockedSever,9:N0} {Rate(blockedSever, tested),8:0.00}%      2.84%");
-Console.WriteLine($"   {"SEVER   clr32 in12 step48",-32} {blockedSeverTight,9:N0} {Rate(blockedSeverTight, tested),8:0.00}%      1.82%");
-Console.WriteLine($"   navmesh triangles that could not be judged (inset consumed them): {unjudged:N0}");
+// The check's own coverage (check-registry.json reads these two lines): every object here that could stand in a path, either
+// answered or not. One set aside, one that never enters an actor column and one with no route past it are answers.
+long unassessed = judgedList.Values.Count(j => !j.Navcut && j.Verdict is nameof(RouteCutVerdict.NoLine) or nameof(RouteCutVerdict.Unjudgeable));
+long answered = asked - unassessed;
+Console.WriteLine($"   objects checked against walking paths: {answered:N0}");
+Console.WriteLine($"   objects that could not be checked: {unassessed:N0}");
+foreach (var (nw, nn) in notTestedWhy.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal)) Console.WriteLine($"      {nn,6:N0}  {nw}");
 
 Console.WriteLine($"\n   ---- actor band, derived per cell ----");
 Console.WriteLine($"   cells with placed actors {cellsWithActors:N0} (templated-only {cellsTemplatedOnly:N0}); band top {(bandMin == float.MaxValue ? 0 : bandMin):0}..{bandMax:0} u; fallback {fallbackSrc}");
@@ -1001,29 +871,17 @@ Console.WriteLine("   the floor each cell's band stood on (δ = navmesh − floo
 foreach (var (cell, ff) in floorFields.Where(x => x.Field.Reads > 0).OrderBy(x => x.Field.OffsetQuantile(0.5f)).Take(40))
     Console.WriteLine("      " + FloorFeed.Tally.CellLine(cell, ff));
 
-Console.WriteLine($"\n   ---- the ROUTE rule (Part B): with vs without, ladder {string.Join("/", Ladder.Select(l => l.ToString("0")))} u, margin {RouteMargin:0}, step {RouteStep:0} ----");
-Console.WriteLine($"   references measured (solid entered an actor column): {routeMeasured:N0}   doors set aside as passable by design: {routeDoors:N0}");
-Console.WriteLine($"   {"verdict",-14} {"threshold 64 u",16} {"threshold 128 u",16}");
-foreach (var v in new[] { RouteVerdict.Blocked, RouteVerdict.Narrowed, RouteVerdict.Clipped, RouteVerdict.None, RouteVerdict.Unjudgeable })
-    Console.WriteLine($"   {v,-14} {(routeTally64.TryGetValue(v, out var a) ? a : 0),16:N0} {(routeTally128.TryGetValue(v, out var b) ? b : 0),16:N0}");
-if (routeHits.Count > 0)
-{
-    Console.WriteLine($"\n   ---- Blocked / Narrowed / Unjudgeable references ----");
-    foreach (var h in routeHits.OrderBy(h => h.V64 == RouteVerdict.Blocked ? 0 : h.V64 == RouteVerdict.Narrowed ? 1 : 2).ThenBy(h => h.Cell).Take(listN * 2))
-        Console.WriteLine($"   {h.V64,-11} {h.V128,-11} touched {h.Touched,4} intact {h.Intact,2}/{h.IntactWithout,2}  {h.Cell,-26} {Short(h.Mesh, 46),-46} {h.Fk} {By(h.Fk)}   {h.Why}");
-}
-
 Console.WriteLine($"\n   ---- the ROUTE-CUT rule (4.7's closing step): the corridor's path line, cut at capsule 22 u inside the band 32..top ----");
 Console.WriteLine($"   band above the feet on the physical floor (Q24): bottom {ActorBand.PhysicalStep:0.#} u, top {(controllerBand ? $"derived × {ActorBand.ControllerFactor} + {ActorBand.StationOffset:0.#} (the controller's, Part C)" : "derived, nominal")}; passage boundary 48 u; step band to {ActorBand.PhysicalStepBandTop:0.#} u and a float of {ActorBand.FloatWall:0} u or more named in the verdict (Q26)");
-Console.WriteLine($"   references measured: {routeMeasured:N0}   doors set aside: {routeDoors:N0}   MoveableStatics set aside (pushed aside, Part C): {routeMovable:N0}");
+Console.WriteLine($"   references measured: {routeMeasured:N0}   doors set aside: {routeDoors:N0}   loose things set aside (pushed aside, Part C): {routeMovable:N0}");
 Console.WriteLine($"   {"verdict",-14} {"refs",8}");
-foreach (var v in new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable })
-    Console.WriteLine($"   {v,-14} {(cutTally.TryGetValue(v, out var a) ? a : 0),8:N0}" + (v == RouteCutVerdict.NoLine && noLineWhy.Count > 0 ? "   (" + string.Join(", ", noLineWhy.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}")) + ")" : ""));
+foreach (var v in new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoThroughRoute, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable })
+    Console.WriteLine($"   {v,-15} {(cutTally.TryGetValue(v, out var a) ? a : 0),8:N0}" + (v == RouteCutVerdict.NoLine && noLineWhy.Count > 0 ? "   (" + string.Join(", ", noLineWhy.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}")) + ")" : ""));
 if (targets.Count > 1)
 {
     Console.WriteLine("   by target (a reference carried by two targets counts under each):");
     foreach (var t in targets)
-        Console.WriteLine($"      {t,-40} " + string.Join(", ", new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable }
+        Console.WriteLine($"      {t,-40} " + string.Join(", ", new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoThroughRoute, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable }
                                                   .Select(v => $"{v} {(cutByTarget.TryGetValue((t, v), out var c) ? c : 0):N0}")));
 }
 {
@@ -1032,34 +890,21 @@ if (targets.Count > 1)
     Console.WriteLine($"   navcut primitives that are not boxes (B14): {navcutTally.Count(NavcutTally.Outcome.NotModelled):N0}, not modelled, so the ground they cut was not taken out");
     foreach (var c in navcutNotModelledList.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} a navcut {c.Type.ToLowerInvariant()}");
-    Console.WriteLine($"   objects near the ground the boxes cut (B13, B25, B26; each a Not tested row): {cutUnder:N0} under a box (the ground is gone), "
-                    + $"{cutBeside:N0} beside one on a triangle the cut took out whole, {cutStraddles:N0} partly inside a box and partly beside it, "
-                    + $"{cutUnreadable:N0} whose shape could not be read to tell, {cutNearNotModelled:N0} near a navcut primitive that is not a box (R43), "
-                    + $"{cutOverCut:N0} near ground a box over-cuts (R41: whole triangles taken out), {shapeUnread:N0} elsewhere whose shape could not be read (R76)");
     foreach (var c in navcutCuts.OrderBy(c => c.Cell, StringComparer.Ordinal).ThenBy(c => c.Fk.ToString(), StringComparer.Ordinal).Take(listN))
         Console.WriteLine($"      {c.Cell,-26} {c.Fk} {{NAVCUT by {c.Plugin}}} cuts {c.Tris,4} triangles of the navmesh of {string.Join(" + ", c.NavOf)}"
                         + (c.NavOf.Any(n => !n.Equals(c.Plugin, StringComparison.OrdinalIgnoreCase)) ? "   (another mod's navmesh)" : ""));
 }
 if (bosOn)
     Console.WriteLine($"   of which BOS swapped or moved: {cutTallyBos.Values.Sum():N0} measured — "
-                    + string.Join(", ", new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable }
+                    + string.Join(", ", new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoThroughRoute, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable }
                                         .Select(v => $"{v} {(cutTallyBos.TryGetValue(v, out var b) ? b : 0):N0}"))
                     + "   (the swap layer's own contribution; listed rows carry {BOS …})");
-Console.WriteLine($"\n   ---- old rule (64 u) × route-cut rule, the same references ----");
-Console.WriteLine($"   {"old \\ new",-12} {"Blocked",9} {"Likely",9} {"Clipped",9} {"NoLine",9} {"None",9} {"Unjudg.",9}");
-foreach (var o in new[] { RouteVerdict.Blocked, RouteVerdict.Narrowed, RouteVerdict.Clipped, RouteVerdict.None, RouteVerdict.Unjudgeable })
-{
-    var cols = new[] { RouteCutVerdict.Blocked, RouteCutVerdict.LikelyBlocked, RouteCutVerdict.Clipped, RouteCutVerdict.NoLine, RouteCutVerdict.None, RouteCutVerdict.Unjudgeable }
-               .Select(n => crossTab.TryGetValue((o, n), out var c) ? c : 0).ToArray();
-    if (cols.Sum() == 0) continue;
-    Console.WriteLine($"   {o,-12} {cols[0],9:N0} {cols[1],9:N0} {cols[2],9:N0} {cols[3],9:N0} {cols[4],9:N0} {cols[5],9:N0}");
-}
 if (cutHits.Count > 0)
 {
-    Console.WriteLine($"\n   ---- Blocked / LikelyBlocked / NoLine / Unjudgeable references (route-cut) ----");
+    Console.WriteLine($"\n   ---- Blocked / LikelyBlocked / NoLine / NoThroughRoute / Unjudgeable references (route-cut) ----");
     static string Pass(RouteLine? l) => l is null || float.IsNaN(l.Passage) ? "   -" : l.Passage >= l.PassageCap ? $"≥{l.PassageCap:0}" : $"{l.Passage,4:0}";
-    foreach (var h in cutHits.OrderBy(h => h.V == RouteCutVerdict.Blocked ? 0 : h.V == RouteCutVerdict.LikelyBlocked ? 1 : h.V == RouteCutVerdict.NoLine ? 2 : 3).ThenBy(h => h.Cell).Take(listN * 3))
-        Console.WriteLine($"   {h.V,-14} was {h.Old,-9} touched {h.Touched,4} passage {Pass(h.Line)} (L {(h.Line is null || float.IsNaN(h.Line.PassageLeft) ? "-" : h.Line.PassageLeft.ToString("0")),3} / R {(h.Line is null || float.IsNaN(h.Line.PassageRight) ? "-" : h.Line.PassageRight.ToString("0")),3})  {h.Cell,-26} {Short(h.Mesh, 44),-44} {h.Fk} {By(h.Fk)}   {h.Why}");
+    foreach (var h in cutHits.OrderBy(h => h.V == RouteCutVerdict.Blocked ? 0 : h.V == RouteCutVerdict.LikelyBlocked ? 1 : h.V == RouteCutVerdict.NoLine ? 2 : h.V == RouteCutVerdict.Unjudgeable ? 3 : 4).ThenBy(h => h.Cell).Take(listN * 3))
+        Console.WriteLine($"   {h.V,-15} touched {h.Touched,4} passage {Pass(h.Line)} (L {(h.Line is null || float.IsNaN(h.Line.PassageLeft) ? "-" : h.Line.PassageLeft.ToString("0")),3} / R {(h.Line is null || float.IsNaN(h.Line.PassageRight) ? "-" : h.Line.PassageRight.ToString("0")),3})  {h.Cell,-26} {Short(h.Mesh, 44),-44} {h.Fk} {By(h.Fk)}   {h.Why}");
 }
 
 // --rows: every listed route-cut row, objects and navcut boxes, uncapped (RouteCutRows.cs); the console above is unchanged.
@@ -1071,7 +916,7 @@ if (rowsPath is not null)
         // the ground's party is the navmesh's winner in this load order; the other plugins that edited it go in the tooltip (B30)
         var (groundBy, groundEditors) = RouteCutRows.Ground(h.GroundNavs, k => walk.WinNav.TryGetValue(k, out var wn) ? wn.Plugin : null,
                                                             k => walk.NavVersions.TryGetValue(k, out var vs) ? vs : null);
-        cutRows.Add(RouteCutRows.Of(h.V, h.Old.ToString(), h.Cell, h.Mesh, h.Fk,
+        cutRows.Add(RouteCutRows.Of(h.V, h.Cell, h.Mesh, h.Fk,
                                     judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false, h.CellKey, h.Z, h.Ground) with
                                     {
                                         BaseEditorId = h.BaseEdid,
@@ -1109,28 +954,6 @@ if (rowsPath is not null)
     }
     RouteCutRows.Write(rowsPath, targets, pop.StateName, cutTally, cutRows, judgedRows, nearInfo, inputs);
     Console.WriteLine($"\n   wrote {cutRows.Count:N0} route-cut rows and {judgedRows.Count:N0} judged reference(s) -> {rowsPath}");
-}
-
-if (severHits.Count > 0)
-{
-    Console.WriteLine();
-    Console.WriteLine($"   ---- what SEVER catches (top meshes) ----");
-    foreach (var grp in severHits.GroupBy(h => h.Mesh, StringComparer.OrdinalIgnoreCase)
-                                 .OrderByDescending(grp => grp.Sum(h => h.Tris)).Take(listN))
-        Console.WriteLine($"   {grp.Sum(h => h.Tris),5} tri  {grp.Count(),4} refs  {grp.First().Type,-12} {Short(grp.Key, 52)}");
-}
-
-if (hits.Count > 0)
-{
-    Console.WriteLine($"\n   ---- worst blockages ----");
-    foreach (var h in hits.OrderByDescending(h => h.Tris).Take(listN))
-        Console.WriteLine($"   {h.Tris,5} tri  {(h.TargetGaveNav ? "own-nav" : "NO-NAV "),-8} {h.Cell,-28} "
-                        + $"{Short(h.Mesh, 42),-42} nav:{Short(h.NavOwner, 28)}");
-
-    Console.WriteLine($"\n   ---- by cell ----");
-    foreach (var g in hits.GroupBy(h => h.Cell).OrderByDescending(g => g.Sum(h => h.Tris)).Take(listN))
-        Console.WriteLine($"   {g.Sum(h => h.Tris),6} tri  {g.Count(),4} refs  {(g.First().TargetGaveNav ? "own-nav" : "NO-NAV "),-8} "
-                        + $"{g.Key,-30} nav:{Short(g.First().NavOwner, 40)}");
 }
 
 return 0;

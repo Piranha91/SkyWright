@@ -10,15 +10,15 @@ namespace Workbench;
 internal static class RouteWords
 {
     /// <summary>The sentence for a cut row (Blocked or LikelyBlocked), or null for any other verdict.</summary>
-    internal static string? Sentence(string verdict, int? passage, int? cap, string? share,
+    internal static string? Sentence(string verdict, int? passage, int? cap,
                                      int? cutFloat, int? cutRise, bool? onStairs)
     {
         if (verdict is not ("Blocked" or "LikelyBlocked")) return null;
         string room = passage is not { } p ? "It stands across the walking path SkyWright tested here"
             : $"It stands across the walking path SkyWright tested here and leaves {Room(p, cap)} of room beside it";
         string sure = verdict == "Blocked"
-            ? $"; an NPC needs {DetectorModel.BlockedBelow:0} u to get by, so NPCs cannot pass."
-            : $"; in game, NPCs squeeze through a gap this size {share ?? DetectorModel.LikelyBlockedPassageShare}, so they are likely held up here.";
+            ? $"; an NPC needs {DetectorModel.BlockedBelow:0} u to get by, so NPCs usually cannot get past."
+            : "; a gap this size may still hold NPCs up.";
         string height = "";
         if (cutFloat is { } f && f >= DetectorModel.FloatWall)
             height = $" Its underside is {f} u above the floor, too high to step onto, so NPCs meet it as a wall."
@@ -27,6 +27,12 @@ internal static class RouteWords
             height = $" It rises {h} u above the floor: some NPCs step over that, some do not.";
         return room + sure + height;
     }
+
+    /// <summary>What an object with no route past it reads (<see cref="RouteCutVerdict.NoThroughRoute"/>): the ground was read, and
+    /// nothing leads on past the object for it to block. Whether NPCs can still reach the spot itself is not checked.</summary>
+    internal static string NoThroughRoute(string? why) => why?.Contains("under a navcut box", StringComparison.Ordinal) == true
+        ? "It stands under a navcut box, where NPCs do not walk, so no walking path crosses it."
+        : "It stands in a dead end, so no walking path leads on past it. SkyWright does not check whether NPCs can still reach the end.";
 
     static string Room(int u, int? cap) => cap is { } c && u >= c ? $"at least {c} u" : $"{u} u";
 
@@ -43,7 +49,7 @@ internal static class RouteWords
         bool? B(string k) => e.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
         var why = S("Why") ?? "";
         int? Old(System.Text.RegularExpressions.Regex rx) => rx.Match(why) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var n) ? n : null;
-        return Sentence(S("Verdict") ?? "", I("Passage"), I("PassageCap"), S("PassageShare"),
+        return Sentence(S("Verdict") ?? "", I("Passage"), I("PassageCap"),
                         I("CutFloat") ?? Old(FloatIn), I("CutRise") ?? Old(RiseIn), B("OnStairs") ?? (why.Contains("stairs materials", StringComparison.Ordinal) ? true : null));
     }
 }

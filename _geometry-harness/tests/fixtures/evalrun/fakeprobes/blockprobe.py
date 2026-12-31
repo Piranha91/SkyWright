@@ -18,6 +18,6 @@ if __name__ == "__main__":
         out.write_text(json.dumps({"Probe": "blockprobe", "Rows": [
             {"Verdict": "LikelyBlocked", "FormKey": "000801:FixtureTarget.esp", "Cell": "FixtureCell", "Passage": 96,
              "PassageCap": 160, "PassageShare": "about half the time", "Navcut": False}]}), encoding="utf-8")
-    print("   ---- rule comparison, all on the same 7 references ----")
-    print("   navmesh triangles that could not be judged (inset consumed them): 0")
+    print("   objects checked against walking paths: 7")
+    print("   objects that could not be checked: 0")
     raise SystemExit(0)

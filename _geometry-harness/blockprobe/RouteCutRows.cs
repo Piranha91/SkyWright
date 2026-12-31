@@ -4,17 +4,17 @@ using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 
 // blockprobe --rows FILE: the route-cut listing as rows the report can read (2026-10-24). Every Blocked, LikelyBlocked,
-// NoLine and Unjudgeable reference the route-cut rule measured, objects and navcut boxes, UNCAPPED (the printed listing stops
-// at --list x 3). Each row states what the listing states: the verdict, the old rule's verdict, the object, its cell, its
+// NoLine, NoThroughRoute and Unjudgeable reference, UNCAPPED (the printed listing stops at --list x 3), with every object
+// that could not be tested and why. Each row states what the listing states: the verdict, the object, its cell, its
 // mesh, the target(s) that place it there, the passage beside it (rounded as the listing prints it; null where it prints
 // "-"), the passage share the rule states (DetectorModel.LikelyBlockedPassageShare, on a LikelyBlocked row only) and the
 // rule's sentence. The file adds nothing the listing does not say; the console is unchanged.
 // Gate E (2026-11-27) adds two fields beside them, the listing unchanged: Judged, every reference the run judged with its
-// verdict (the six, or NotMeasured / NotJudged with the reason), so a reference judged fine is no longer as absent as one
+// verdict (the seven, or NotMeasured / NotJudged with the reason), so a reference judged fine is no longer as absent as one
 // never tested; and Near, what a --near run was asked (the reference, the other places, the cells, the route margin).
 static class RouteCutRows
 {
-    public sealed record Row(string Verdict, string? OldRule, string FormKey, string Cell, string? Mesh, IReadOnlyList<string> By,
+    public sealed record Row(string Verdict, string FormKey, string Cell, string? Mesh, IReadOnlyList<string> By,
                              int Touched, int? Passage, int? PassageLeft, int? PassageRight, int? PassageCap, string? PassageShare,
                              bool Navcut, string Why)
     {
@@ -94,15 +94,15 @@ static class RouteCutRows
     static int? Round(float v) => float.IsFinite(v) ? (int)Math.Round(v, MidpointRounding.AwayFromZero) : null;
 
     public static bool Listed(RouteCutVerdict v) =>
-        v is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine or RouteCutVerdict.Unjudgeable;
+        v is RouteCutVerdict.Blocked or RouteCutVerdict.LikelyBlocked or RouteCutVerdict.NoLine or RouteCutVerdict.NoThroughRoute or RouteCutVerdict.Unjudgeable;
 
-    public static Row Of(RouteCutVerdict v, string? old, string cell, string? mesh, FormKey fk, IReadOnlyList<string> by,
+    public static Row Of(RouteCutVerdict v, string cell, string? mesh, FormKey fk, IReadOnlyList<string> by,
                          int touched, RouteLine? line, string why, bool navcut, string? cellKey = null, float z = float.NaN,
                          IReadOnlyList<System.Numerics.Vector3>? ground = null)
     {
         var l = line;
         bool hasPassage = l is not null && float.IsFinite(l.Passage);
-        return new Row(v.ToString(), old, fk.ToString(), cell, mesh, by, touched,
+        return new Row(v.ToString(), fk.ToString(), cell, mesh, by, touched,
                        hasPassage ? Round(l!.Passage) : null,
                        l is null ? null : Round(l.PassageLeft), l is null ? null : Round(l.PassageRight),
                        hasPassage ? Round(l!.PassageCap) : null,

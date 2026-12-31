@@ -102,6 +102,7 @@ public sealed class RouteArmTests : IDisposable
 
     [Theory]
     [InlineData("NoLine")]
+    [InlineData("NoThroughRoute")]
     [InlineData("Unjudgeable")]
     [InlineData("NotJudged")]
     public void The_moved_object_that_cannot_be_judged_after_the_move_is_not_confirmed_whatever_it_read_before(string verdict)

@@ -1797,8 +1797,10 @@ public enum ClobberPopulation { BethesdaFloor, UssepDiscarded, ModOnMod }
 
 /// <summary>The route-cut classes (roadmap 4.7, the rule Part C returned). Blocked is the very-high class;
 /// LikelyBlocked is the coin (cut line, passage open — the engine gets past about half the time); Clipped is the
-/// clipping class, never merged with either; NoLine is counted by reason and never cleared.</summary>
-public enum RouteCutVerdict { None, Clipped, LikelyBlocked, Blocked, NoLine, Unjudgeable }
+/// clipping class, never merged with either; NoLine is counted by reason and never cleared. NoThroughRoute is blockprobe's
+/// (BlockRoute.Answer): the ground was read and no route leads past the object, so there is none for it to block; it is an
+/// answer, apart from NoLine and Unjudgeable, which are not, and it never says that NPCs can reach the place.</summary>
+public enum RouteCutVerdict { None, Clipped, LikelyBlocked, Blocked, NoLine, Unjudgeable, NoThroughRoute }
 
 /// <summary>The route-blockage classes (roadmap 4.7 Part B — superseded by <see cref="RouteCutVerdict"/>; kept for the
 /// like-for-like comparison). Two severities by design: Blocked is the very-high class (no viable pathing left);

@@ -871,9 +871,9 @@ static class BlockNavcutRuleSelfTest
         // note; a row whose line does lie on the ground has its Route and no note.
         var nowhere = RouteDrape.OnGround(sIndex, new[] { new Vector2(-100, 300), new Vector2(100, 300) }, 0f);
         var lineOf = RouteLine.None(LineStatus.Line, "", 2, 20f) with { Points = new[] { new Vector2(-100, 300), new Vector2(100, 300) } };
-        var noGroundRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x950), new List<string>(), 1, lineOf, "why", false, null, 0f, nowhere);
-        var groundRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x951), new List<string>(), 1, lineOf, "why", false, null, 0f, draped);
-        var partRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x952), new List<string>(), 1, lineOf, "why", false, null, 0f, hop200);
+        var noGroundRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Cell", null, new FormKey(BoxMod, 0x950), new List<string>(), 1, lineOf, "why", false, null, 0f, nowhere);
+        var groundRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Cell", null, new FormKey(BoxMod, 0x951), new List<string>(), 1, lineOf, "why", false, null, 0f, draped);
+        var partRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Cell", null, new FormKey(BoxMod, 0x952), new List<string>(), 1, lineOf, "why", false, null, 0f, hop200);
         t.Check("BN-D5 a test path over no walkable ground is not drawn flat: no points, the row has no line and says why; a grounded one keeps its line; one left out in part says so",
                 nowhere.Count == 0 && noGroundRow.Route is null && noGroundRow.RouteNote == RouteDrape.NotDrawn
                 && groundRow.Route is { Count: >= 2 } && groundRow.RouteNote is null
@@ -887,7 +887,7 @@ static class BlockNavcutRuleSelfTest
         var slopePts = new[] { new Vector2(-100, 30), new Vector2(100, 100) };
         var dir = Vector2.Normalize(slopePts[1] - slopePts[0]);
         var cutLine = RouteLine.None(LineStatus.Line, "", 2, 20f) with { Points = slopePts, Cut = true, CutFrom = 50f, CutTo = 120f };
-        var cutRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Blocked", "Cell", null, new FormKey(BoxMod, 0x953), new List<string>(), 1, cutLine, "why", false, null, 0f, draped);
+        var cutRow = RouteCutRows.Of(RouteCutVerdict.Blocked, "Cell", null, new FormKey(BoxMod, 0x953), new List<string>(), 1, cutLine, "why", false, null, 0f, draped);
         Vector2 Along(float a) => slopePts[0] + dir * a;
         bool OnPoint(int[] p, Vector2 xy) => MathF.Abs(p[0] - xy.X) <= 0.5f && MathF.Abs(p[1] - xy.Y) <= 0.5f && MathF.Abs(p[2] - Truth(xy)) <= 1f;
         int between = draped.Count(p => Vector2.Dot(new Vector2(p.X, p.Y) - slopePts[0], dir) is > 50f and < 120f);
@@ -899,6 +899,20 @@ static class BlockNavcutRuleSelfTest
                 && groundRow.Closed is null
                 && clipped is { Count: >= 2 } && MathF.Abs(clipped[0].X + 50f) < 0.5f && MathF.Abs(clipped[^1].X - hop200[^1].X) < 0.5f && past is null,
                 $"closed {(cutRow.Closed is { } cc ? string.Join(" ", cc.Select(p => $"({p[0]},{p[1]},{p[2]})")) : "none")}, {between} drawn point(s) between; uncut row {(groundRow.Closed is null ? "none" : "has one")}; clipped x {clipped?[0].X:0.0}..{clipped?[^1].X:0.0}, past the end {(past is null ? "none" : past.Count + " points")}");
+
+        // what a run records for a step: a dead end and ground under a navcut box are answers; every other gap is untested, with its reason
+        static BlockRoute.StepResult Refused(string why, NavcutRule.CutStand stand) => new(RouteGate.Outcome.NotTested, why, stand, null, null);
+        BlockRoute.StepResult Lineless(LineStatus status) => new(RouteGate.Outcome.Measure, "", NavcutRule.CutStand.None,
+            new RouteFacts(true, "", 3, 9, 9, new bool[1], new bool[1], new[] { 0f }, 1, 16f, 0, 0, 1, 0) with { Line = RouteLine.None(status, "why", 1, 20f) }, (RouteCutVerdict.NoLine, "no line"));
+        var underAns = BlockRoute.Answer(Refused(NavcutRule.UnderWhy, NavcutRule.CutStand.Under));
+        var besideAns = BlockRoute.Answer(Refused(NavcutRule.BesideWhy, NavcutRule.CutStand.Beside));
+        var goneAns = BlockRoute.Answer(Refused(NavcutRule.ModelNotFoundWhy, NavcutRule.CutStand.None));
+        var deadAns = BlockRoute.Answer(Lineless(LineStatus.DeadEnd));
+        var others = Enum.GetValues<LineStatus>().Where(l => l is not (LineStatus.DeadEnd or LineStatus.Line or LineStatus.JunctionLine or LineStatus.Supplied)).Select(l => BlockRoute.Answer(Lineless(l))?.Verdict).ToList();
+        t.Check("BN-B1 a dead end and ground under a navcut box read No through route; a missing model, a box beside it and every other line gap stay untested",
+                underAns is { Verdict: RouteCutVerdict.NoThroughRoute, NotTested: null } && deadAns is { Verdict: RouteCutVerdict.NoThroughRoute, NotTested: null }
+                && besideAns is { Verdict: RouteCutVerdict.Unjudgeable, NotTested: NavcutRule.BesideWhy } && goneAns is { Verdict: RouteCutVerdict.Unjudgeable, NotTested: NavcutRule.ModelNotFoundWhy }
+                && others.Count > 3 && others.All(v => v == RouteCutVerdict.NoLine), $"{underAns} / {deadAns} / {besideAns} / {goneAns} / {string.Join(",", others)}");
 
         t.Check("BN-D1 the drawn test path lies on the navmesh: every point at the triangle's height, a point at each triangle edge it crosses",
                 draped.Count == 11 /* 2 ends, 5 square edges (x -80..80), the diagonals of the 4 whole squares between them */ && worst < 0.05f, $"{draped.Count} points, worst height error {worst:0.000} u");

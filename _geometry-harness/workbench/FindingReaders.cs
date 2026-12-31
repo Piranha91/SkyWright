@@ -182,12 +182,12 @@ internal static class FindingReaders
                 foreach (var e in List(r, "Rows"))
                 {
                     var v = S(e, "Verdict") ?? "";
-                    var role = v is "Blocked" or "LikelyBlocked" or "Clipped" ? "finding" : v == "Unjudgeable" ? "incomplete" : "context";
+                    var role = v is "Blocked" or "LikelyBlocked" or "Clipped" ? "finding" : v == "Unjudgeable" ? "incomplete" : v == "NoThroughRoute" ? "counted, not a clash" : "context";
                     // the cell's FormKey when the check wrote it (its editor ID is for reading), and the path line it measured
                     // the row's sentence in plain words: what blocks, the room beside it, how sure (item 46); a row the
                     // check could not judge says why in plain words; the rule's own sentence stays in the rows file
                     var notTested = S(e, "NotTested") ?? RouteNotJudged(v);   // a reason of the row's own first (B13)
-                    var said = RouteWords.Of(e) ?? notTested ?? S(e, "Why");
+                    var said = v == "NoThroughRoute" ? RouteWords.NoThroughRoute(S(e, "Why")) : RouteWords.Of(e) ?? notTested ?? S(e, "Why");
                     // a measured line with no ground under it is not drawn, and the row's sentence says so (B16)
                     var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}" + (S(e, "RouteNote") is { } rn ? " " + rn : ""), role, S(e, "FormKey") ?? "")
                                  with
@@ -380,6 +380,7 @@ internal static class FindingWords
         // can test (open ground, a dead end, a junction, an island), so whether it blocks NPCs was not tested (correction 7)
         "NoLine" => "Where NPCs walk, blocking not tested",
         "Unjudgeable" => "Could not be judged",
+        "NoThroughRoute" => "No through route here",
         "OVERLAP" => "Overlap",
         "CONTACT" => "Floating or sunken",
         // the rows that name no place (FindingReaders' notes), whose own codes are internal words

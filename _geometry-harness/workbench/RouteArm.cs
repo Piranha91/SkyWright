@@ -37,7 +37,7 @@ internal sealed record RouteArmResult(string Word, string Sentence, IReadOnlyLis
 /// <item>a reference in one list and not the other was not tested there, so nothing is shown ("not confirmed"); absent is
 /// never read as fine, and a file with no list at all confirms nothing;</item>
 /// <item>a cut (Blocked or LikelyBlocked) under the patch that was not one before rejects the candidate ("cut");</item>
-/// <item>a reference that can no longer be judged (NoLine, Unjudgeable, NotJudged) where it could be before: "not confirmed";</item>
+/// <item>a reference that can no longer be judged (NoLine, NoThroughRoute, Unjudgeable, NotJudged) where it could be before: "not confirmed";</item>
 /// <item>a cut there before the move and still there is not held against the candidate; it is said ("remains");</item>
 /// <item>the moved object itself not judgeable at the nudged place: "not confirmed", whatever it read before (review E1); a
 /// neighbour judgeable neither before nor after is not held against the move, and the sentence names it.</item>
@@ -45,7 +45,7 @@ internal sealed record RouteArmResult(string Word, string Sentence, IReadOnlyLis
 internal static class RouteCutProof
 {
     static readonly HashSet<string> Cut = new(StringComparer.Ordinal) { "Blocked", "LikelyBlocked" };
-    static readonly HashSet<string> Unjudged = new(StringComparer.Ordinal) { "NoLine", "Unjudgeable", "NotJudged" };
+    static readonly HashSet<string> Unjudged = new(StringComparer.Ordinal) { "NoLine", "NoThroughRoute", "Unjudgeable", "NotJudged" };
     internal const string NotInScan = "this scan did not include the route-cut check";
 
     internal static bool IsCut(string verdict) => Cut.Contains(verdict);
@@ -113,6 +113,7 @@ internal static class RouteCutProof
         "Blocked" => "blocks a walking route",
         "LikelyBlocked" => "likely blocks a walking route",
         "NoLine" => "has no walking line the rule can follow",
+        "NoThroughRoute" => "has no walking path past it to test",
         "Unjudgeable" or "NotJudged" => "could not be judged",
         _ => "blocks no walking route",
     };

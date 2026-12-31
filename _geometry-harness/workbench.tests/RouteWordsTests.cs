@@ -20,24 +20,26 @@ public sealed class RouteWordsTests
     [Fact]
     public void ACutRowSaysWhatBlocksTheRoomBesideItAndHowSureInPlainWords()
     {
-        var blocked = RouteWords.Sentence("Blocked", 0, 160, null, 74, 80, true)!;
+        var blocked = RouteWords.Sentence("Blocked", 0, 160, 74, 80, true)!;
         Assert.Contains("leaves 0 u of room beside it;", blocked);
-        Assert.Contains("needs 48 u to get by, so NPCs cannot pass", blocked);
+        Assert.Contains("needs 48 u to get by, so NPCs usually cannot get past", blocked);
         Assert.Contains("underside is 74 u above the floor", blocked);
         Assert.Contains("stairs", blocked);
         Plain(blocked);
 
-        var likely = RouteWords.Sentence("LikelyBlocked", 101, 160, "about half the time", null, 70, false)!;
+        var likely = RouteWords.Sentence("LikelyBlocked", 101, 160, null, 70, false)!;
         Assert.Contains("leaves 101 u of room beside it;", likely);
-        Assert.Contains("about half the time", likely);
+        Assert.Contains("may still hold NPCs up", likely);
+        // no pass rate and no guarantee in either
+        foreach (var said in new[] { blocked, likely }) { Assert.DoesNotContain("half", said); Assert.DoesNotContain("cannot pass", said); }
         Assert.Contains("rises 70 u above the floor", likely);
         Plain(likely);
 
         // the rule caps the room it measures: a passage at the cap reads "at least"
-        Assert.Contains("at least 160 u of room", RouteWords.Sentence("LikelyBlocked", 160, 160, null, null, null, null)!);
+        Assert.Contains("at least 160 u of room", RouteWords.Sentence("LikelyBlocked", 160, 160, null, null, null)!);
         // a rise under the sure step is no clause; a verdict that is not a cut has no sentence
-        Assert.DoesNotContain("rises", RouteWords.Sentence("Blocked", 10, 160, null, 0, 40, false)!);
-        Assert.Null(RouteWords.Sentence("NoLine", null, null, null, null, null, null));
+        Assert.DoesNotContain("rises", RouteWords.Sentence("Blocked", 10, 160, 0, 40, false)!);
+        Assert.Null(RouteWords.Sentence("NoLine", null, null, null, null, null));
     }
 
     [WhenSetFact("WB_RUNCOPY_BUNDLE")]
@@ -57,7 +59,7 @@ public sealed class RouteWordsTests
             // the room figure the row records is in its sentence; a height the rule stated is too
             if (e.Passage is { } p) Assert.Contains(e.Cap is { } c && p >= c ? $"at least {c} u of room" : $"{p} u of room", f.Summary);
             if (Regex.Match(e.Why, @"floats (\d+) u above the floor") is { Success: true } fl) Assert.Contains($"underside is {fl.Groups[1].Value} u above the floor", f.Summary);
-            Assert.Contains(f.Kind == "Blocked" ? "cannot pass" : "about half the time", f.Summary);
+            Assert.Contains(f.Kind == "Blocked" ? "usually cannot get past" : "may still hold NPCs up", f.Summary);
             // rows written before 2026-12-08 carry no base EditorID: named by their model, never by an ID alone
             var shown = FindingWords.Participants(f);
             if (e.Mesh is { Length: > 0 } mesh) { Assert.StartsWith($"{Path.GetFileNameWithoutExtension(mesh)} (", shown); named++; }

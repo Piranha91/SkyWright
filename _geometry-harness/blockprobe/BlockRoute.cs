@@ -37,10 +37,22 @@ static class BlockRoute
     }
 
     /// <summary>What <see cref="Step"/> decided: the gate's outcome, reason and stand; when the gate said Measure, the route
-    /// facts and the verdicts at 64 and 128 and of the cut rule.</summary>
+    /// facts and the cut rule's verdict.</summary>
     public sealed record StepResult(RouteGate.Outcome Gate, string Why, NavcutRule.CutStand Stand, RouteFacts? Facts,
-                                    (RouteVerdict Verdict, string Why)? At64, (RouteVerdict Verdict, string Why)? At128,
                                     (RouteCutVerdict Verdict, string Why)? Cut);
+
+    /// <summary>The one answer a run records for a step that was not set aside: its verdict, the reason, and, when the object
+    /// could not be tested, that reason in a modder's words. An object in a dead end, or on ground a navcut box takes out, was
+    /// read and has no route past it (<see cref="RouteCutVerdict.NoThroughRoute"/>); every other gap stays untested. Null
+    /// when the gate set the object aside or it never enters an actor column.</summary>
+    public static (RouteCutVerdict Verdict, string Why, string? NotTested)? Answer(StepResult s)
+    {
+        if (s.Gate == RouteGate.Outcome.NotTested)
+            return s.Why == NavcutRule.UnderWhy ? (RouteCutVerdict.NoThroughRoute, s.Why, null) : (RouteCutVerdict.Unjudgeable, s.Why, s.Why);
+        if (s.Cut is not { } c) return null;
+        return c.Verdict == RouteCutVerdict.NoLine && s.Facts?.Line?.Status == LineStatus.DeadEnd
+            ? (RouteCutVerdict.NoThroughRoute, c.Why, null) : (c.Verdict, c.Why, null);
+    }
 
     /// <summary>The gate (<see cref="RouteGate.Decide"/>, R42, R81) on the cell's cut, then, when it says Measure, the route
     /// measurement on the cut's own index at the top the cell was cut with (<see cref="RouteGate.CellCut.Top"/>). RN0-2:
@@ -55,7 +67,7 @@ static class BlockRoute
         // the floor read once, whether the gate (V1-1) or the measurement asks for it first: the same delegate for both
         var floor = new Lazy<Func<float, float, float, float>?>(() => floorOf?.Invoke());
         var gate = RouteGate.Decide(baseType, cut, columns, world, out var why, out var stand, unreadWhy, () => floor.Value, heldFast);
-        if (gate is not (RouteGate.Outcome.Measure or RouteGate.Outcome.OverCut) || columns is null) return new(gate, why, stand, null, null, null, null);
+        if (gate is not (RouteGate.Outcome.Measure or RouteGate.Outcome.OverCut) || columns is null) return new(gate, why, stand, null, null);
         (RouteFacts Facts, (RouteCutVerdict Verdict, string Why) V) MeasureOn(NavmeshIndex ground, IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>? graph)
         {
             var f = RouteConnectivity.Measure(ground, columns, world, RouteGate.RouteMargin, RouteStep, ActorBand.PhysicalStep, cut.Top, ladder,
@@ -69,12 +81,10 @@ static class BlockRoute
             // two are Not tested
             var (keptFacts, keptVerdict) = MeasureOn(cut.Kept!.Value, cut.GraphOf(cut.Kept!.Value));   // A-10: built once per cell
             if (!RouteGate.Agree(cutVerdict.Verdict, facts.Line, keptVerdict.Verdict, keptFacts.Line))
-                return new(RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, stand, null, null, null, null);
+                return new(RouteGate.Outcome.NotTested, NavcutRule.OverCutWhy, stand, null, null);
             gate = RouteGate.Outcome.Measure; why = "";
             cutVerdict = (cutVerdict.Verdict, cutVerdict.Why + RouteGate.BothWaysNote);
         }
-        var at64 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 64f);
-        var at128 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, ladder, 128f);
-        return new(gate, why, stand, facts, at64, at128, cutVerdict);
+        return new(gate, why, stand, facts, cutVerdict);
     }
 }

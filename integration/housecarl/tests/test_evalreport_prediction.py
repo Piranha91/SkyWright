@@ -316,7 +316,7 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
         log_rel = f"logs/{rid}.txt"
         outs = [{"path": log_rel, "sha256": "4" * 64}]
         (root / "evidence" / "logs").mkdir(parents=True, exist_ok=True)
-        (root / "evidence" / log_rel).write_text("   ---- rule comparison, all on the same 9 references ----\n",
+        (root / "evidence" / log_rel).write_text("   objects checked against walking paths: 9\n",
                                                  encoding="utf-8")
         evidence.append({"id": f"r{2 * n:015x}", "kind": "log", "path": f"evidence/{log_rel}", "sha256": "4" * 64,
                          "checkId": ROUTE_CUT, "armId": arm_id, "recordedBy": rid})
@@ -1034,7 +1034,7 @@ def priorities():
 # -------------------------------------------------------------------------------------------- cells
 
 def route_row(verdict, n, cell_, passage=None, share=None, navcut=False, mesh="Clutter\\BarrelA.nif"):
-    return {"Verdict": verdict, "OldRule": "Clipped", "FormKey": f"000A0{n}:{MOD_A}", "Cell": cell_, "Mesh": mesh,
+    return {"Verdict": verdict, "FormKey": f"000A0{n}:{MOD_A}", "Cell": cell_, "Mesh": mesh,
             "By": [MOD_A], "Touched": 12, "Passage": passage, "PassageLeft": passage, "PassageRight": passage,
             "PassageCap": 160, "PassageShare": share, "Navcut": navcut, "Why": f"{verdict} by the route-cut rule"}
 
