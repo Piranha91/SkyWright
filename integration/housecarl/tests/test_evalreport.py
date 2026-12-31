@@ -481,9 +481,12 @@ def assert_common(case: str, bundle: Path, out: Path, pres: dict, common: dict, 
     # an overlay row's path is written relative to the app bundle (the report reads both from there)
     ai_rel = os.path.relpath(AI_OF[str(bundle)], bundle).replace("\\", "/") if str(bundle) in AI_OF else ""
     man_ev = {e.get("id"): e for e in man.get("evidence") or []}
-    # the overlay's own control, registry, scope and search files are not joined (the app bundle's are the report's)
+    # the overlay's own control, registry, scope and search files are not joined (the app bundle's are the report's), nor is
+    # a load order file the app bundle holds too
+    held = {e.get("id") for e in man.get("evidence") or [] if e.get("kind") == "candidate"}
     man_ev.update({e.get("id"): {**e, "path": f"{ai_rel}/{e.get('path')}"} for e in ai_man.get("evidence") or []
-                   if e.get("kind") not in ("control", "registry", "scope", "search")})
+                   if e.get("kind") not in ("control", "registry", "scope", "search")
+                   and not (e.get("kind") == "candidate" and e.get("id") in held)})
     for eid, e in evid.items():
         external_scope = e.get("kind") == "scope" and e.get("recordedBy") == "scopeprobe" and eid[2:] == str(e.get("sha256") or "")[:16]
         ok = re.fullmatch(c["evidence"]["idPattern"], str(eid)) is not None and (eid[2:] in man_ev or external_scope)

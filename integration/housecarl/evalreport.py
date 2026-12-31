@@ -1144,8 +1144,11 @@ class Bundle:
         ol = load_json(o / om.get("ledger", "ledger.json")) or {}
         oreg = load_json(o / om.get("registry", "registry/check-registry.json")) or {}
         here = lambda p: os.path.relpath(o / p, self.dir).replace("\\", "/")  # noqa: E731
+        # both bundles carry the load order files of the arms they share: such a file is listed once, as the app's
+        held = {e.get("id") for e in self.manifest.get("evidence") or [] if isinstance(e, dict) and e.get("kind") == "candidate"}
         ev = [dict(e, path=here(e["path"])) for e in om.get("evidence") or []
-              if isinstance(e, dict) and e.get("path") and e.get("kind") not in ("control", "registry", "scope", "search")]
+              if isinstance(e, dict) and e.get("path") and e.get("kind") not in ("control", "registry", "scope", "search")
+              and not (e.get("kind") == "candidate" and e.get("id") in held)]
         self.manifest = dict(self.manifest, evidence=list(self.manifest.get("evidence") or []) + ev,
                              unassessedMedia=om.get("unassessedMedia") or [], overlay=dict(om.get("overlay") or {}, dir=str(o)))
         # Transitional bundles may have both a scan and an old import for the same arm.
