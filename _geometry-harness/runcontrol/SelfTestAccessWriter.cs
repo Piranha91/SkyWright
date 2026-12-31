@@ -144,7 +144,7 @@ internal static partial class SelfTestAccessJoin
             return Finds(b, "access-join-writer");
         });
 
-        string[] notKept = ["targetName", "placeName", "notTraced", "namedElsewhere", "covers", "speaksForNotRead", "deadNotJudged"];
+        string[] notKept = ["targetName", "placeName", "deadNotJudged"];
         static void Without(JsonNode? of, IEnumerable<string> names) { if (of is JsonObject o) foreach (string n in names) o.Remove(n); }
 
         test("access join W15: a file this version wrote lacks nothing that it writes, whatever the check's own result lacks", () =>
