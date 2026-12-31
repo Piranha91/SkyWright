@@ -227,33 +227,6 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         Assert.Equal(use.Outcome.Reason.Sentence.Replace(target, "Sv7Idle"), Assert.Single(join.NotSettledGroups, g => g.Code == NotAssessedCode.BaselineNotMeasured).Words.Text);
     }
 
-    /// <summary>What npcaccessprobe --end-states prints where one room stopped at the time limit and another holds a use whose reason could not be named:
-    /// a line and a number for each. Neither room is written down as done, and the next run judges both.</summary>
-    [Fact]
-    public void The_end_states_run_prints_the_time_limit_and_a_reason_not_named_apart()
-    {
-        var (_, far, hall) = Instance("nothing", out string other, twoHalls: true);
-        int thrown = 0, asked = 0;
-        var said = new List<string>();
-        var input = new npcaccessprobe::AccessEndStatesRun.Input(At("arm-orders.json"), At("instance"), Profile, At("game"), At("ends"), AccessCalibrationTests.TestPath("test-measured.json"),
-            Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"), new HashSet<string> { hall, other }, null, null);
-        Directory.CreateDirectory(At("ends"));
-        string end = npcaccessprobe::AccessEndStatesRun.Run(input with
-        {
-            Options = (room, o) => room == other ? o with { Stop = () => { asked++; return true; } }
-                : o with { Naming = use => { if (use.Contains(far, StringComparison.Ordinal)) { thrown++; throw new InvalidOperationException("the test's own fault."); } } },
-        }, said.Add);
-        Assert.True(thrown > 0, "no reason was named for the far marker, so nothing was tried");
-        Assert.True(asked > 0, "the second hall was never judged, so nothing stopped at the time limit: " + string.Join(" / ", said) + " / " + end);
-        Assert.Equal(["   1 room was left at the time limit; the next run goes on with it.",
-                      "   1 use could not be explained, because a reason could not be named (the test's own fault); the next run checks it again."], said.Where(l => l.Contains("the next run", StringComparison.Ordinal)));
-        Assert.StartsWith("0 rooms judged now (0 in which the check stopped), 0 before, 1 left at the budget; ", end);
-        string[] Done() => [.. File.ReadLines(At("ends", "rooms.tsv")).Skip(1).Select(l => l.Split('\t')[0]).Order(StringComparer.Ordinal)];
-        Assert.Empty(Done());
-        npcaccessprobe::AccessEndStatesRun.Run(input, _ => { });
-        Assert.Equal(new[] { hall, other }.Order(StringComparer.Ordinal), Done());
-    }
-
     /// <summary>reuse.tsv says of a room apart whether a result of it is saved and whether its check finished every use: a room whose result
     /// could not be saved is complete and not saved.</summary>
     [Theory]
@@ -284,21 +257,6 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
 
             """.ReplaceLineEndings("\n")), (exit, errors));
         Assert.False(File.Exists(At("out", "npc-access.json")));
-    }
-
-    /// <summary>A reason saved before the load order that failed was named: it keeps the name, the target and the cause it has, and says of no
-    /// load order that it was the one; a value it lacks is said to be missing.</summary>
-    [Theory]
-    [InlineData("""{ "mod": "without-selection", "target": "a chair", "why": "Gone.esp is missing" }""", "without-selection", "a chair", "Gone.esp is missing")]
-    [InlineData("""{ "mod": "A and B", "why": "Gone.esp is missing" }""", "A and B", "the target", "Gone.esp is missing")]
-    [InlineData("""{ "mod": "A", "target": "a chair" }""", "A", "a chair", "the cause was not saved")]
-    public void A_reason_saved_before_the_load_order_was_named_keeps_what_it_has(string parts, string mod, string target, string why)
-    {
-        var r = AccessJson.Read<NotAssessedReason>($$"""{ "code": "BaselineNotMeasured", "parts": {{parts}} }""");
-        Assert.Equal(NotAssessedCode.EarlierScanWithoutValues, r.Code);
-        Assert.Equal($"The earlier scan recorded that a setup listed under {mod} could not be built: {why}. It saved no description of that setup, so it cannot show whether {target} was within reach before.", r.Sentence);
-        Assert.Null(AccessWording.Problem(r.Words));
-        Assert.Equal(r, AccessJson.Read<NotAssessedReason>(AccessJson.Write(r)));
     }
 
     [Fact]

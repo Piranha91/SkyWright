@@ -363,31 +363,50 @@ public sealed class NpcAccessEvaluator
 
     readonly Dictionary<(int, int, NpcBody), (Vector3 At, NpcRoom Room, int Owner)?> _gaps = [];
 
-    /// <summary>The nearest crossing between the navmesh a start reaches and the part an object stands on, and what a body meets on it.</summary>
+    /// <summary>The nearest open crossing between the navmesh a start reaches and the part an object stands on; where a solid stands in every one, the nearest of them and that solid.</summary>
     (Vector3 At, NpcRoom Room, int Owner)? GapTo(NpcNavGraph.Tree tree, int goal, NpcBody body)
     {
         int part = _nav.PartOf(goal); var key = (_nav.BothWays ? -1 - _nav.PartOf(tree.From.Tri) : tree.From.Tri, part, body); if (_gaps.TryGetValue(key, out var known)) return known;
         List<Vector3> Rim(Func<int, bool> of) => [.. Enumerable.Range(0, _nav.Count).Where(of).SelectMany(t => Enumerable.Range(0, 3).Where(e => _nav.LinkOf(t, e).To < 0).SelectMany(e => new[] { _nav.Corner(t, e), (_nav.Corner(t, e) + _nav.Corner(t, (e + 1) % 3)) / 2 })).Distinct()];
         var mine = Rim(t => _nav.PartOf(t) == part && !tree.Reaches(t)); var theirs = Rim(tree.Reaches);
-        (float D, Vector3 A, Vector3 B)? best = null;
-        foreach (var p in mine) foreach (var q in theirs)
-                if (MathF.Abs(p.Z - q.Z) <= NpcPhysics.SamePlace && Vector2.Distance(D(p), D(q)) is var d && d <= NpcPhysics.Gap && !(best?.D <= d)) best = (d, p, q);
-        if (best is not var (_, a, b)) return _gaps[key] = null;
-        var c = body.Line(b, a, -1, -1); return _gaps[key] = ((a + b) / 2, c.Room, c.Owner);
+        // each place of the one rim with the nearest of the other: a long break is as wide at its ends, where the room's own walls stand, as in its middle
+        var across = new List<(float D, Vector3 A, Vector3 B)>();
+        foreach (var p in mine)
+        {
+            (float D, Vector3 B)? best = null;
+            foreach (var q in theirs)
+                if (MathF.Abs(p.Z - q.Z) <= NpcPhysics.SamePlace && Vector2.Distance(D(p), D(q)) is var d && d <= NpcPhysics.Gap && !(best?.D <= d)) best = (d, q);
+            if (best is var (near, to)) across.Add((near, p, to));
+        }
+        (Vector3 At, NpcRoom Room, int Owner)? shut = null;
+        foreach (var (_, a, b) in across.OrderBy(x => x.D))
+        {
+            var c = body.Line(b, a, -1, -1); var met = ((a + b) / 2, c.Room, c.Owner);
+            if (c.Room != NpcRoom.Stopped) return _gaps[key] = met;
+            shut ??= met;
+        }
+        return _gaps[key] = shut;
     }
 
     /// <summary>The first shape on a way that could not be read (-1: none).</summary>
     int UnreadOn(NpcNavGraph.Route way)
     {
-        foreach (var u in _scene.Unread)
+        foreach (var (at, min, max) in _unread ??= [.. _scene.Unread.Select(Room)])
         {
-            var at = V(_scene.Refs[u.Ref].Position); var (min, max) = u.KnownBounds is { } k ? (new Vector3(k.Min.X, k.Min.Y, k.Min.Z), new Vector3(k.Max.X, k.Max.Y, k.Max.Z)) : (at - new Vector3(64), at + new Vector3(64));
             for (int i = 0; i + 1 < way.Points.Count; i++)
                 for (float t = 0; t <= 1; t += MathF.Min(1, 16 / MathF.Max(16, Vector3.Distance(way.Points[i], way.Points[i + 1]))))
-                    if (Vector3.Lerp(way.Points[i], way.Points[i + 1], t) is var p && p.X > min.X - NpcPhysics.Radius && p.X < max.X + NpcPhysics.Radius && p.Y > min.Y - NpcPhysics.Radius && p.Y < max.Y + NpcPhysics.Radius && p.Z + NpcPhysics.HeadPass > min.Z && p.Z + NpcPhysics.Step < max.Z) return u.Ref;
+                    if (Vector3.Lerp(way.Points[i], way.Points[i + 1], t) is var p && p.X > min.X - NpcPhysics.Radius && p.X < max.X + NpcPhysics.Radius && p.Y > min.Y - NpcPhysics.Radius && p.Y < max.Y + NpcPhysics.Radius && p.Z + NpcPhysics.HeadPass > min.Z && p.Z + NpcPhysics.Step < max.Z) return at;
         }
         return -1;
+
+        // the size a record gives is the object's own, before it is placed
+        (int, Vector3, Vector3) Room(AccessUnreadShape u)
+        {
+            var r = _scene.Refs[u.Ref]; var at = V(r.Position); if (u.KnownBounds is not { } k) return (u.Ref, at - new Vector3(64), at + new Vector3(64));
+            var w = SpatialOverlap.ToWorld(k, r.Position, r.Rotation, r.Scale); return (u.Ref, new(w.Min.X, w.Min.Y, w.Min.Z), new(w.Max.X, w.Max.Y, w.Max.Z));
+        }
     }
+    IReadOnlyList<(int Ref, Vector3 Min, Vector3 Max)>? _unread;
 
     /// <summary>Where a way runs along a strip of navmesh too narrow for too long; null: nowhere.</summary>
     Vector3? Narrow(NpcNavGraph.Route way)

@@ -99,21 +99,6 @@ public class AccessS2RulingsTests
         Assert.Equal("Accessible", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]) with { Calibration = cal }), chair));
     }
 
-    // ---- item 3 (3), (4) ----------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void Two_NPCs_whose_head_room_ends_differ_share_the_higher_certain_end_and_the_lower_possible_end()
-    {
-        static AccessVerdictBand B(float? generous, bool gi, float? strict, bool si) => new(new AccessBand(generous, gi, strict, si), null, null);
-        static string Say(AccessVerdictBand v) => $"{v.Band.Generous?.ToString() ?? "open"} {v.Band.GenerousInclusive}, {v.Band.Strict?.ToString() ?? "open"} {v.Band.StrictInclusive}";
-        var low = B(96, false, 136, true); var tall = B(120, true, 150, false);
-        Assert.Equal("96 False, 150 False", Say(AccessNpcBody.Both(low, tall)));
-        Assert.Equal("96 False, 150 False", Say(AccessNpcBody.Both(tall, low)));
-        // at one value, the certain end keeps the side that excludes it and the possible end the side that includes it
-        Assert.Equal("96 True, 136 False", Say(AccessNpcBody.Both(low, B(96, true, 136, false))));
-        Assert.Equal("open False, open False", Say(AccessNpcBody.Both(low, B(null, false, null, false))));
-    }
-
     [Fact]
     public void An_NPC_result_says_the_pace_it_speaks_for_once()
     {
@@ -206,21 +191,21 @@ public class AccessS2RulingsTests
         var s = new Scene(prefix);
         var hall = s.BuildHall();
         var m = s.F.Master;
-        foreach (var x in new[] { 448f, 576, 704, 832, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
-        var chairs = new[] { 512f, 640, 768, 896 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
+        foreach (var x in new[] { 192f, 384, 576, 768, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        var chairs = new[] { 288f, 480, 672, 864 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
         var plugins = new List<FixturePlugin>(); var boxes = new List<FixtureRef>();
         for (int i = 0; i < 4; i++)
             if (!boxCAlone || i == 2)
         {
             var p = s.F.Plugin("Box" + (char)('A' + i));
-            boxes.Add(s.L(p.Solid(hall, new Vector3(chairs[i].Position.X, 392, 0), new Vector3(128, 16, 256)), "box" + (char)('A' + i)));
+            boxes.Add(s.L(p.Solid(hall, new Vector3(chairs[i].Position.X, 392, 0), new Vector3(192, 16, 256)), "box" + (char)('A' + i)));
             plugins.Add(p);
         }
         var fix = s.F.Plugin("Fix", [m, .. plugins]);
         if (!boxCAlone) fix.Remove(boxes[0]);
         fix.Remove(boxes[boxCAlone ? 0 : 2]);
-        var crate = s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256)));
-        s.L(fix.Place(hall, crate, new Vector3(896 - 128, 392, 0)), "crate");
+        var crate = s.F.UnreadStatic("Crate", (new Vector3(-96, -8, 0), new Vector3(96, 8, 256)));
+        s.L(fix.Place(hall, crate, new Vector3(672, 392, 0)), "crate");
         return (s, chairs, boxes, m, plugins, fix);
     }
 

@@ -21,7 +21,7 @@ public class AccessRecheckUnreadSwitchTests
     /// <paramref name="kept"/>: the answer such a file still holds for the row.</summary>
     static Asked Ask(string wall, string path, bool moved = false, bool old = false, RowStatus? kept = null, bool capitals = false)
     {
-        using var s = new Scene("Aru"); var m = s.F.Master; var hall = s.BuildHall(); var attic = RealShapes.Plain(s, "Attic");
+        using var s = new Scene("Aru"); var m = s.F.Master; var hall = s.BuildHall(); var attic = PlainRoom.Build(s, "Attic");
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
         s.L(m.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
         var mod = s.F.Plugin("Mod"); Vector3 across = new(576, 256, 0), size = new(16, 512, 256);

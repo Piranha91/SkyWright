@@ -113,7 +113,9 @@ public static class AccessJoin
                               .ThenBy(r => r.LostConnection?.Key, StringComparer.Ordinal).Select(r => (Row: r, FitsSeveral: FitsSeveral(r, grouped.Proved))).ToList();
         var warnings = grouped.Findings.Select(f => Attach(f, others)).ToList();
         var uses = results.SelectMany(r => r.Uses.Where(u => u.Use.Kind == r.Kind)).ToList();
-        var notLost = uses.Where(u => !AccessCauses.IsLoss(u) && u.Outcome.Kind is not (AccessOutcomeKind.Accessible or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.OnlyCreatures))
+        // a way that is blocked or risky now is said whatever it was before; a loss is said by its own warning
+        var current = uses.Where(u => u.Now is { Warns: true } && !AccessCauses.IsLoss(u)).OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
+        var notLost = uses.Where(u => !AccessCauses.IsLoss(u) && u.Now is not { Warns: true } && u.Outcome.Kind is not (AccessOutcomeKind.Accessible or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.OnlyCreatures))
                           .OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
         // plan 2.10, 13.116 ruling 3: every assessed use is in the file: lost (rows), not lost (above), not settled (listed
         // with room and reason), keeping access (counted, NPC and player apart in Totals)
@@ -135,6 +137,7 @@ public static class AccessJoin
             NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessNotLostWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
             KeepsAccess = keeps,
             OnlyCreatures = creatures,
+            CurrentWarnings = [.. current.Select(u => new AccessCurrentWarning(u, words.Current(u)))],
             OnlyCreaturesGroups = AccessWords.OnlyCreatures(creatures, names),
             ClearInRoom = [.. uses.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).Select(u => AccessClearInRoom.Of(u, words)).OfType<AccessClearInRoom>()],
             Checks = checks,
@@ -145,7 +148,7 @@ public static class AccessJoin
             PlayerConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.PlayerAccess)?.Configuration,
         };
         var npcs = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess);
-        return joined with { Words = AccessWords.View(joined) with { Pace = npcs?.PaceClaim, Faction = npcs?.FactionClaim } };
+        return joined with { Words = AccessWords.View(joined) with { Pace = npcs?.PaceClaim } };
     }
 
     /// <summary>Whether a link row saved without its source triangle fits more than one distinct connection that a repair of the
@@ -250,6 +253,7 @@ public static class AccessJoin
         {
             NpcAccessible = Keeps(AccessCheckKind.NpcAccess),
             NpcOnlyCreatures = Of(AccessCheckKind.NpcAccess, uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.OnlyCreatures)),
+            NpcCurrentWarnings = Of(AccessCheckKind.NpcAccess, uses.Count(u => u.Now is { Warns: true } && !AccessCauses.IsLoss(u))),
             PlayerAccessible = Keeps(AccessCheckKind.PlayerAccess),
             NpcLoadDoors = Of(AccessCheckKind.NpcAccess, t.Doors),
             // plan 2.9 (b): a finding hosted by another check's proven row is counted by that row

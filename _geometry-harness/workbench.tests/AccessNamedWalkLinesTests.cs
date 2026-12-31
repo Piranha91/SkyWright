@@ -29,15 +29,15 @@ public sealed class AccessNamedWalkLinesTests
 
     /// <summary>What a result says of itself as a whole stands once, right after its counts, in every view of it: the pace it speaks for, and what an answer for an object a faction owns rests on. The second is not said where no answer rests on a faction's members.</summary>
     [Theory]
-    [InlineData(true, true)] [InlineData(true, false)] [InlineData(false, false)]
-    public void The_limits_of_the_whole_result_are_said_once_beside_the_counts(bool pace, bool faction)
+    [InlineData(true)] [InlineData(false)]
+    public void The_limits_of_the_whole_result_are_said_once_beside_the_counts(bool pace)
     {
-        AccessUseResult Made(string target) => InRoom(target) with { FactionMembersRead = faction ? true : null };
+        AccessUseResult Made(string target) => InRoom(target);
         var saved = AccessJoinFile.Read(AccessJoinFile.Write(Saved(Of(Made(Clear), Made(Alone)) with { PaceClaim = pace ? AccessSentences.NpcPace : null }))).Saved!;
         List<string> Said(AccessFilter f) => [.. AccessLines.Of(AccessRows.Of(saved) with { Names = Names }, new HashSet<string>(), null, f).Select(l => l.Text)];
-        string[] claims = [.. new[] { pace ? AccessSentences.NpcPace : null, faction ? AccessSentences.FactionMembers : null }.OfType<string>()];
+        string[] claims = pace ? [AccessSentences.NpcPace] : [];
         foreach (var f in new[] { AccessFilter.None, new AccessFilter(Inn, null) })
-            Assert.Equal(claims, Said(f).Where(t => t is AccessSentences.NpcPace or AccessSentences.FactionMembers));
+            Assert.Equal(claims, Said(f).Where(t => t is AccessSentences.NpcPace));
         var all = Said(AccessFilter.None); int count = all.FindIndex(t => t.Contains("measured clear", StringComparison.Ordinal)); Assert.True(count >= 0); Assert.Equal(claims, all.Skip(count + 1).Take(claims.Length));
         // the end of the other check, said later, leaves them as they are
         Assert.Equal(saved.Join.Words!.Claims, AccessJoin.WithEnd(saved, AccessCheckKind.PlayerAccess, AccessProgramState.NotStarted, "why").Join.Words!.Claims);
@@ -52,11 +52,11 @@ public sealed class AccessNamedWalkLinesTests
         AccessView View(bool claims)
         {
             var npc = New(AccessCheckKind.NpcAccess).Accessible(SkyWright.Engine.Tests.Access.Findings.ResultBuilder.Npc("000A01")).Build(); var player = New(AccessCheckKind.PlayerAccess).Accessible(SkyWright.Engine.Tests.Access.Findings.ResultBuilder.Player("000A02")).Build();
-            if (claims) npc = npc with { PaceClaim = AccessSentences.NpcPace, Uses = [.. npc.Uses.Select(u => u with { FactionMembersRead = true })] };
+            if (claims) npc = npc with { PaceClaim = AccessSentences.NpcPace };
             return AccessRows.Of(AccessJoinFile.Read(AccessJoinFile.Write(AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, npc), AccessSaved.File(AccessCheckKind.PlayerAccess, player), []))).Saved!);
         }
         List<string> Lines(string? cell, bool claims = true) => [.. AccessLines.Of(View(claims), new HashSet<string>(), null, new(cell, check)).Select(l => l.Text)];
-        string[] limits = npcs ? [AccessSentences.NpcPace, AccessSentences.FactionMembers] : [];
+        string[] limits = npcs ? [AccessSentences.NpcPace] : [];
         string count = AccessTally.Filter(View(true), null, check).CountWords!, clear = "The approach was measured clear for 1 NPC interaction and 1 player interaction."; Assert.Equal((1, 1), (View(true).Source!.Totals.NpcAccessible, View(true).Source!.Totals.PlayerAccessible));
         // the whole list: what it is without the limits, and they after the last count
         var plain = Lines(null, claims: false); Assert.Equal(check is null ? clear : count, plain[^1]); Assert.Equal([.. plain, .. limits], Lines(null));

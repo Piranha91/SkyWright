@@ -7,9 +7,9 @@ namespace SkyWright.Engine.Tests.Access;
 /// (S2 turn 15: 16 of 19 uses of the seat-both room carried reasons the summary did not say).</summary>
 public class AccessReasonsTests
 {
-    static NotAssessedReason Switched(string item) => NotAssessedReason.Of(NotAssessedCode.ObjectPresenceUnread, ("object", item), ("mod", "A.esp"), ("place", "the floor"), ("switch", "a quest"), ("setup", "with all mods on"), ("target", "chest01"));
-    static readonly NotAssessedReason Sides = NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, ("target", "Chair|A"));
-    static readonly NotAssessedReason Width = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("width", "40"), ("object", "Crate"), ("passed", "30"), ("refused", "48.5"));
+    static NotAssessedReason Switched(string item) => NotAssessedReason.Of(NotAssessedCode.NpcPresenceUnread, ("target", "Chair"), ("why", $"the switch of {item} from A.esp could not be read to its end"));
+    static readonly NotAssessedReason Sides = NotAssessedReason.Of(NotAssessedCode.NpcSeatEntryUnread, ("target", "Chair|A"), ("why", "its model names no side"));
+    static readonly NotAssessedReason Width = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", "chest01"), ("why", "the model of Crate could not be read"));
 
     static AccessUseResult Use(string target, AccessOutcome outcome) =>
         new(new AccessUse(AccessCheckKind.NpcAccess, "sit", target, AccessActors.NpcsInRoom), "000001:A.esp", outcome, [], [], [], null, "test", []) { TargetName = "Seat" + target[..6], PlaceName = "Hall" };

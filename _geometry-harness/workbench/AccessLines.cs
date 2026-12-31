@@ -4,8 +4,9 @@ namespace Workbench;
 
 /// <summary>What a line of the access section is: its heading, a sentence about the view, a warning, one interaction under a
 /// warning, the modder's decision on the warning above it, a sentence about the interaction or warning above it, the fold
-/// that shows a warning's other interactions, or a sentence about interactions that are not settled, which are neither blocked nor clear.</summary>
-internal enum AccessLineKind { Heading, View, Warning, Decision, Interaction, Detail, Fold, NotSettled }
+/// that shows a warning's other interactions, a sentence about interactions that are not settled, which are neither blocked nor clear, or a way that is
+/// blocked or risky in this load order and is not counted as lost to the mods.</summary>
+internal enum AccessLineKind { Heading, View, Warning, Decision, Interaction, Detail, Fold, NotSettled, Current }
 
 /// <summary>One line of the access section. <paramref name="Finding"/>: the warning it belongs to; <paramref name="Target"/>
 /// and <paramref name="Cell"/>: the object and room it opens, null when it opens nothing.</summary>
@@ -43,6 +44,7 @@ internal static class AccessLines
                 lines.AddRange(AccessObjects.Rechecked(r, w.FindingId, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t, w.FindingId)).Prepend(new(AccessLineKind.View, w.Words, w.FindingId)));
             if (AccessObjects.WithoutWarning(r) is { } apart) lines.Add(new(AccessLineKind.View, apart));
             lines.AddRange(AccessObjects.Rechecked(r, null, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t)));
+            lines.AddRange(AccessObjects.CurrentAgain(r, v.Names).Select(t => new AccessLine(AccessLineKind.View, t)));
         }
         return lines;
     }
@@ -68,6 +70,8 @@ internal static class AccessLines
         if (f.IncludesNpcs) foreach (var limit in v.Words?.Claims ?? []) Say(limit);
         var open = AccessTally.NotSettled(v, f);
         if (open.Words is { Length: > 0 } notSettled) lines.Add(new(AccessLineKind.NotSettled, notSettled));
+        var current = (v.Source?.CurrentWarnings ?? []).Where(w => f.Keeps(w.Result.Use, w.Result.Cell)).ToList();
+        Say(AccessWords.CurrentCount(current.Count));
         // over the whole view, so that a filter changes no object's identification
         var ids = AccessWords.Of(v.Names, []).Handles(v.Source?.Rows ?? []);
         string Said(string use, string words) => v.Names.WithReference(words, ids.GetValueOrDefault(use));
@@ -75,6 +79,7 @@ internal static class AccessLines
         foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value)))
             if (shown.TryGetValue(w.FindingId, out var x)) Warning(x, expanded, decided, Said, lines);
         foreach (var u in v.NotAttributed.Where(u => f.Keeps(u.Use, u.Cell))) Interaction(u.Words, words => Said(u.UseKey, words), u.Use.Target, u.Cell, null, null, lines);
+        foreach (var w in current) lines.Add(new(AccessLineKind.Current, AccessObjects.Current(w, v.Names), null, w.Result.Use.Target, w.Result.Cell));
         foreach (var n in v.NotLost.Where(n => f.Keeps(n.Use, n.Cell)))
             if (n.Words is { Length: > 0 }) lines.Add(new(AccessLineKind.Interaction, v.Names.WithReference(n.Words, AccessNames.Reference(n.Use.Target)), null, n.Use.Target, n.Cell));
         foreach (var c in (v.Source?.ClearInRoom ?? []).Where(c => f.Keeps(c.Use, c.Cell)))

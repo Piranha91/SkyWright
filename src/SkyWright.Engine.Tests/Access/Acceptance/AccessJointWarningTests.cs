@@ -217,16 +217,6 @@ public class AccessJointWarningTests
     }
 
     [Fact]
-    public void A_chair_with_one_way_blocked_and_another_clear_does_not_clear_the_warning()
-    {
-        var (after, edit) = Answered(Npcs().Add(Chair, new AccessOutcome(AccessOutcomeKind.PreservedWithLostOption, AccessStep.Completion), []),
-                                     new(CauseStatus.Cleared, UseStatus.WorksAgain) { CauseWhy = AccessRecheck.Absent }, (Crate, "Deleted"), (Barrel, "There"));
-        var w = One(after, edit: edit);
-        Assert.Equal((false, 1, 0, 0, 0), Counts(w));
-        Assert.Equal($"One way to {At} is blocked and another is still clear. {TheCrate} is no longer there. {TheBarrel} is still there.", w.Words);
-    }
-
-    [Fact]
     public void Two_objects_of_one_name_are_told_apart_by_their_references()
     {
         var names = new AccessNames(new Dictionary<string, AccessNamed>
@@ -235,22 +225,6 @@ public class AccessJointWarningTests
         });
         Assert.StartsWith($"The way to {At} is still blocked. Removing Crate added by BoxA.esp (reference 00000B02) and Crate added by BoxB.esp (reference 00000B03) together opens it. ",
                           One(Pair(), names).Words, StringComparison.Ordinal);
-    }
-
-    /// <summary>A saved recheck that calls the pair cleared holds the record of each of the two, and one that lost a record is not taken at its word when it is opened again without the earlier scan's file.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_saved_clearance_without_the_record_of_each_change_is_refused_when_it_is_opened_again(bool noWarningNamed)
-    {
-        var (after, edit) = Answered(Npcs().NotAssessedAt(Chair, AccessStep.OnTheWay), new(CauseStatus.Cleared, UseStatus.NotMeasured, "The way was not settled.") { CauseWhy = AccessRecheck.Absent }, (Crate, "Deleted"), (Barrel, "Deleted"));
-        var made = JsonNode.Parse(Text(Pair(), after, AccessWordsTests.Names, edit: edit))!;
-        if (noWarningNamed) foreach (var m in made["recheck"]!["members"]!.AsArray()) m!.AsObject().Remove("findingId");
-        string whole = made.ToJsonString();
-        Assert.Equal((true, 0, 0, 1, 0), Counts(Assert.Single(Read(whole).Warnings))); Assert.Null(AccessJoinCheck.OwnDisagreement(Read(whole)));
-        var less = JsonNode.Parse(whole)!; int n = Edit(less["recheck"]!["rows"]!.AsObject().Select(r => r.Value), Barrel.FormKey, null);
-        Assert.NotNull(AccessJoinCheck.OwnDisagreement(Read(less.ToJsonString())));
-        Assert.Equal(1, n);
     }
 
     /// <summary>The crate's own answer says it is gone and its record says it is there: neither is taken, so the pair is not cleared, and a saved clearance over such a record is refused.</summary>

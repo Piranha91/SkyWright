@@ -39,7 +39,6 @@
     <Compile Include="..\_shared\WorldReadSwitch.cs" Link="WorldReadSwitch.cs" />
     <Compile Include="..\_shared\AccessSavedFile.cs" Link="AccessSavedFile.cs" />
     <Compile Include="..\_shared\AccessSavedUse.cs" Link="AccessSavedUse.cs" />
-    <Compile Include="..\_shared\AccessEndStateTables.cs" Link="AccessEndStateTables.cs" />
     <Compile Include="..\_shared\AccessModelIdentity.cs" Link="AccessModelIdentity.cs" />
     <Compile Include="..\_shared\AccessSavedResults.cs" Link="AccessSavedResults.cs" />
     <Compile Include="..\_shared\AccessSavedRun.cs" Link="AccessSavedRun.cs" />

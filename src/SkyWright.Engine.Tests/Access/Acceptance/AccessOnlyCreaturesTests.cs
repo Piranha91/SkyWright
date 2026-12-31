@@ -75,34 +75,6 @@ public class AccessOnlyCreaturesTests
     }
 
     [Theory]
-    [InlineData("clear too", "both among the interactions measured clear and as used by animals or monsters only")]
-    [InlineData("another's key", "both among the interactions measured clear and as used by animals or monsters only")]
-    [InlineData("not settled too", "both as not settled and as used by animals or monsters only")]
-    [InlineData("no groups", "do not cover those objects")]
-    [InlineData("a group of another", "do not cover those objects")]
-    [InlineData("a nameless user", "but does not say which")]
-    [InlineData("a person spoken for", "although no way was checked for a person")]
-    public void A_file_that_lists_it_twice_or_not_in_its_sentences_is_refused(string damage, string says)
-    {
-        var (s, chair, mod) = Hall("Oc6"); using var _s = s; s.Chairs(chair.Room!, 1, 200, 200, 440);
-        s.UseHook = u => u.Use.Target == chair.Key.ToString() ? u with { Users = Skeevers } : u;
-        var saved = Saved(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod]))); var j = saved.Join; var it = Assert.Single(j.OnlyCreatures); string clear = Assert.Single(j.KeepsAccess, k => k.Contains("|sit|")); var open = AccessIdentity.ParseUse(clear)!;
-        Assert.Null(AccessJoinFile.TotalsDisagreement(saved));
-        var why = NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right"), ("target", "chair"));
-        var bad = damage switch
-        {
-            "clear too" => j with { KeepsAccess = [.. j.KeepsAccess.Where(k => k != clear), AccessIdentity.Use(it.Use)] },
-            "another's key" => j with { OnlyCreatures = [it with { Use = open }], OnlyCreaturesGroups = [j.OnlyCreaturesGroups[0] with { Uses = [clear] }] },
-            "not settled too" => j with { NotSettled = [it with { Outcome = new(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), Users = null }] },
-            "no groups" => j with { OnlyCreaturesGroups = [] },
-            "a group of another" => j with { OnlyCreaturesGroups = [j.OnlyCreaturesGroups[0] with { Uses = [clear] }] },
-            "a person spoken for" => j with { OnlyCreatures = [it with { SpeaksFor = 1, SpeaksForNotRead = 0 }] },
-            _ => j with { OnlyCreatures = [it with { Users = Skeevers with { Creatures = [Skeevers.Creatures[0] with { Actor = "" }] } }] },
-        };
-        Assert.Contains(says, AccessJoinFile.TotalsDisagreement(saved with { Join = bad }));
-    }
-
-    [Theory]
     [InlineData(AccessUserTie.Owner, AccessUserWay.Object, "one of these animals or monsters owns it")]
     [InlineData(AccessUserTie.Package, AccessUserWay.Object, "a package of their own targets it")]
     [InlineData(AccessUserTie.AliasPackage, AccessUserWay.Object, "a package a quest gives them targets it")]

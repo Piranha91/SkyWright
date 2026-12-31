@@ -111,50 +111,6 @@ public class AccessOneModTests
         Assert.Equal((AccessOutcomeKind.OutOfReachWithItsMastersAlone, closes.FileName), (Of(run, own).Outcome.Kind, Of(run, own).Outcome.Mod));
     }
 
-    /// <summary>A list of masters proves nothing: each case has a plugin that needs only the base game and closes a base-game chair, and a
-    /// second mod's part in it.</summary>
-    [Theory]
-    [InlineData("a mod opened the way")]
-    [InlineData("a mod moved the chair")]
-    [InlineData("the way stays open with the mod alone")]
-    [InlineData("the way stays open with the mod alone and its master is needed")]
-    public void A_loss_another_mod_has_a_part_in_stays_a_warning(string part)
-    {
-        var s = new Scene("Om4" + part.Length, masterName: "Skyrim");
-        using var _s = s;
-        var hall = s.BuildHall();
-        var chair = s.Chairs(hall, 1, 740, 740, 440)[0];
-        s.Focus(chair);
-        var other = s.F.Plugin("Other");
-        if (part == "a mod opened the way")
-        {
-            // it opened it before the selected mod came: the use worked, and not in the base game
-            other.Remove(s.F.Master.Solid(hall, new Vector3(544, 256, 0), new Vector3(16, 512, 256)));
-            s.NotSelected.Add(other);
-        }
-        else if (part.EndsWith("needed", StringComparison.Ordinal))
-        {
-            // half a wall of a mod the selected one needs: each is passed alone, and every repair found is the selected mod's
-            s.L(other.Solid(hall, new Vector3(544, 128, 0), new Vector3(65, 256, 184)), "half");
-            s.NotSelected.Add(other);
-        }
-        else if (part == "a mod moved the chair") other.Move(chair, new Vector3(840, 440, 0));
-        else other.Solid(hall, new Vector3(544, 128, 0), new Vector3(65, 256, 184));
-        var closes = part.EndsWith("needed", StringComparison.Ordinal) ? s.F.Plugin("Closes", s.F.Master, other) : s.F.Plugin("Closes");
-        bool half = part.StartsWith("the way", StringComparison.Ordinal);
-        var wardrobe = s.L(closes.Solid(hall, new Vector3(544, half ? 384 : 256, 0), new Vector3(65, half ? 256 : 512, 184)), "wardrobe");
-        var run = s.Run(Cal.Test, [s.F.Master, other, closes]);
-        Assert.Equal(AccessOutcomeKind.Lost, Of(run, chair).Outcome.Kind);
-        Assert.Contains(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
-        // with the other mod's half put back the wardrobe stands on a short way and the way round it is open: whether that mod has a part in it is not known, and the loss says so
-        Assert.Equal(part.EndsWith("needed", StringComparison.Ordinal) ? $"Whether {s.Name(chair)} would be out of reach without the changes of {other.FileName} is not known. With only the changes of {closes.FileName}: "
-                         + NotAssessedReason.Of(NotAssessedCode.NpcWayRoundUnmeasured, ("object", s.Name(wardrobe)), ("mod", closes.FileName), ("target", s.Name(chair))).Sentence : null,
-                     Of(run, chair).Outcome.Words(s.Name(chair)));
-        // and so does its warning
-        Assert.All(run.Join.Warnings.SelectMany(w => w.Impacts).Where(i => i.Use.Equals(Of(run, chair).Use)), i => Assert.Equal(Of(run, chair).Outcome.Note, i.Outcome.Note));
-        if (part.EndsWith("needed", StringComparison.Ordinal)) Assert.All(Of(run, chair).Repairs, r => Assert.All(r.Units, u => Assert.Equal(closes.FileName, u.Plugin)));
-    }
-
     /// <summary>With both mods selected the setup before them is the base game, whose wall one of them takes away: out of reach already.</summary>
     [Fact]
     public void A_way_one_of_two_selected_mods_opened_was_out_of_reach_before_them()

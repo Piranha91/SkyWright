@@ -151,6 +151,6 @@ public class AccessJoinTests
         var p = Receipt(Players().Lost(Player("000A01"), new Rep([a, b], Needed: [a, b])).Build());
         var t = AccessJoin.Join(n, p, []).Totals;
         Assert.Equal((2, 3, 2, 1, 2), (t.Warnings, t.LostUses, t.NpcImpacts, t.PlayerImpacts, t.ListedUnderSeveral));
-        Assert.Equal(1, t.NotAssessed[NotAssessedCode.NpcGapUnmeasured]);
+        Assert.Equal(1, t.NotAssessed[NotAssessedCode.NpcShapeUnread]);
     }
 }

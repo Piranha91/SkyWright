@@ -147,15 +147,6 @@ public class AccessArmContractTests
     }
 
     [Fact]
-    public void A_door_locked_without_a_key_is_its_own_reason_with_the_lock_level()
-    {
-        var r = NotAssessedReason.Of(NotAssessedCode.LockedDoorUnmeasured, ("target", "chest01"), ("object", "Door (000803:AxMaster.esm)"), ("level", "25"));
-        Assert.Equal("The way to chest01 passes Door (000803:AxMaster.esm), locked at level 25 and needing no key. " +
-                     "Whether the player gets through depends on whether the game lets the player pick a lock of that level.", r.Sentence);
-        Assert.Contains(NotAssessedCode.LockedDoorUnmeasured, NotAssessedOrder.Fixed);
-    }
-
-    [Fact]
     public void The_fixtures_build_each_arm_and_answer_an_undo_set_they_cannot_write()
     {
         using var s = new SkyWright.Engine.Tests.Access.Acceptance.Scene("Arm");
@@ -181,38 +172,6 @@ public class AccessArmContractTests
             new AccessBand(generous, false, strict, true), "", [], [], "2026-12-21", "lab", "", "");
 
     [Fact]
-    public void A_reason_cites_the_lab_bracket_when_the_calibration_row_holds_one_and_says_what_it_depends_on_otherwise()
-    {
-        var bracket = NotAssessedReason.Bracket(Row(strict: 30, generous: 48.5f));
-        Assert.Equal([("passed", "30"), ("refused", "48.5")], bracket);
-        var measured = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, [("target", "chest01"), ("width", "40"), ("object", "Crate (000B02:AxC.esp)"), .. bracket]);
-        Assert.Equal("The way to chest01 passes a 40-unit opening by Crate (000B02:AxC.esp). In the lab the player passed an opening of 30 units and was refused at 48.5; " +
-                     "40 lies between them.", measured.Sentence);
-        // the row is still open: the "depends on" form stands
-        Assert.Empty(NotAssessedReason.Bracket(Row(strict: 30, generous: null)));
-        Assert.Empty(NotAssessedReason.Bracket(null));
-        var open = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("width", "40"), ("object", "Crate (000B02:AxC.esp)"));
-        Assert.Equal("The way to chest01 passes a 40-unit opening by Crate (000B02:AxC.esp). " +
-                     "Whether the player fits through an opening that narrow depends on the size of the player's body in the game.", open.Sentence);
-        // every quantity with a bracket form reads both forms under the wording rule, cites both ends and the value
-        foreach (var (code, form) in NotAssessedReason.MeasuredStillOpen)
-        {
-            var parts = NotAssessedReason.Placeholders(code).Select(p => (p, AccessContractTests.Sample(p))).ToList();
-            var r = NotAssessedReason.Of(code, [.. parts, ("passed", "7"), ("refused", "9")]);
-            Assert.Null(AccessWording.Problem(r.Words));
-            Assert.StartsWith("In the lab ", r.StillOpen);
-            Assert.Contains("7", r.StillOpen); Assert.Contains("9", r.StillOpen);
-            Assert.EndsWith("12 lies between them.", r.StillOpen);
-            Assert.Null(AccessWording.Problem(NotAssessedReason.Of(code, [.. parts]).Words));
-            // one end alone is not a bracket
-            Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(code, [.. parts, ("passed", "7")]));
-            Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(code, [.. parts, ("passed", "7"), ("refused", "wide")]));
-        }
-        // a reason without a measured quantity takes no bracket
-        Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(NotAssessedCode.OutdoorTarget, ("target", "t"), ("place", "p"), ("passed", "7"), ("refused", "9")));
-    }
-
-    [Fact]
     public void The_stubs_not_implemented_state_is_never_a_reason_on_a_row_the_app_or_a_report_shows()
     {
         Assert.False(NotAssessedReason.IsVisible(NotAssessedCode.NotImplemented));
@@ -220,7 +179,7 @@ public class AccessArmContractTests
         var stub = NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that joins the NPC and player results"));
         var outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, stub);
         Assert.Equal("an outcome the app or a report shows cannot carry the stubs' internal not-implemented state", outcome.Problem());
-        var gap = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "c"), ("width", "64"), ("place", "Hall"));
+        var gap = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", "c"), ("why", "the model of the doorway in Hall holds no collision that can be read"));
         Assert.Null(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, gap).Problem());
         Assert.NotNull((new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, gap) { AlsoWithheldBy = [new AccessWithheld(AccessStep.Completion, stub)] }).Problem());
         // the outcome check is the one every row of a use result, an impact and a saved row carries

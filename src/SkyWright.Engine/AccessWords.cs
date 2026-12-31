@@ -42,14 +42,11 @@ public sealed record AccessViewWords(string Warnings, string KeepAccess, string 
     /// <summary>The pace the NPC results speak for (<see cref="AccessCheckResult.PaceClaim"/>); null: the check made no such claim, or is not in the view.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Pace { get; init; }
 
-    /// <summary>What the answers for objects a faction owns rest on (<see cref="AccessCheckResult.FactionClaim"/>); null where none does.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Faction { get; init; }
-
     /// <summary>How many interactions were left out because only animals or monsters are sent to their objects; null where none was.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? OnlyCreatures { get; init; }
 
     /// <summary>The limits of the whole result, each said once beside the counts.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Claims => new[] { Pace, Faction }.OfType<string>();
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Claims => new[] { Pace }.OfType<string>();
 }
 
 /// <summary>Interactions that are not settled for one reason they share (the same door, object or room): the reason in two
@@ -277,6 +274,43 @@ public sealed class AccessWords
         };
     }
 
+    /// <summary>A way that is blocked or risky now and is no loss: what is in the way, how it was before these mods, and what was measured with changes undone. Nothing of it says that a mod did it unless undoing that mod's change was measured.</summary>
+    public string Current(AccessUseResult u)
+    {
+        var now = u.Now!; string at = At(u.Use, u.Cell);
+        string first = now.State == NpcAccessState.Blocked ? $"The way to {at} is blocked." : $"The way to {at} may be a problem.";
+        string before = u.Before?.State switch
+        {
+            NpcAccessState.Accessible => "Before these mods it was clear. It is not confirmed as blocked, so it is not counted as a loss.",
+            NpcAccessState.PotentiallyProblematic => now.State == NpcAccessState.Blocked ? "Before these mods it was already doubtful, so it is not counted as a loss." : "It was already like this before these mods.",
+            NpcAccessState.Blocked => now.State == NpcAccessState.Blocked ? "It was already blocked before these mods." : "Before these mods it was blocked.",
+            NpcAccessState.NotAssessed => $"How it was before these mods could not be judged: {_names.Plain(u.Before.Words)}",
+            _ => _names.Plain(u.Outcome.Note ?? ""),
+        };
+        string undone = string.Join(" ", (u.UndoneNow ?? []).Select(x => $"With {string.Join(" and ", x.Units.Select(c => Named(c, x.Units)))} undone it was measured {(x.State == NpcAccessState.Accessible ? "clear" : "better, though not clear")}."));
+        return string.Join(" ", new[] { first, Cap(_names.Plain(now.Words)), before, undone }.Where(x => x.Length > 0));
+    }
+
+    /// <summary>How many ways are blocked or risky now and are no loss; null: none. It stands beside the count of losses and is no part of it.</summary>
+    public static string? CurrentCount(int n) => n == 0 ? null
+        : $"{N(n, "NPC interaction")} {(n == 1 ? "is" : "are")} blocked or may be a problem in this load order, and {(n == 1 ? "is" : "are")} listed as {(n == 1 ? "a warning" : "warnings")} without being counted as lost to these mods.";
+
+    /// <summary>What a later scan says of such a warning. Only a way judged clear for the same interaction and user clears it.</summary>
+    public AccessCurrentRecheck CurrentAgain(AccessCurrentWarning was, AccessUseResult? later, string? refused)
+    {
+        string key = AccessIdentity.Use(was.Result.Use), at = At(was.Result.Use, was.Result.Cell); var now = later?.Now;
+        if (refused is not null) return new(key, false, null, refused);
+        if (later is null) return new(key, false, null, $"The way to {at} was not judged again: {char.ToLowerInvariant(AccessRecheck.UseMissing[0])}{AccessRecheck.UseMissing[1..]}");
+        if (later.Outcome.Kind is AccessOutcomeKind.StateChanged or AccessOutcomeKind.OnlyCreatures) return new(key, false, null, NotLost(later) ?? $"No person uses {at} any more, so the way there was not judged again.");
+        if (now is null || now.Problem() is not null) return new(key, false, null, $"The way to {at} was not judged again" + (later.Outcome.Reason is { } why ? $": {_names.Plain(why.Sentence)}" : ", because the later result does not say how it stands."));
+        return now.State switch
+        {
+            NpcAccessState.Accessible => new(key, true, now.State, $"The way to {at} is clear now."),
+            NpcAccessState.NotAssessed => new(key, false, now.State, $"Whether the way to {at} is clear now could not be judged. {Cap(_names.Plain(now.Words))}"),
+            _ => new(key, false, now.State, $"The way to {at} {(now.State == NpcAccessState.Blocked ? "is still blocked" : "may still be a problem")}. {Cap(_names.Plain(now.Words))}"),
+        };
+    }
+
     // ---- one warning -----------------------------------------------------------------------------------------------------
 
     static string N(int n, string one) => $"{n} {one}{(n == 1 ? "" : "s")}";
@@ -417,8 +451,7 @@ public sealed class AccessWords
         bool further = j.NotSettled.Any(u => AccessReasons.Of(u.Outcome).Count > 1);
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    KeepAccess(),
-                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, further ? "main reason" : "reason")} listed with {(open == 1 ? "it" : "them")}.{(further ? " Any further reason is listed with its object." : "")}"
-                       + (AccessReasons.NotLookedPast(j.NotSettled, j.NpcConfiguration) is { } past ? " " + past : ""))
+                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, further ? "main reason" : "reason")} listed with {(open == 1 ? "it" : "them")}.{(further ? " Any further reason is listed with its object." : "")}")
         {
             OnlyCreatures = j.OnlyCreatures.Count is > 0 and var theirs ? $"{N(theirs, "interaction")} {(theirs == 1 ? "is" : "are")} in none of these numbers: the records identify only animals or monsters as {(theirs == 1 ? "its users" : "their users")}." : null,
         };
@@ -505,7 +538,7 @@ public sealed class AccessWords
                 var first = members[0].Outcome.Reason!;
                 int objects = AccessIdentity.PerObject(members, m => m.Use).Count;
                 var room = InTheirRoom(first, members, names);
-                var words = room.With(room.Parts.Select(p => (p.Key, p.Key switch
+                var words = NotAssessedReason.Of(room.Code, room.Parts.Select(p => (p.Key, p.Key switch
                 {
                     "target" => objects == 1 ? p.Value : $"these {objects} objects",
                     "actor" => members.All(m => m.Outcome.Reason!.Parts[p.Key] == p.Value) ? p.Value : "each NPC here",
@@ -585,7 +618,8 @@ public sealed class AccessWords
         string change = still == f.Units && f.Words is { } w ? w.Change : Cap(And(still.Select(Change).ToList())), blocks = still.Count > 1 ? "block" : "blocks";
         int blocked = uses.Count(u => u.Change == CauseStatus.StillBlocks), open = uses.Count(u => u.Change == CauseStatus.NotMeasured && u.State != UseStatus.NoLongerPresent);
         string These(int n, string all) => uses.Count == 1 ? "this interaction" : n == uses.Count ? all : $"{n} of these {uses.Count} interactions";
-        string lead = cleared ? $"{change} no longer {blocks} {These(uses.Count, "any of these interactions")}."
+        bool gone = uses.Count > 0 && uses.All(u => u.Change == CauseStatus.Cleared && u.State != UseStatus.NoLongerPresent);   // measured gone from every way, whatever else stands there now
+        string lead = cleared || gone ? $"{change} no longer {blocks} {These(uses.Count, "any of these interactions")}."
                     : blocked > 0 ? $"{change} still {blocks} {These(blocked, "all of these interactions")}{(open > 0 ? $" and may still block {open} more" : "")}."
                     : open > 0 ? $"{change} may still block {These(open, "these interactions")}."
                     : $"{change} {(still.Count > 1 ? "are" : "is")} not shown to block {These(uses.Count, "any of these interactions")} now.";
@@ -657,9 +691,7 @@ public sealed class AccessWords
     string Alone(AccessRepair l, IReadOnlyList<RepairUnit> all)
     {
         string Named(RepairUnit u) => this.Named(u, all);
-        return l.Unknown is { Code: NotAssessedCode.NpcWayRoundUnmeasured } way && way.Parts.TryGetValue("object", out var o)
-            ? $" {Cap(Undoing(l.Units, Named))} alone leaves an untested detour around {(all.FirstOrDefault(u => o.Contains($"({u.FormKey})", StringComparison.OrdinalIgnoreCase)) is { } unit ? Named(unit) : _names.Plain(o))}."
-            : $" Whether {Undoing(l.Units, Named)} alone opens it is not settled: {Sentence(l.Unknown!.Sentence, l.Unknown)}";
+        return $" Whether {Undoing(l.Units, Named)} alone opens it is not settled: {Sentence(l.Unknown!.Sentence, l.Unknown)}";
     }
 
     /// <summary>What a later scan shows of these changes, each sentence after a space: what the records say of the objects (<see cref="Standing"/>), and each navmesh edit that is put back, with no more than was compared.</summary>

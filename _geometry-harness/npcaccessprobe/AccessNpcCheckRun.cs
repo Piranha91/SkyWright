@@ -43,19 +43,9 @@ public static class AccessNpcCheckRun
         public string? SavedResults { get; init; }
         /// <summary>Judge every room afresh and say, per room, whether the result is byte-equal to the saved one it would have reused.</summary>
         public bool SavedVerify { get; init; }
-        /// <summary>Answer each room's uses from its table (true) or by walking from every start (false).</summary>
-        public bool RoomTable { get; init; } = true;
-        /// <summary>Also count, per judged room, the walking-ground samples whose surroundings differ between the setups.</summary>
-        public bool InputShares { get; init; }
-        /// <summary>Weigh a named NPC's way outdoors through every room the run may read (NpcAccessOptions.NarrowByDoors off).</summary>
-        public bool EveryRoomOutdoors { get; init; }
         /// <summary>Measurement only: write the memory held around the uses whose text holds one of these, on leaving the check and around the
         /// save (null: nothing is measured).</summary>
         public IReadOnlyList<string>? MemoryAt { get; init; }
-        /// <summary>Do both and stop where any answer differs.</summary>
-        public bool CompareWalks { get; init; }
-        /// <summary>Look for other obstacles beyond unmeasured head room (AccessCheckInput.PastHeadRoom).</summary>
-        public bool PastHeadRoom { get; init; }
         /// <summary>The npc-access.json of an earlier run (null: none): the result also answers each of its rows. With it, FixPlugins are the
         /// plugin files added or taken away as the fix since, the only difference between the two selections that does not refuse the comparison.</summary>
         public string? Base { get; init; }
@@ -119,7 +109,7 @@ public static class AccessNpcCheckRun
         {
             footprint = AccessFootprint.Of(source, calibration, input.Screen, AccessLimits.Default.DoorFollowDepth,
                                            input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal),
-                                           use?.ModelAnswers(), log);
+                                           use?.ModelAnswers(), log, earlier is null ? [] : NpcAccessCheck.RoomsToAnswer(earlier));
             footprint.OpenSeconds = source.Log.Sum(l => l.Seconds);
             footprint.Write(input.Output, orders, startup, null);
             if (input.RoomsOnly)
@@ -135,7 +125,7 @@ public static class AccessNpcCheckRun
                   : input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal);
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default, asked)
-        { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks, PastHeadRoom = input.PastHeadRoom };
+        { Arms = source.Selection, Scenes = source };
         // answered once, after the rooms whose saved result is used are in: a check of the other rooms alone would call their uses missing
         var answering = input.Base is not null ? checkInput with { FixPlugins = input.FixPlugins } : null;
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
@@ -150,39 +140,12 @@ public static class AccessNpcCheckRun
                 + $"{saved.Rooms.Count - saved.Judge.Count} reused, {saved.Judge.Count} to judge{(input.SavedVerify ? " (verifying: every room judged)" : "")}");
             Reads("for the keys");
         }
-        // before the check, each judged room's walking ground in the combined arm: its samples, the seconds to build it, and the
-        // seconds of one reach of each pass from all its starts, so a room the check spends long on can be told by its size
-        // (not in an evaluation's own run: these readings are for looking into one room, and each costs that room again)
-        foreach (var cell in footprint is not null ? [] : view.Cells.Where(view.Judged).Where(c => saved is null || saved.Judge.Contains(c)))
-        {
-            if (view.Scene(cell) is not { } scene) continue;
-            var gw = Stopwatch.StartNew();
-            var g = new AccessNpcGround(scene, calibration);
-            double built = gw.Elapsed.TotalSeconds;
-            var starts = view.Arrivals(cell).Select(a => a.Point)
-                .Concat(scene.Actors.Select(a => scene.Refs[a.Ref].Position).Select(p => new System.Numerics.Vector3(p.X, p.Y, p.Z))).ToList();
-            string Reach(AccessPass pass)
-            {
-                var from = starts.SelectMany(p => g.StartAt(p, pass)).Distinct().ToList();
-                gw.Restart();
-                int n = g.Reach(from, pass).Count;
-                return $"{pass} from {from.Count} start samples reaches {n:N0} in {gw.Elapsed.TotalSeconds:0.00} s";
-            }
-            log($"   ground of {view.Place(cell)} (combined): {g.Samples.Count:N0} samples, built in {built:0.00} s; {Reach(AccessPass.Strict)}; {Reach(AccessPass.Generous)}");
-        }
         log($"   check: {source.Log.Count} arm(s) open; judging {(footprint is not null ? $"{saved?.Judge.Count ?? footprint.Judged.Count:N0} of the {footprint.Judged.Count:N0} rooms selected (rooms.tsv)" : input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
-        var narrowed = new List<NpcNarrowing>();
         AccessCheckResult Check(AccessCheckInput ci)
         {
-            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget, input.RoomTable, input.InputShares, input.EveryRoomOutdoors, memory is null ? null : memory.AtUse) with { Narrowed = narrowed.Add });
-            // what the records' doors said for each named use's target: which ways outdoors were weighed, and on what
-            File.WriteAllLines(Path.Combine(input.Output, "narrowing.tsv"), narrowed.Select(n => string.Join('\t', n.Arm, n.Target, n.Rooms, n.Leading, n.LettingIn, n.Exits, n.UnreadExits.Count, string.Join(", ", n.UnreadExits.Take(8))))
-                .Prepend("setup\ttarget\trooms read\trooms with a way on to the target\trooms that let one in to those\trooms joined by a door\texits not read\tthe first of them"));
+            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget));
             memory?.At("the check has ended");
-            // the check compares a run without a budget whole and stops at a difference (NpcAccessCheck.Run)
-            if (input.CompareWalks && r.Uses.Count == 0) throw new InvalidDataException("nothing was compared: this scan holds no NPC use; name a room NPCs use something in, or leave out --compare-walks.");
-            if (input.CompareWalks) log(input.Budget is null && input.RoomTable ? $"   room tables and walks compared for {r.Uses.Count} of {r.Uses.Count} uses: the same answers" : $"   room tables and walks compared for 0 of {r.Uses.Count} uses");
             lines.Counters(r.SearchWork, r.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
             return r;
         }
@@ -268,7 +231,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
-        md.AppendLine(AccessReasons.Page(result.Uses, result.Configuration));
+        md.AppendLine(AccessReasons.Page(result.Uses));
         if (AccessStanding.Page(result.Uses) is { Length: > 0 } open) md.AppendLine(open);
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
@@ -295,12 +258,6 @@ public static class AccessNpcCheckRun
         md.AppendLine("\n| room | uses | s | reading s | tables s | of it, narrow openings s | naming why s | second walk without head room s | s per use beside these | slowest later use s | the whole second walk, counted above s |\n|---|---|---|---|---|---|---|---|---|---|---|");
         foreach (var t in result.SearchWork.Rooms)
             md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Uses:N0} | {I(t.Seconds, "0.00")} | {I(t.ReadingSeconds, "0.00")} | {I(t.TableSeconds, "0.00")} | {I(t.NarrowOpeningSeconds, "0.00")} | {I(t.NamingSeconds, "0.00")} | {I(t.SecondWalkSeconds, "0.00")} | {I(t.SecondsPerUse, "0.0000")} | {I(t.SlowestLaterUse, "0.00")} | {I(t.SecondWalkWholeSeconds, "0.00")} |");
-        if (result.SearchWork.Shares.Count > 0)
-        {
-            md.AppendLine("\n| room | samples | differ between the setups | share | surface | layer answer | load door | shape not read | navmesh link | same raster |\n|---|---|---|---|---|---|---|---|---|---|");
-            foreach (var t in result.SearchWork.Shares)
-                md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Samples:N0} | {t.Differ:N0} | {I(100 * t.Share, "0.0")} % | {t.Surface:N0} | {t.Layer:N0} | {t.Door:N0} | {t.Unread:N0} | {t.Links:N0} | {(t.SameRaster ? "yes" : "no")} |");
-        }
         md.AppendLine();
         md.AppendLine("## Time per judged room (from its uses being listed to the next room's; scene reads of other rooms fall in it)\n\n| room | uses | s |\n|---|---|---|");
         for (int i = 0; i < view.UsesAsked.Count; i++)
@@ -323,33 +280,6 @@ public static class AccessNpcCheckRun
             var absent = v.DoorsToUnreadRooms();
             md.AppendLine($"| `{arm}` | {v.SceneFailures.Count}{(v.SceneFailures.Count == 0 ? "" : ": " + string.Join("; ", v.SceneFailures.Take(5).Select(f => $"{v.Place(f.Key)} ({f.Value})")))} | "
                           + $"{absent.Count}{(absent.Count == 0 ? "" : ": " + string.Join("; ", absent.Take(5).Select(d => $"{d.Door} in {(d.In is null ? "outdoors" : v.Place(d.In))} -> {d.FarDoor}")))} |");
-        }
-        // the starts of the class "NPCs who are in or enter this room" in each judged room, per arm: where each load-door arrival
-        // and each placed actor stands, whether walking ground lies under it, and how many walking-ground samples each pass
-        // starts from there (NpcAccessCheck's own ground and StartAt), so a use stopped at its start can be traced to the start
-        md.AppendLine();
-        if (footprint is not null) return Finish();
-        md.AppendLine("## Starts in each judged room, per arm (the room's arrivals and placed actors; samples each pass starts from)\n");
-        md.AppendLine("The last column names what the strict pass meets between the start and the generous pass's start samples (AccessNpcGround.StoppersOn), with how many samples each stops.\n");
-        md.AppendLine("| arm | room | start | at | walking ground under it | strict samples | generous samples | strict stoppers |\n|---|---|---|---|---|---|---|---|");
-        foreach (var (arm, _, _) in source.Log)
-        {
-            if (source.Build(arm, []) is not { View: AccessReadArmView v }) continue;
-            foreach (var cell in v.Cells.Where(v.Judged).Where(c => saved is null || saved.Judge.Contains(c)))
-            {
-                if (v.Scene(cell) is not { } scene) continue;
-                var g = new AccessNpcGround(scene, calibration);
-                var points = v.Arrivals(cell).Select(a => ($"arrival through {v.Name(a.Door)} from {(a.FromCell is null ? "outdoors" : v.Place(a.FromCell))}", a.Point))
-                    .Concat(scene.Actors.Select(a => scene.Refs[a.Ref]).Select(r => ($"placed actor {r.Key}", new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z))));
-                foreach (var (what, p) in points)
-                {
-                    var gen = g.StartAt(p, AccessPass.Generous);
-                    var stoppers = gen.SelectMany(k => g.StoppersOn(p, g.Samples[k].P, AccessPass.Strict).Distinct())
-                                      .GroupBy(o => o).OrderByDescending(x => x.Count()).Take(4)
-                                      .Select(x => $"{Who(scene, x.Key, v)} ×{x.Count()}");
-                    md.AppendLine($"| `{arm}` | {v.Place(cell)} | {what} | ({N(p.X)}, {N(p.Y)}, {N(p.Z)}) | {(g.GroundUnder(p) ? "yes" : "no")} | {g.StartAt(p, AccessPass.Strict).Count} | {gen.Count} | {string.Join("; ", stoppers)} |");
-                }
-            }
         }
         return Finish();
 

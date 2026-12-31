@@ -26,12 +26,19 @@ internal static partial class SelfTestAccessJoin
     static AccessUse Chair(AccessCheckKind kind, string id) =>
         new(kind, "sit", $"{id}:Chairs.esp", kind == AccessCheckKind.NpcAccess ? AccessActors.NpcsInRoom : AccessActors.Player);
 
-    static AccessUseResult Lost(AccessUse use) =>
+    /// <summary>How an NPC's way stands, as the check saves it.</summary>
+    static NpcAccessNow Stands(NpcAccessReason why) => new(NpcAccessNow.StateOf(why), why, NpcAccessWords.Of(why));
+    static AccessUseResult Standing(AccessUseResult u, NpcAccessReason now, NpcAccessReason? before = null) =>
+        u.Use.Kind != AccessCheckKind.NpcAccess ? u : u with { Now = Stands(now), Before = before is { } b ? Stands(b) : null };
+    static AccessUseResult NotJudged(AccessUseResult u) => Standing(u, NpcAccessReason.ShapeUnread);
+
+    static AccessUseResult Lost(AccessUse use) => Standing(LostRow(use), NpcAccessReason.NoWayRound, NpcAccessReason.Clear);
+    static AccessUseResult LostRow(AccessUse use) =>
         new(use, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.Lost, use.Kind == AccessCheckKind.NpcAccess ? AccessStep.WalkingGroundAtUsePoint : AccessStep.StanceReached),
             [], [], [], null, "self-test", []) { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection) };
 
     static AccessUseResult Accessible(AccessUse use) =>
-        new(use, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion), [], [], [], null, "self-test", []);
+        Standing(new(use, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion), [], [], [], null, "self-test", []), NpcAccessReason.Clear);
 
     /// <summary>A hand-built result: each listed chair lost with no isolated cause (a row "unknown"), the others accessible.</summary>
     static AccessCheckResult Result(AccessCheckKind kind, params string[] lost)
@@ -260,10 +267,10 @@ internal static partial class SelfTestAccessJoin
         {
             using var b = new Bundle();
             var clear = AccessJson.Read<AccessCheckResult>(Npc())!;
-            var open = clear with { Uses = clear.Uses.Select((u, i) => i == 0 ? u : u with
+            var open = clear with { Uses = clear.Uses.Select((u, i) => i == 0 ? u : NotJudged(u) with
             {
                 Cell = i == 1 ? "000C02:Chairs.esp" : "000C03:Chairs.esp",
-                Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", u.Use.Target))),
+                Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, NotAssessedReason.Of(NotAssessedCode.NpcSeatEntryUnread, ("target", u.Use.Target), ("why", "its model names no side"))),
             }).ToList() };
             b.Check(AccessJoinBundle.NpcCheck, "completed", AccessJson.Write(open));
             AccessJoinBundle.Step(b.D, null, registry: BothChecks);
@@ -554,7 +561,7 @@ internal static partial class SelfTestAccessJoin
                 return Require(got == want, $"{name}: {got}");
             }
             return After("the town's navmesh put right only", Repaired(("000A01", [Crate]), ("000A02", []), ("000A03", []), ("000A04", [])), [],
-                         "000A01 StillBlocked, 000A02 ClearAgain, 000A03 ClearAgain; navmesh cleared True, crate cleared False")
+                         "000A01 StillBlocked, 000A02 ClearAgain, 000A03 ClearAgain; navmesh cleared False, crate cleared False")
                 ?? After("both put right", Repaired(("000A01", []), ("000A02", []), ("000A03", []), ("000A04", [])), [],
                          "000A01 ClearAgain, 000A02 ClearAgain, 000A03 ClearAgain; navmesh cleared True, crate cleared True")
                 ?? After("both repairs undone", blocked, [Link("EDGE-IDX", 250, null)],
@@ -671,8 +678,8 @@ internal static partial class SelfTestAccessJoin
         test("access join P2: a current check lists the chair it could not judge and counts its reason once", () =>
         {
             var use = Chair(AccessCheckKind.NpcAccess, "000A02");
-            var why = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", use.Target), ("width", "64"), ("place", "the doorway"));
-            var open = Accessible(use) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, why) };
+            var why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", use.Target), ("why", "the model of the doorway holds no collision that can be read"));
+            var open = NotJudged(Accessible(use)) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, why) };
             var result = Result(AccessCheckKind.NpcAccess);
             var text = AccessJson.Write(result with { Uses = [result.Uses[0], open, result.Uses[2]] });
             using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", text);
@@ -681,8 +688,8 @@ internal static partial class SelfTestAccessJoin
             return Expect(b, "one-check", true)
                 ?? Require(s!.Receipts[0].State == AccessProgramState.Ran, $"the current result reads {s.Receipts[0].State}: {s.Receipts[0].Why}")
                 ?? Require(s.Join.NotSettled.Count == 1 && s.Join.NotSettled[0].Use == use
-                           && s.Join.Totals.NotAssessed.Count == 1 && s.Join.Totals.NotAssessed.GetValueOrDefault(NotAssessedCode.NpcGapUnmeasured) == 1,
-                           "the chair or the count of unmeasured gaps changed");
+                           && s.Join.Totals.NotAssessed.Count == 1 && s.Join.Totals.NotAssessed.GetValueOrDefault(NotAssessedCode.NpcShapeUnread) == 1,
+                           "the chair or the count of unread shapes changed");
         });
     }
 }

@@ -86,20 +86,4 @@ public class AccessSeatSidesTests
         Assert.Contains("the NPC came in from the east", note.StillOpen);
     }
 
-    [Fact]
-    public void A_use_whose_only_support_is_an_open_side_is_not_assessed_with_its_own_reason()
-    {
-        var r = NotAssessedReason.Of(NotAssessedCode.SeatOpenSideUnmeasured, ("object", "cupboard"), ("mod", "Cupboard.esp"), ("side", "left"), ("target", "chair07"));
-        Assert.Equal("cupboard from Cupboard.esp stands in front of chair07, across the entry its markers allow; the space on its left is still open.", r.Words.Established);
-        Assert.StartsWith("Whether a sitter still sits down there depends on how the game places the sitter; at the one chair tested in the lab", r.Words.StillOpen);
-        Assert.Null(AccessWording.Problem(r.Words));
-        foreach (var actor in new[] { (ActorClass.Npc, AccessStep.BodyRoomAtEntry), (ActorClass.Player, AccessStep.Completion) })
-        {
-            var o = NotAssessedOrder.Outcome(actor.Item1, [(actor.Item2, r)]);
-            Assert.Equal(AccessOutcomeKind.NotAssessed, o.Kind);
-            Assert.Null(o.Problem());
-            // the open space never makes an accessible outcome: an accessible outcome refuses the reason
-            Assert.NotNull((new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion, r)).Problem());
-        }
-    }
 }

@@ -166,7 +166,7 @@ public sealed class AccessNpcSpace
     /// <summary>How far in plan from a seat's own place a solid still counts (u).</summary>
     public const float RoundASeat = 256f;
     /// <summary>The least height above walking ground that counts, whatever the calibration says: an NPC's standing height (u).</summary>
-    public const float LeastHeight = AccessNpcBody.StandingUnit;
+    public const float LeastHeight = AccessActorUnits.Standing;
 
     readonly List<(Vector3 Lo, Vector3 Hi)> _ground = new();
     readonly List<Vector3> _seats;
@@ -189,14 +189,9 @@ public sealed class AccessNpcSpace
             }
         }
         _seats = seats.ToList();
-        // the generous body for every NPC the head-room row speaks for, each measured body through the check's own scope test, and
-        // for one it speaks for not at all: the screen reaches as high as the tallest of them
-        var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo is { Actors.Count: > 0 } scope ? scope.Actors
-            : [new AccessActorScope(AccessNpcBodyKind.Adult, 1, 1, 1, AccessUnderside.Flat, AccessGait.Walk)];
-        var bodies = measured.Select(m => (AccessBand?)AccessNpcBody.HeadRoomSpeaksFor(cal, [new AccessUseActor(default, "", m.RaceHeight, m.OwnHeight, m.PlacedScale, AccessActorTie.Placed) { Body = m.Body, Race = m.Race, RaceName = m.RaceName, Sex = m.Sex }]).Band.Band)
-            .Prepend(null).Select(h => AccessNpcBody.Of(cal, AccessPass.Generous, h)).ToList();
-        _up = MathF.Max(MathF.Max(LeastHeight, NavmeshFloor.DefaultUpReach), bodies.Max(b => MathF.Max(b.Top, b.StepUp)));
-        _down = MathF.Max(NavmeshFloor.DefaultUpReach, bodies.Max(b => b.StepUp));
+        // as high as head room is ever asked for the tallest body a record can give (a scale of 10 is the most a race or a placement takes), and as far down as a step or a climb goes
+        _up = MathF.Max(NavmeshFloor.DefaultUpReach, NpcPhysics.HeadPass * NpcPhysics.HeadFactor(10));
+        _down = MathF.Max(NavmeshFloor.DefaultUpReach, NpcPhysics.Climb);
     }
 
     /// <summary>Whether a triangle in the world touches the space.</summary>

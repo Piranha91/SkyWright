@@ -15,8 +15,8 @@ public class AccessOwnRoomTests
         ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000A02:Chairs.esp"] = new("Bench", null),
     });
 
-    static NotAssessedReason Off(string id, string place) => NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", $"{id}:Chairs.esp"), ("place", place));
-    static NotAssessedReason Away(string id, string start) => NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", Katria), ("start", start), ("target", $"{id}:Chairs.esp"));
+    static NotAssessedReason Off(string id, string place) => NotAssessedReason.Of(NotAssessedCode.NpcSeatEntryUnread, ("target", $"{id}:Chairs.esp"), ("why", $"its model in {place} names no side"));
+    static NotAssessedReason Away(string id, string start) => NotAssessedReason.Of(NotAssessedCode.NpcPresenceUnread, ("target", $"{id}:Chairs.esp"), ("why", $"whether {Katria} is in {start} could not be read"));
     static AccessUseResult Open(string id, string cell, string? savedAs, NotAssessedReason why, params NotAssessedReason[] also) => new(Npc(id), cell,
         new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, why) { AlsoWithheldBy = [.. also.Select(r => new AccessWithheld(AccessStep.WalkingGroundAtUsePoint, r))] }, [], [], [], null, "test", []) { PlaceName = savedAs };
 

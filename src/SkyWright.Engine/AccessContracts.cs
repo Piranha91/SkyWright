@@ -157,6 +157,9 @@ public static class AccessIdentity
     /// is isolated (written <see cref="UnknownCause"/>). The word "unknown" itself is refused as a cause.</summary>
     public static string Row(AccessUse use, string? cause) => Use(use) + "|" + (cause is null ? UnknownCause : Cause(cause));
 
+    /// <summary>The object of a use's identity, or null where the text is none.</summary>
+    public static string? TargetOf(string use) => use.Split('|') is { Length: 5 } parts ? parts[2] : null;
+
     /// <summary>The use key a row identity (<see cref="Row"/>) begins with, everything before its last slot, the cause; null when the text is no whole row identity (by <see cref="Same"/>, which also compares two of them: a plugin spelled as another load order spelled it is no fault).</summary>
     public static string? UseOf(string row) => row.Count(c => c == '|') == 5 && SameIdentity.Whole.IsMatch(row) ? row[..row.LastIndexOf('|')] : null;
 
@@ -328,6 +331,8 @@ public enum AccessOutcomeKind
     AlreadyOutOfReachBefore,
     /// <summary>One option (an entry, a start) is lost and another still works: a note on the use, not a warning.</summary>
     PreservedWithLostOption,
+    /// <summary>The way of an NPC is not shown to be clear now, and no loss to these mods is shown either. It is a word on the comparison alone: how the way stands now is <see cref="AccessUseResult.Now"/>. Never a loss.</summary>
+    NoLoss,
     /// <summary>The records send only animals, monsters or machines to the target (<see cref="AccessUsersKind.CreaturesOnly"/>), so it is no NPC's use and nothing of it was measured: listed apart with who they are, and in no
     /// count of what works, is lost or is not settled.</summary>
     OnlyCreatures,
@@ -858,6 +863,15 @@ public interface IAccessArmView
     /// that arm's bodies (its own <see cref="AccessCandidateUse.Actors"/> are those of the arm that listed it). Null when the view does
     /// not know, or the target is not in a room of this arm.</summary>
     IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) => null;
+
+    /// <summary>The links that lead into a room from navmesh outside it. Null: the view did not look.</summary>
+    NpcLinksIn? LinksInto(string cell) => null;
+
+    /// <summary>The objects a reference is switched on and off with, the nearest first (its chain of enable parents, as far as it could be read). Empty: none, or the view does not know.</summary>
+    IReadOnlyList<FormKey> SwitchesOf(FormKey reference) => [];
+
+    /// <summary>Whether a reference marks a place to stand.</summary>
+    bool IsPlaceMarker(FormKey reference) => false;
 }
 
 /// <summary>One load-door arrival into a cell: the door of that cell, where the arrival puts an actor, and the far door's cell
@@ -866,7 +880,7 @@ public sealed record AccessArrival(FormKey Door, Vector3 Point, string? FromCell
 {
     /// <summary>The door's presence rests on an enable chain that could not be read to its end (a parent the order does not
     /// place, or a loop): the arrival is kept, and a check that relies on it says the way is not settled
-    /// (<see cref="NotAssessedCode.DoorPresenceUnresolved"/>).</summary>
+    /// (<see cref="NotAssessedCode.NpcPresenceUnread"/>).</summary>
     public bool PresenceUnresolved { get; init; }
 }
 
@@ -1376,7 +1390,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
               .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant())).ToList();
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-39";
+    public const string CurrentModelVersion = "access-model-40";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is

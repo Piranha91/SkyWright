@@ -97,33 +97,12 @@ public class AccessShapeChangeTests
     }
 
     [Fact]
-    public void The_space_reaches_as_high_as_the_calibration_lets_a_solid_stop_an_npc()
+    public void The_space_reaches_the_highest_solid_that_can_stop_an_npc()
     {
-        // the test file: an NPC's standing height, above its 64 u step; a file with no measured step end has no top
-        Assert.Equal((128f, 64f), Space().Reach);
-        Assert.True(float.IsPositiveInfinity(new AccessNpcSpace(NoStep(), [Ground(0, 0, 64, 64, 0)], []).Reach.Up));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void The_space_reaches_the_highest_solid_that_stops_an_npc_the_head_room_row_speaks_for(bool scoped)
-    {
-        // a row that says NPCs are stopped by anything under 200 u: a beam at 180 is in their way, whether the row speaks for
-        // every NPC or only for the bodies it measured
-        var space = new AccessNpcSpace(HeadRoom.Given(220, 200, scoped), [Ground(-512, -512, 512, 512, 0)], []);
-        Assert.Equal((200f, 64f), space.Reach);
+        // any owner's height counts, so a beam at 180 over the floor may be in the way of a tall one
+        var space = Space(); Assert.Equal(NpcPhysics.HeadPass * NpcPhysics.HeadFactor(10), space.Reach.Up);
         var wall = Mesh(Box(-256, -8, 0, 256, 8, 100));
         Assert.True(PassedOn(wall, Mesh(wall.Collision[0], Box(-32, -8, 180, 32, 8, 190)), space));
-    }
-
-    static AccessCalibration NoStep()
-    {
-        var file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(AccessCalibrationTests.TestPath("test-measured.json")))!;
-        var row = file["behaviours"]!.AsArray().Single(b => (string?)b!["id"] == AccessBehaviours.NpcStepUp)!;
-        row["status"] = "open"; row["generous"] = null; row["strict"] = null; row["generousInclusive"] = false; row["strictInclusive"] = false;
-        string path = Path.GetTempFileName();
-        try { File.WriteAllText(path, file.ToJsonString()); return AccessCalibration.ReadFile(path, allowTest: true); } finally { File.Delete(path); }
     }
 
     [Fact]

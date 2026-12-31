@@ -73,6 +73,7 @@ internal static class AccessTally
         var rooms = v.CheckViews.Prepend(v)
             .SelectMany(one => one.All.SelectMany(w => w.Impacts).Select(i => (Cell: i.Cell, Name: i.Words?.Place, Open: false))
                                   .Concat(one.NotAttributed.Select(u => (Cell: u.Cell, Name: u.Words?.Place, Open: false)))
+                                  .Concat((one.Source?.CurrentWarnings ?? []).Select(w => (Cell: (string?)w.Result.Cell, Name: (string?)one.Names.Place(w.Result.Cell), Open: false)))
                                   .Concat((one.Source?.NotSettled ?? []).Select(u => (Cell: (string?)u.Cell, Name: (string?)one.Names.Place(u.Cell), Open: true))))
             .Where(x => x.Cell is { Length: > 0 }).GroupBy(x => x.Cell!, StringComparer.OrdinalIgnoreCase)
             .Select(g => (g.Key, Name: g.Select(x => x.Name).FirstOrDefault(p => p is { Length: > 0 }) ?? g.Key, Open: g.All(x => x.Open))).ToList();
@@ -136,7 +137,8 @@ internal static class AccessTally
     internal static string LineWords(AccessView v, AccessCheckKind k)
     {
         var line = PerCheck(v).Single(l => l.Kind == k);
-        if (line.Warnings is not null) return CountWords(v)!;
+        if (line.Warnings is not null)
+            return k == AccessCheckKind.NpcAccess && AccessWords.CurrentCount(v.Source?.CurrentWarnings.Count ?? 0) is { } current ? CountWords(v) + " " + current : CountWords(v)!;
         var own = v.CheckViews.FirstOrDefault(x => x.Source?.Checks.Contains(k) == true);
         return own is not null && CountWords(own) is { } said ? line.NoNumber + " " + said : line.NoNumber!;
     }

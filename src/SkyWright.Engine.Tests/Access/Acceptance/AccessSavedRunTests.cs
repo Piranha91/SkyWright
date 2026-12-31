@@ -112,7 +112,7 @@ public class AccessSavedRunTests
                            Func<AccessRealScenes, IReadOnlyDictionary<string, IReadOnlySet<string>>?> ways, bool verify = false,
                            Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
                            Action? during = null, Func<string, int, string?>? refused = null, Func<string, string>? label = null,
-                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null, Action<string>? naming = null, NpcAccessOptions? options = null,
+                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null, NpcAccessOptions? options = null,
                            Action<AccessCheckInput>? inputs = null)
     {
         var selected = s.Selected(order);
@@ -134,7 +134,7 @@ public class AccessSavedRunTests
         // the inputs the check judges, not the one the test made: the rooms and the bodies in them are read from the plugins here
         var input = fixture with { Scenes = source, Arms = source.Selection }; inputs?.Invoke(input);
         var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
-                                                       : NpcAccessCheck.Run(input, options ?? new NpcAccessOptions { Budget = budget, Naming = naming }); });
+                                                       : NpcAccessCheck.Run(input, options ?? new NpcAccessOptions { Budget = budget }); });
         Assert.All(rooms, r => AccessSavedResultsTests.Plain(r.Why));
         var other = Source(); other.Judge = judged;
         var again = fixture with { Scenes = other, Arms = other.Selection }; inputs?.Invoke(again);
@@ -1037,94 +1037,6 @@ public class AccessSavedRunTests
         Assert.Equal(!then.Ran.FreshUses.Any(u => u.Search is not null), Once(!aFirst).Ran.Of(then.Hall).Reused);
     }
 
-    /// <summary>One NPC stands in Home, which the scan is not asked for, and only the selected mod sends that NPC to Hall's chair: the earlier setup lists
-    /// no such use, so nothing in Hall's own inputs there says who the NPC was. Whether the NPC was there before, was known to be a person and was alive is
-    /// said with the comparison, so when that alone changes in the earlier setup, Hall is judged again, and says what a fresh scan says.</summary>
-    [Theory]
-    [InlineData("presence", true)]
-    [InlineData("presence", false)]
-    [InlineData("kind", true)]
-    [InlineData("kind", false)]
-    [InlineData("dead", true)]
-    [InlineData("dead", false)]
-    public void A_room_is_judged_again_when_only_who_its_named_npc_was_before_changed(string what, bool knownFirst)
-    {
-        using var store = new StoreDir();
-        (Ran Ran, string Hall, string Row) Once(bool known)
-        {
-            var s = new Scene("Sv11");
-            using var _s = s;
-            var m = s.F.Master;
-            var hall = s.BuildHall("Hall", outsideDoor: false);
-            var home = s.BuildHall("Home", outsideDoor: false);
-            var chair = m.Place(hall, s.F.Chair(), new Vector3(800, 256, 0), MathF.PI);
-            m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0), hall, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0));
-            var npc = s.F.Npc("One", chair).Npc;
-            var record = m.Mod.Npcs.Single(n => n.FormKey == npc);
-            var actor = m.Actor(home, npc, new Vector3(200, 256, 0), startsDead: what == "dead" && !known);
-            var sel = s.F.Plugin("Sel");
-            sel.Mod.Npcs.Add(record.DeepCopy());
-            sel.Rescale(actor, 1, startsDead: false);
-            record.Packages.Clear();
-            if (what == "kind" && !known) record.Race.SetTo(new Mutagen.Bethesda.Plugins.FormKey(m.Key, 0xABC));
-            if (what == "presence" && !known)
-            {
-                var to = new Mutagen.Bethesda.Skyrim.EnableParent(); to.Reference.SetTo(new Mutagen.Bethesda.Plugins.FormKey(m.Key, 0xDEAD));
-                m.Cell(home).Temporary.Concat(m.Cell(home).Persistent).OfType<PlacedNpc>().Single(r => r.FormKey == actor.Key).EnableParent = to;
-            }
-            string key = hall.Cell.ToString();
-            var rooms = new HashSet<string> { key };
-            var ran = Go(s, s.Input(Cal.Test, [m, sel]), [m, sel], store, _ => Parts, _ => null, judged: rooms, readable: rooms);
-            var row = Assert.Single(ran.FreshUses, u => u.Use.ActorOrClass == actor.Key.ToString() && u.Use.Target == chair.Key.ToString());
-            if (what == "presence") Presence(ran, known, actor.Key.ToString(), chair.Key.ToString());
-            return (ran, key, AccessJson.Write(row));
-        }
-        // judged or reused: the comparison stops at the room that was not read, whatever the switch says, and is no loss and no missing input; the switch is said of this use, and of no other
-        static void Presence(Ran ran, bool known, string actor, string chair)
-        {
-            var u = Assert.Single(ran.Result.Uses, x => x.Use.ActorOrClass == actor && x.Use.Target == chair);
-            Assert.NotEmpty(u.Comparisons);
-            Assert.All(u.Comparisons, c =>
-            {
-                Assert.Equal((AccessComparisonVerdict.Open, (NoPreviousUseKind?)null, (NotAssessedCode?)NotAssessedCode.RoomNotScanned), (c.Verdict, c.NoPreviousUse, c.Open?.Code));
-                Assert.Contains("Sv11Home", c.Open!.Parts["place"]);
-            });
-            var reasons = new[] { u.Outcome.Reason! }.Concat(u.Outcome.AlsoWithheldBy.Select(x => x.Reason)).ToList();
-            Assert.Equal(known ? [NotAssessedCode.RoomNotScanned] : new[] { NotAssessedCode.ObjectPresenceUnread, NotAssessedCode.RoomNotScanned }, reasons.Select(r => r.Code));
-            if (!known)
-            {
-                Assert.Equal("in the setup this load order is compared with", reasons[0].Parts["setup"]);
-                Assert.Contains(actor, reasons[0].Parts["object"]); Assert.StartsWith("00DEAD:", reasons[0].Parts["switch"]); Assert.Contains("Sv11Home", reasons[0].Parts["place"]);
-            }
-            // the use by the room's NPCs is not withheld by it: it only lists this NPC's own answer beside its own
-            Assert.All(ran.Result.Uses.Where(x => !ReferenceEquals(x, u)), x =>
-            {
-                Assert.DoesNotContain("00DEAD", AccessJson.Write(x.Outcome)); Assert.All(x.Comparisons, c => Assert.DoesNotContain("00DEAD", AccessJson.Write(c)));
-                Assert.All(x.Notes.Where(n => n.Contains("00DEAD", StringComparison.Ordinal)), n => Assert.Contains(actor, n));
-                Assert.All(x.NamedElsewhere.Where(n => AccessJson.Write(n).Contains("00DEAD", StringComparison.Ordinal)), n => Assert.Equal((actor, reasons[0].Sentence), (n.Actor, n.Why!.Sentence)));
-            });
-        }
-        var first = Once(knownFirst); var then = Once(!knownFirst);
-        // premises: the first result was saved and nothing of it held it back, and a fresh scan says another thing now
-        Assert.Equal(first.Hall, then.Hall);
-        Assert.True(first.Ran.Of(first.Hall).Saved);
-        Assert.NotEqual(first.Row, then.Row);
-        // what the comparison with the earlier setup says of the NPC there: with the one thing not so, and with nothing changed
-        // (whether the NPC was there is the first reason of the use, before the room of theirs that was not read)
-        (string?, string?) Before(string row)
-        {
-            var u = AccessJson.Read<AccessUseResult>(row);
-            return what == "presence" ? (u.Outcome.Reason?.Code.ToString(), u.Outcome.Reason?.Parts.GetValueOrDefault("setup")) : u.Comparisons[0].Open is { } open ? (open.Code.ToString(), open.Parts.GetValueOrDefault("what")) : (null, null);
-        }
-        (string?, string?) said = what switch { "presence" => ("ObjectPresenceUnread", "in the setup this load order is compared with"), "kind" => ("NpcNoPersonBefore", "an actor whose kind is not read"), _ => ("NpcNoPersonBefore", "dead when the room loads") };
-        Assert.Equal(said, Before(knownFirst ? then.Row : first.Row));
-        Assert.NotEqual(said, Before(knownFirst ? first.Row : then.Row));
-        Assert.False(then.Ran.Of(then.Hall).Reused, "Hall's saved result was used after who its NPC was in the earlier setup had changed");
-        Assert.Equal(then.Ran.Fresh, AccessSavedRun.Answers(then.Ran.Result));
-        // with nothing changed it is used
-        Assert.True(Once(!knownFirst).Ran.Of(then.Hall).Reused);
-    }
-
     /// <summary>A selected mod moves a chair from a room whose saved result is used to one that is judged. Whether it was lost is measured in the
     /// room it stood in before, with that room's own NPCs, though that room is not judged: the answer is a fresh scan's.</summary>
     [Fact]
@@ -1299,69 +1211,6 @@ public class AccessSavedRunTests
         Assert.Equal(AccessJson.Write(whole), AccessJson.Write(alone));
     }
 
-    /// <summary>One fault while a reason is named costs that use alone: the use says so, every other use of the scan is answered as ever, and the
-    /// room's result is not used again, so the next scan of the same setups gives the use its answer. A stop at the time limit and a stop asked
-    /// for are no such fault.</summary>
-    [Fact]
-    public void A_fault_while_naming_a_reason_costs_one_use_and_is_not_kept()
-    {
-        var (f, chair, _, _) = ChairMovedToAnotherRoom();
-        using var _f = f;
-        using var store = new StoreDir();
-        // a second chair in Den, on the near side of its wall
-        var near = f.S.F.Master.Place(f.Den, f.S.F.Chair(), new Vector3(400, 256, 0), MathF.PI);
-        var order = new[] { f.S.F.Master, f.Later, f.Sel };
-        // one fault: the comparison with the walks would judge every use a second time, without it
-        int thrown = 0;
-        Ran? ran = null;
-        var ended = Record.Exception(() => ran = Go(f.S, f.S.Input(Cal.Test, order) with { CompareWalks = false }, order, store, _ => Parts, _ => null,
-            naming: use => { if (use.Contains(chair.Key.ToString(), StringComparison.Ordinal) && thrown++ == 0) throw new InvalidOperationException("the test's own fault."); }));
-        Assert.True(thrown > 0, "no reason was named for the chair, so nothing was tried");
-        Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
-        var use = ByTheRoomsNpcs(ran!.Result.Uses, chair);
-        Assert.Equal("NotAssessed ReasonNotNamed", $"{use.Outcome.Kind} {use.Outcome.Reason?.Code}");
-        Assert.Contains("the reason could not be named: the test's own fault.", use.Outcome.Reason!.Sentence);
-        Assert.Equal(AccessJson.Write(ByTheRoomsNpcs(ran.FreshUses, near)), AccessJson.Write(ByTheRoomsNpcs(ran.Result.Uses, near)));
-        Assert.Equal((false, true), (ran.Of(f.DenKey).Complete, ran.Of(f.HallKey).Complete));
-        // the same setups again: the room is judged afresh and the use has its answer, and only then is the result used
-        var next = Go(f, order, store);
-        Assert.Equal((false, true), (next.Of(f.DenKey).Reused, next.Of(f.HallKey).Reused));
-        Assert.Equal(AccessOutcomeKind.AlreadyOutOfReachBefore, ByTheRoomsNpcs(next.Result.Uses, chair).Outcome.Kind);
-        Assert.Equal(next.Fresh, AccessSavedRun.Answers(next.Result));
-        Assert.True(Go(f, order, store).Of(f.DenKey).Reused);
-    }
-
-    /// <summary>A stop asked for while a reason is named is that stop, not a fault of the naming.</summary>
-    [Fact]
-    public void A_stop_asked_for_while_a_reason_is_named_still_stops_the_scan()
-    {
-        var (f, _, _, _) = ChairMovedToAnotherRoom();
-        using var _f = f;
-        var order = new[] { f.S.F.Master, f.Later, f.Sel };
-        Assert.Throws<OperationCanceledException>(() => NpcAccessCheck.Run(f.S.Input(Cal.Test, order), new NpcAccessOptions { Naming = _ => throw new OperationCanceledException() }));
-    }
-
-    /// <summary>The comparison of the room table with the walks judges every use twice. A fault that comes once is in one of the two answers and not in the
-    /// other, and the comparison says so; a fault that comes every time is contained alike in both, and costs its one use.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void The_comparison_with_the_walks_tells_a_fault_that_comes_once_from_one_that_stays(bool once)
-    {
-        var (f, chair, _, _) = ChairMovedToAnotherRoom();
-        using var _f = f;
-        var input = f.S.Input(Cal.Test, [f.S.F.Master, f.Later, f.Sel]);
-        Assert.True(input.CompareWalks);
-        int thrown = 0;
-        AccessCheckResult? r = null;
-        var ended = Record.Exception(() => r = NpcAccessCheck.Run(input, new NpcAccessOptions
-            { Naming = use => { if (use.Contains(chair.Key.ToString(), StringComparison.Ordinal) && (thrown++ == 0 || !once)) throw new InvalidOperationException("the test's own fault."); } }));
-        Assert.True(thrown > 1, "the second walk named no reason, so nothing was compared");
-        if (once) { Assert.StartsWith("The NPC check's room table gives another answer than walking from every start.", ended?.Message); return; }
-        Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
-        Assert.Equal(chair.Key.ToString(), Assert.Single(r!.Uses, u => u.Outcome.Reason?.Code == NotAssessedCode.ReasonNotNamed).Use.Target);
-    }
-
     /// <summary>The same creature, where the setup without the mod still has the chair in that room but no longer lists it as a use there: the setup is then
     /// asked for whom the use speaks, and its answer, nobody, is an answer too.</summary>
     [Fact]
@@ -1397,21 +1246,7 @@ public class AccessSavedRunTests
         input = input with { Scenes = new ViewsAnswering(input.Scenes!, (_, method, _, ask) => ask() is var said && said is IReadOnlyList<AccessCandidateUse> uses
             ? uses.Select(u => AccessActors.IsToken(u.Use.ActorOrClass) ? u : u with { Actors = u.Actors?.Select(a => a with { KnownNpc = false, NotReadWhy = why }).ToList() }).ToList() : said) };
         var named = Assert.Single(NpcAccessCheck.Run(input).Uses, u => u.Use.Target == chair.Key.ToString() && !AccessActors.IsToken(u.Use.ActorOrClass));
-        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcKindUnread), (named.Outcome.Kind, named.Outcome.Reason?.Code));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcPresenceUnread), (named.Outcome.Kind, named.Outcome.Reason?.Code));
     }
 
-    /// <summary>A saved result is used only by a scan made the same way: one that looks past unmeasured head room never gets the answer of one that does not,
-    /// nor the other way round, and each finds its own again.</summary>
-    [Fact]
-    public void Looking_past_head_room_and_not_keep_their_saved_results_apart()
-    {
-        var (f, _, _, _) = ChairMovedToAnotherRoom();
-        using var _f = f;
-        using var store = new StoreDir();
-        var order = new[] { f.S.F.Master, f.Later, f.Sel };
-        Ran Scan(bool past) => Go(f.S, f.S.Input(Cal.Test, order) with { PastHeadRoom = past }, order, store,
-            i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"), _ => null);
-        string Say(Ran r) => $"{r.Of(f.DenKey).Reused} {r.Result.Configuration!.PastHeadRoom} {r.Fresh == AccessSavedRun.Answers(r.Result)}";
-        Assert.Equal(["False False True", "False True True", "True False True", "True True True"], new[] { false, true, false, true }.Select(p => Say(Scan(p))));
-    }
 }

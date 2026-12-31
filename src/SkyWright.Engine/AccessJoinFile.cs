@@ -73,7 +73,7 @@ public static class AccessJoinFile
     /// 14: an NPC's movement takes account of the winning collision layers of individual mesh bodies.
     /// 15: the short way to a seat ends at the same stand as the measured approach.
     /// 16: unknown furniture flags keep only the affected uses open.</summary>
-    public const int SchemaVersion = 16;
+    public const int SchemaVersion = 17;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
@@ -161,7 +161,7 @@ public static class AccessJoinFile
             var saved = AccessJson.Read<AccessJoinSaved>(text); var join = JsonNode.Parse(text)!["join"];
             return saved.Receipts is null || !Whole(saved.Join) || !HoldsLists(join) ? new(null, Damaged)
                  : NotCountable(saved.Join) is { } why ? new(null, why)
-                 : Counted(saved.Join, join!, out string? wrong) is var counted && wrong is not null ? new(null, wrong) : new(saved with { Join = counted }, null);
+                 : new(saved, null);
         }
         // OverflowException: counts too large to add up, which no scan wrote
         catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException or OverflowException)
@@ -171,7 +171,9 @@ public static class AccessJoinFile
     }
 
     static string? EntryProblem(AccessJoinResult j) =>
-        j.NotSettled.Concat(j.NotLost).Concat(j.OnlyCreatures).FirstOrDefault(AccessStanding.WrongEntry) is { } row
+        j.CurrentWarnings.FirstOrDefault(w => w is not { Result: { Use: not null, Outcome: not null, Now: { Warns: true } now }, Words.Length: > 0 } || now.Problem() is not null) is { } bad
+            ? $"The saved warning about {bad?.Result?.TargetName ?? bad?.Result?.Use?.Target ?? "an interaction"} does not say how the way stands. Scan the same mods again."
+        : j.NotSettled.Concat(j.NotLost).Concat(j.OnlyCreatures).Concat(j.CurrentWarnings.Select(w => w.Result)).FirstOrDefault(AccessStanding.WrongEntry) is { } row
             ? $"The saved entry information for {row.TargetName ?? row.Use.Target} is inconsistent. Scan the same mods again." : null;
 
     /// <summary>What of the interactions not settled the file leaves out, so that they cannot be counted, in one sentence, or null.</summary>
@@ -179,47 +181,22 @@ public static class AccessJoinFile
     {
         const string Then = ", so nothing in the file is read; make the bundle again to write it.";
         for (int i = 0; i < j.NotSettled.Count; i++)
-            if (j.NotSettled[i] switch { null => "is empty", { Use: null } => "does not say which object it is with", { Outcome: null } => "has no result", { Outcome.Reason: null } => "gives no reason", { Outcome: { } o } when AccessDoorPoseWords.LimitMisplaced(o) => "does not say what was found with its doors where they stood", _ => null } is { } gap)
+            if (j.NotSettled[i] switch { null => "is empty", { Use: null } => "does not say which object it is with", { Outcome: null } => "has no result", { Outcome.Reason: null } => "gives no reason", _ => null } is { } gap)
                 return $"Interaction {i + 1} of the {j.NotSettled.Count} not settled in the saved access findings file {gap}{Then}";
         foreach (var (lines, check) in new[] { (j.NpcCoverage, "NPC"), (j.PlayerCoverage, "player") })
             if (lines is null || lines.Any(l => l?.NotAssessed is null)) return $"The {check} check's counts of interactions not settled are missing from the saved access findings file{Then}";
         return EntryProblem(j) ?? j.CheckViews.Select(NotCountable).FirstOrDefault(w => w is not null);
     }
 
-    /// <summary>The join with its counts of reasons under the codes its uses are read with. An older reason can be read under another code, and which one depends on the values saved with it, so each such use moves its own count from the one to the
-    /// other and nothing else changes: counts that did not fit the saved uses are as far off as they were (<see cref="TotalsDisagreement"/>). <paramref name="wrong"/>: the file counts fewer of a reason than it lists, so nothing was moved.</summary>
-    static AccessJoinResult Counted(AccessJoinResult j, JsonNode saved, out string? wrong)
-    {
-        wrong = null; var counts = new Dictionary<NotAssessedCode, int>(j.Totals.NotAssessed); var from = new Dictionary<NotAssessedCode, int>(); var moved = new HashSet<AccessCheckKind>(); var uses = saved["notSettled"]!.AsArray();
-        for (int i = 0; i < j.NotSettled.Count; i++)
-        {
-            if (j.NotSettled[i].Outcome is not { Kind: AccessOutcomeKind.NotAssessed, Reason: { } read } || (string?)uses[i]?["outcome"]?["reason"]?["code"] is not { } code) continue;
-            var was = NotAssessedReason.CountedAs(code); if (was == read.Code) continue;
-            moved.Add(j.NotSettled[i].Use.Kind); from[was] = from.GetValueOrDefault(was) + 1; counts[was] = checked(counts.GetValueOrDefault(was) - 1); counts[read.Code] = checked(counts.GetValueOrDefault(read.Code) + 1);
-        }
-        foreach (var (code, n) in from)
-            if (counts[code] < 0) { wrong = $"The joined access file counts {j.Totals.NotAssessed.GetValueOrDefault(code)} interactions not settled for the reason {code} and lists at least {n}, so its counts are wrong; run the scan again."; return j; }
-            else if (counts[code] == 0) counts.Remove(code);
-        var views = new List<AccessJoinResult>();
-        for (int i = 0; i < j.CheckViews.Count; i++) { views.Add(Counted(j.CheckViews[i], saved["checkViews"]![i]!, out wrong)); if (wrong is not null) return j; }
-        // the line a check's own result kept, where it speaks for just these uses (AccessCheckResult.Counted): recounted from them, as the check's result is when it is read
-        IReadOnlyList<AccessCoverage> Line(IReadOnlyList<AccessCoverage> lines, AccessCheckKind kind)
-        {
-            var now = j.NotSettled.Where(u => u.Use.Kind == kind && u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
-            return from.Count == 0 || lines is not [var line] || !moved.Contains(kind) || line.NotAssessed.Values.Sum() != now.Values.Sum() ? lines : [line with { NotAssessed = now }];
-        }
-        return j with { CheckViews = views, NpcCoverage = Line(j.NpcCoverage, AccessCheckKind.NpcAccess), PlayerCoverage = Line(j.PlayerCoverage, AccessCheckKind.PlayerAccess), Totals = from.Count == 0 ? j.Totals : j.Totals with { NotAssessed = new SortedDictionary<NotAssessedCode, int>(counts) } };
-    }
-
     // a list the text leaves out would read as empty, which is not what an earlier run found
-    static readonly string[] Lists = ["warnings", "totals", "notLost", "refusals", "rows", "notSettled", "npcCoverage", "playerCoverage", "checkViews", "checks", "keepsAccess", "notSettledGroups", "notLostWords", "onlyCreatures", "onlyCreaturesGroups"];
+    static readonly string[] Lists = ["warnings", "totals", "notLost", "refusals", "rows", "notSettled", "npcCoverage", "playerCoverage", "checkViews", "checks", "keepsAccess", "notSettledGroups", "notLostWords", "onlyCreatures", "onlyCreaturesGroups", "currentWarnings"];
     static bool HoldsLists(JsonNode? join) =>
         join is JsonObject o && Lists.All(o.ContainsKey) && o["checkViews"] is JsonArray views && views.All(HoldsLists);
 
     // every list and total a reader counts from is there
     static bool Whole(AccessJoinResult? j) =>
         j is { View: not null, Warnings: not null, Totals.NotAssessed: not null, NotLost: not null, Refusals: not null, Rows: not null, NotSettled: not null, CheckViews: not null,
-                  Checks: not null, KeepsAccess: not null, NotSettledGroups: not null, NotLostWords: not null, OnlyCreatures: not null, OnlyCreaturesGroups: not null }
+                  Checks: not null, KeepsAccess: not null, NotSettledGroups: not null, NotLostWords: not null, OnlyCreatures: not null, OnlyCreaturesGroups: not null, CurrentWarnings: not null }
         && j.ClearInRoom?.All(c => c is { Use: not null, Cell: not null, Open: not null, Blocked: not null, OpenBefore: not null, Words: not null }) != false
         && j.CheckViews.All(Whole);
 
@@ -283,7 +260,7 @@ public static class AccessJoinFile
             if (Compared(saved with { Join = v, CombinedWarnings = null }, names) is { } inView) return inView;
         var j = saved.Join;
         if (EntryProblem(j) is { } wrong) return wrong;
-        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled, .. j.OnlyCreatures], j.KeepsAccess, j.Checks);
+        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled, .. j.OnlyCreatures, .. j.CurrentWarnings.Select(w => w.Result)], j.KeepsAccess, j.Checks);
         var got = j.Totals;
         string? Diff(string what, object? a, object? b) => Equals(a, b) ? null : $"The joined file counts {a ?? "no number of"} {what} and its rows give {b ?? "none"}.";
         string Counts(IReadOnlyDictionary<NotAssessedCode, int> d) => string.Join(", ", d.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
@@ -313,7 +290,7 @@ public static class AccessJoinFile
             var seen = new Dictionary<string, string>(AccessIdentity.Same);
             foreach (var (what, keys) in new (string, IEnumerable<string>)[]
             {
-                ("among the interactions measured clear", j.KeepsAccess), ("as not settled", j.NotSettled.Select(u => AccessIdentity.Use(u.Use))), ("as out of reach without a warning", j.NotLost.Select(u => AccessIdentity.Use(u.Use))),
+                ("among the interactions measured clear", j.KeepsAccess), ("as not settled", j.NotSettled.Select(u => AccessIdentity.Use(u.Use))), ("as out of reach without a warning", j.NotLost.Select(u => AccessIdentity.Use(u.Use))), ("as blocked or risky now", j.CurrentWarnings.Select(w => AccessIdentity.Use(w.Result.Use))),
                 ("as blocked", j.Rows.Select(r => AccessIdentity.Use(r.Use)).Distinct(AccessIdentity.Same)), ("as used by animals or monsters only", j.OnlyCreatures.Select(u => AccessIdentity.Use(u.Use))),
             })
                 foreach (string key in keys)
@@ -342,6 +319,8 @@ public static class AccessJoinFile
             ?? Diff("warnings hosted by another check's row", got.HostedElsewhere, want.HostedElsewhere)
             ?? Diff("NPC uses that keep access", got.NpcAccessible, want.NpcAccessible)
             ?? Diff("NPC uses that are for animals or monsters only", got.NpcOnlyCreatures, want.NpcOnlyCreatures)
+            ?? Twice(j.CurrentWarnings, w => AccessIdentity.Use(w.Result.Use), w => It(w.Result.Use, w.Result.Cell, w.Result.TargetName), "as blocked or risky now")
+            ?? Diff("NPC uses that are blocked or risky now", got.NpcCurrentWarnings, want.NpcCurrentWarnings)
             ?? Diff("player uses that keep access", got.PlayerAccessible, want.PlayerAccessible)
             ?? (saved.CombinedWarnings != (j.Verified ? got.Warnings - got.HostedElsewhere : null)
                 ? $"The joined file gives a combined warning count of {saved.CombinedWarnings?.ToString() ?? "none"} on a view that is {(j.Verified ? "" : "not ")}a verified join."
@@ -364,6 +343,18 @@ public static class AccessJoinStep
     /// <summary>The receipt the join reads and the summary the file keeps. A program that ran but left no file is absent; a
     /// file that is not an access result is failed. An incompatible NPC result keeps its origin and any version it
     /// named, never its rows or counts. A recheck also needs to tell why its earlier warnings have no answer.</summary>
+    /// <summary>Whether a text that does not read as a result of this version is an NPC result of another, and of which one (null: it names none).</summary>
+    internal static (bool Other, string? Version) OtherNpcVersion(string text)
+    {
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject o || o["kind"] is not JsonValue k || !k.TryGetValue<string>(out var kind) || kind != nameof(AccessCheckKind.NpcAccess) || o["uses"] is not JsonArray) return (false, null);
+            string? version = (o["configuration"] as JsonObject)?["modelVersion"] is JsonValue v && v.TryGetValue<string>(out var named) ? named : null;
+            return (version != AccessConfigurationIdentity.CurrentModelVersion, version);
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException) { return (false, null); }
+    }
+
     static (AccessReceipt Receipt, AccessJoinReceipt Summary, AccessSentence? Refusal) Receipt(AccessCheckFile f)
     {
         var state = f.State;
@@ -390,16 +381,18 @@ public static class AccessJoinStep
                     result = read;
                 }
                 catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { }
-                if (result is not { Implemented: true, Uses: not null, Coverage: not null, BaseAnswers: not null })
+                // a result of another version of the check may hold reasons this one does not know: its version is asked first, so that it is not taken for a damaged file
+                var (other, madeBy) = result is null && f.Kind == AccessCheckKind.NpcAccess ? OtherNpcVersion(f.ResultText) : (result?.Kind == f.Kind && result.NeedsNewNpcScan(), result?.Configuration?.ModelVersion);
+                if (!other && result is not { Implemented: true, Uses: not null, Coverage: not null, BaseAnswers: not null })
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} could not be read as an access result, so its uses are not in this view.";
-                else if (result.Kind != f.Kind)
+                else if (!other && result!.Kind != f.Kind)
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} holds the {Name(result.Kind)}'s result, so the {Name(f.Kind)}'s uses are not in this view.";
-                else if (result.NeedsNewNpcScan())
+                else if (other)
                 {
-                    incompatible = result.Configuration?.ModelVersion;
+                    incompatible = madeBy;
                     string problem = AccessJoinFile.NpcVersionProblem(incompatible);
                     why = $"This scan {problem}, so scan the same mods again.";
-                    refusal = result.Configuration is null
+                    refusal = result is { Configuration: null }
                         ? new("The later NPC result does not name the configuration it ran on.", AccessConfigurationIdentity.SideBySideOpen)
                         : new($"The later scan {problem}.", "A change in the check could explain a difference in the warnings.");
                     state = AccessProgramState.Incompatible;

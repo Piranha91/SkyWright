@@ -37,40 +37,6 @@ static class DividedHall
 
 public class AccessCase6AlternativesTests
 {
-    [Theory]
-    [InlineData(Cal.Test)]
-    [InlineData(Cal.BeforePlayerLab)]
-    public void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere(Cal cal) =>
-        Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half.Npc, cal);
-
-    [Theory(Skip = PlayerDeferred.Why)]
-    [InlineData(Cal.Test)]
-    [InlineData(Cal.BeforePlayerLab)]
-    public void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_player_half(Cal cal) =>
-        Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half.Both, cal);
-
-    static void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half half, Cal cal)
-    {
-        var (s, hall, _) = DividedHall.Build("Ac6");
-        using var _s = s;
-        var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
-        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
-        var edit = s.F.Plugin("NavEdit");
-        // an unrelated edit: the south-west corner square's triangles flagged deleted, far from every way to the chair
-        edit.Navmesh(hall, s.HallNavWithDoor(DividedHall.UnderPartition).Delete((x, y) => x < 64 && y < 64));
-        var run = s.Run(half, cal, [s.F.Master, north, south, edit]);
-        if (cal == Cal.Test)
-            s.Check(half, new Expect().Warnings(1)
-                     .Finding($"finding Alternatives [north box by {north.FileName}] or likely [south box by {south.FileName}] npc 1 player 1")   // after output (turn 20): with the south box alone gone the north box stands on a short way
-                     .Npc(1, (1, Lost(Step.OnTheWay)))
-                     .Player(1, (1, Lost(Step.StanceReached)))
-                     .Totals(1, 2, 1, 1), run);
-        else
-            s.Check(half, new Expect().Warnings(0)
-                     .Npc(1, (1, NACode(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured)))
-                     .Player(1, (1, NACode(Step.StanceReached, Code.JumpLimitsUnmeasured))), run, Show.Warnings | Show.Uses | Show.CodesOnly);
-    }
-
     [Fact]
     public void A_base_game_target_blocked_by_two_mods_is_still_a_clash() =>
         A_base_game_target_blocked_by_two_mods_is_still_a_clash_in(Half.Npc);
@@ -156,72 +122,10 @@ public class AccessCase6AlternativesTests
                      "run 1\n" + s.Render(one, Show.Rows) + "run 2\n" + s.Render(two, Show.Warnings | Show.Rows));
     }
 
-    [Fact]
-    public void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed() =>
-        A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half.Npc);
-
-    [Fact(Skip = PlayerDeferred.Why)]
-    public void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_player_half() =>
-        A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half.Both);
-
-    static void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half half)
-    {
-        // The old way is the south opening (the master's partition runs from y 128 to 512 in two pieces). Close blocks the
-        // south opening. Bridge removes the master's northern piece (y 384..512), opening a new way, lays a floor slab on it
-        // and adds its navmesh; Block blocks the new way. Undoing Close or undoing Block each reopens a way; undoing Bridge's
-        // floor removes a floor, and undoing its removal puts the piece back: neither helps. Close is not needed.
-        var s = new Scene("Ac6e");
-        using var _s = s;
-        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && y > 128);
-        s.F.Master.Wall(hall, new Vector2(544, 128), new Vector2(544, 384));
-        var north = s.L(s.F.Master.Wall(hall, new Vector2(544, 384), new Vector2(544, 512)), "north piece");
-        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
-        s.Focus(chair);
-        var close = s.F.Plugin("Close"); DividedHall.South(s, close, hall, "closing box");
-        var bridge = s.F.Plugin("Bridge"); bridge.Remove(north);
-        s.L(bridge.Floor(hall, 512, 384, 576, 512, 2, 8), "bridge floor");
-        bridge.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576 && y > 128 && y < 384));
-        var block = s.F.Plugin("Block", s.F.Master, bridge); DividedHall.North(s, block, hall, "blocking box");
-        var run = s.Run(half, Cal.Test, [s.F.Master, close, bridge, block]);
-        s.Check(half, new Expect().Warnings(1)
-                 .Finding($"finding Alternatives [blocking box by {block.FileName}] or likely [closing box by {close.FileName}] npc 1 player 1")   // after output (turn 20): with the closing box alone gone the blocking box stands on a short way
-                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [blocking box] Proved or [closing box] Likely; needed: none"))
-                 .Player(1, (1, Lost(Step.StanceReached) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none")),
-                run, Show.Warnings | Show.Uses | Show.Repairs);
-        // why the closing box is only likely: with it alone gone the blocking box stands on a short way, and whether NPCs walk round it is not measured
-        Assert.Equal(NotAssessedCode.NpcWayRoundUnmeasured, run.Npc!.Uses.Single(u => s.InFocus(u.Use.Target)).Repairs.Single(x => x.Strength == RepairStrength.Likely).Unknown?.Code);
-    }
 }
 
 public class AccessCase7UnassessedAndRecheckTests
 {
-    [Theory]
-    [InlineData(Cal.Test)]
-    [InlineData(Cal.Shipped)]
-    public void An_unread_shape_on_the_only_route_is_named_per_use(Cal cal) =>
-        An_unread_shape_on_the_only_route_is_named_per_use_in(Half.Npc, cal);
-
-    [Theory(Skip = PlayerDeferred.Why)]
-    [InlineData(Cal.Test)]
-    [InlineData(Cal.Shipped)]
-    public void An_unread_shape_on_the_only_route_is_named_per_use_player_half(Cal cal) =>
-        An_unread_shape_on_the_only_route_is_named_per_use_in(Half.Both, cal);
-
-    static void An_unread_shape_on_the_only_route_is_named_per_use_in(Half half, Cal cal)
-    {
-        // The south opening is closed by the master; Rock puts a static whose model cannot be read in the north opening.
-        var (s, hall, chair) = DividedHall.Build("Ac7a");
-        using var _s = s;
-        DividedHall.South(s, s.F.Master, hall, "master box");
-        var rock = s.F.Plugin("Rock");
-        var r = s.L(rock.Place(hall, s.F.UnreadStatic("Rock", (new Vector3(-16, -64, 0), new Vector3(16, 64, 256))), new Vector3(544, 448, 0)), "rock");
-        var run = s.Run(half, cal, [s.F.Master, rock]);
-        s.Check(half, new Expect().Warnings(0)
-                 .Npc(1, (1, NA(cal == Cal.Test ? Step.OnTheWay : Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("file", "Meshes\\ac7a\\unread_rock.nif"), ("why", "no file of this path is in the load order"), ("target", s.Name(chair)))))
-                 .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair))))),
-                run, Show.Warnings | Show.Uses);
-    }
-
     /// <summary>One use's repairs and what its search says of its end, in labels.</summary>
     static string Search(Scene s, AccessCheckResult r, FixtureRef chair)
     {

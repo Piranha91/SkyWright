@@ -99,7 +99,9 @@ public static class AccessRecheck
 
         var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words, sayWho, u => (afterUses.GetValueOrDefault(u), repairs.GetValueOrDefault(u)),
             k => afterResults.FirstOrDefault(r => r.Kind == k)?.SwitchesNotRead ?? [])).ToList();
-        return new AccessRecheckResult(rows, warnings) { Refusal = refusal, NotCompared = refusal is null ? null : Unused(npc, player), FixPlugins = fixPlugins ?? [], Members = before.Rows.Select(r => members[r.Identity]).ToList(), Unanswered = unanswered };
+        // a warning about how a way stands now is answered by how the same way stands in the later scan, and by nothing else
+        var current = before.CurrentWarnings.Select(w => words.CurrentAgain(w, afterUses.GetValueOrDefault(AccessIdentity.Use(w.Result.Use)), npc is null ? refusal?.Text ?? notUsed.GetValueOrDefault(AccessCheckKind.NpcAccess) ?? NotRun : null)).ToList();
+        return new AccessRecheckResult(rows, warnings) { Current = current, Refusal = refusal, NotCompared = refusal is null ? null : Unused(npc, player), FixPlugins = fixPlugins ?? [], Members = before.Rows.Select(r => members[r.Identity]).ToList(), Unanswered = unanswered };
     }
 
     /// <summary>The checks that gave a comparison no later result.</summary>
@@ -203,6 +205,9 @@ public static class AccessRecheck
     /// <summary>What a scan saved for a use it did not hold before the reason named only what is known.</summary>
     const string GuessedMissing = "This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned.";
 
+    /// <summary>Why a later answer without a readable state of its own clears nothing.</summary>
+    public const string StateUnread = "The later scan does not say how the way stands now, which does not show that it was cleared.";
+
     public const string UseMissing = "The later scan has no result for this use, which does not show that its way was cleared.",
                         OtherPackage = "It lists this interaction's NPC at the same object under a different package.",
                         NotRun = "This check was not run again.", OpenNotKnown = "The way was measured open, and whether that object stands in it is not known.", AnswerUnread = "This run's own answer for the use holds no result that can be read.";
@@ -218,7 +223,7 @@ public static class AccessRecheck
         var o = now.Outcome;
         if (o.Kind == AccessOutcomeKind.Accessible && unknown is not null) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, $"{NotKnown}its way was measured open, and an object that may close it may be there. {unknown}");
         if (o.Kind == AccessOutcomeKind.Accessible) return Said(LikelyAgain.Open, UseStatus.WorksAgain, "No longer lost: its way was measured open. Which change had closed it was never confirmed.");
-        if (o.Kind == AccessOutcomeKind.NotAssessed) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + (AccessDoorPoseWords.WhyNot(o) ?? "it was not settled."));
+        if (o.Kind == AccessOutcomeKind.NotAssessed) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + ((o.Kind == AccessOutcomeKind.NotAssessed ? o.Reason?.Sentence : null) ?? "it was not settled."));
         // the object itself changed, as for a use with a proved cause: that says nothing of what had closed its way
         if (Changed(row, now, words) is { } changed) return Said(LikelyAgain.Gone, UseStatus.NoLongerPresent, NeverConfirmed) with { UseWhy = changed };
         if (!AccessCauses.IsLoss(now))
@@ -255,6 +260,10 @@ public static class AccessRecheck
         // the object itself changed: no change is credited with clearing the way
         if (Changed(row, now, words) is { } changed)
             return new(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, changed) { LastFailingStep = row.Outcome.Step };
+        // an NPC's way is open again only where the later scan judged it clear: a way that is risky, or whose state is not there to read, shows no repair
+        if (row.Use.Kind == AccessCheckKind.NpcAccess && !NpcAccessNow.ProvesClear(now.Now) && (o.Kind == AccessOutcomeKind.Accessible || now.Now?.State == NpcAccessState.PotentiallyProblematic))
+            return new(look.Gone is not null ? CauseStatus.Cleared : CauseStatus.NotMeasured, UseStatus.NotMeasured, now.Now?.State == NpcAccessState.PotentiallyProblematic ? $"It is not blocked any more, and may still be a problem: {now.Now.Words}" : StateUnread)
+            { CauseWhy = look.Gone, Navmesh = look.Gone is null ? null : look.Navmesh, LastFailingStep = row.Outcome.Step };
         string? looked = look.Unknown ?? (look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.") ?? look.NotShown;
         // an object that may stand there is not in the way that was measured, so that way shows nothing of it
         if (o.Kind == AccessOutcomeKind.Accessible)
@@ -265,7 +274,7 @@ public static class AccessRecheck
         // the row says the same whoever asks; a warning puts the step in the modder's words (AccessWords.Member)
         string stops = $"it now stops at {o.Step}";
         RowStatus As(CauseStatus cause, string? why = null) =>
-            new(cause, works ? UseStatus.WorksAgain : settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured, works ? null : settled ? stops : AccessDoorPoseWords.WhyNot(o) ?? "The scan gives no reason why the use was not measured.")
+            new(cause, works ? UseStatus.WorksAgain : settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured, works ? null : settled ? stops : (o.Kind == AccessOutcomeKind.NotAssessed ? o.Reason?.Sentence : null) ?? "The scan gives no reason why the use was not measured.")
             { LastFailingStep = settled && cause != CauseStatus.NotMeasured ? o.Step : row.Outcome.Step, CauseWhy = why };
         bool known = row.Cause != AccessIdentity.UnknownCause;
         var (blocks, likely) = settled && found is not null ? AccessCauses.Standing(found, row.Use.Target, known ? row.Cause : null) : (false, null);
@@ -421,7 +430,9 @@ public static class AccessRecheck
         // a cause that was only ever likely is not what the warning named, but for changes proved only together, which have no other rows
         var single = members.Where(r => !joint.ContainsKey(AccessIdentity.Use(r.Use))).ToList(); if (single.Any(r => r.Likely is null)) single.RemoveAll(r => r.Likely is not null);
         var named = members.Where(r => single.Contains(r) || joint.ContainsKey(AccessIdentity.Use(r.Use))).ToList();
-        bool cleared = members.Count > 0 && joint.Values.All(j => j.Cleared) && single.All(r => rows.TryGetValue(r.Identity, out var s) && s.Cause == CauseStatus.Cleared);
+        bool cleared = members.Count > 0 && joint.Values.All(j => j.Cleared) && single.All(r => rows.TryGetValue(r.Identity, out var s) && s.Cause == CauseStatus.Cleared)
+            // and every NPC of it gets there: a change that is gone from a way still stopped or risky has cleared nothing for a modder
+            && members.Where(r => r.Use.Kind == AccessCheckKind.NpcAccess).All(r => NpcAccessNow.ProvesClear(later(AccessIdentity.Use(r.Use)).Now?.Now));
         // a use's state: the worst of its rows' use states (still out of reach, then not measured, no longer present, works again)
         var byUse = members.GroupBy(r => AccessIdentity.Use(r.Use), AccessIdentity.Same)
                            .Select(g => g.Select(r => (r.Identity, Row: r, Use: g.Key, State: rows.TryGetValue(r.Identity, out var s) ? s.Use : UseStatus.NotMeasured))

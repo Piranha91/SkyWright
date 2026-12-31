@@ -53,16 +53,6 @@ public class AccessS2DoorTriangleTests
     }
 
     [Fact]
-    public void A_wall_that_leaves_a_way_round_to_the_doors_side_of_the_triangle_keeps_the_door_reachable()
-    {
-        var (s, _, door, order) = Hall("Ad18c", 320);
-        using var _s = s;
-        // the body gets there; the wall stands on the guest's straight way, so whether an NPC takes the way round is not said
-        Assert.Equal("Accessible", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order), new NpcAccessOptions { WaysRound = false }), door));
-        Assert.Equal("NotAssessed at OnTheWay (NpcWayRoundUnmeasured)", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order)), door));
-    }
-
-    [Fact]
     public void A_door_triangle_with_no_place_to_stand_is_not_settled_and_no_other_place_is_taken()
     {
         // a plugin's navmesh for the hall whose door triangle is a sliver west of the hall, too thin to hold a raster place

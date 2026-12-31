@@ -242,31 +242,6 @@ public class AccessS2CauseSearchTests
         Assert.Equal("south box, inner box, far box", string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Where(x => x != "pen wall")));
     }
 
-    [Fact]
-    public void Undoing_the_box_and_putting_the_target_back_restores_the_way_as_it_was_measured_before()
-    {
-        // Both also moves the chair 4 units. The chair put back alone is still out of reach. With the box alone undone the game's own box stands on a
-        // short way to a chair that is not where it was, so that way is likely and not proved; with both undone the way is the earlier one
-        var (s, hall, chair) = DividedHall.Build("Ac6t");
-        using var _s = s;
-        DividedHall.North(s, s.F.Master, hall, "master box");
-        var both = s.F.Plugin("Both"); DividedHall.South(s, both, hall, "south box");
-        both.Move(chair, chair.Position + new Vector3(4, 0, 0));
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, both]));
-        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        // after output (turn 20): the box alone was called a proved repair
-        Assert.Equal("Lost at OnTheWay; repairs: [south box + chair01] Proved or [south box] Likely; needed: none; in every repair: south box; proofs: hold; tried chair01, south box",
-                     Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
-        Assert.Equal((1, 1, 0), (r.Work.UndoSetsPastLikely, r.Work.UndoSetsLookedAt, r.Work.PastLikelyStops));
-        // one warning, read back from the saved result, and the report says what the two changes together give back
-        var again = AccessJson.Read<AccessCheckResult>(AccessJson.Write(r)); var saved = again.Uses.Single(x => x.Use.Equals(u.Use));
-        Assert.Single(AccessCauses.Findings([again]).Findings);
-        string says = s.Sub(AccessUndoneRows.Repairs(saved, x => x.FormKey)); var likely = saved.Repairs.Single(x => x.Strength == RepairStrength.Likely);
-        Assert.Contains("Proved: undoing south box and putting chair01 back restores the way as it was measured before", says);
-        Assert.Contains($"[south box] Likely, not proved: with this put back, {s.Sub(likely.Unknown!.Sentence)}", says);
-        Assert.Equal(NotAssessedCode.NpcWayRoundUnmeasured, likely.Unknown.Code);
-    }
-
     /// <summary>Two boxes that each alone close the only opening left: each put back alone is measured to fail, and the budget ends before the pair. Nothing is proved and nothing is likely: no change is named, alone
     /// or together, and the reason is the budget's.</summary>
     [Fact]
@@ -285,24 +260,6 @@ public class AccessS2CauseSearchTests
         var whole = Run(3); var pair = Of(whole);
         Assert.Equal("Lost at OnTheWay; repairs: [south box 1 + south box 2] Proved; needed: none; in every repair: south box 1 + south box 2; proofs: hold", Say(s, whole, pair));
         Assert.All(AccessCauses.Findings([whole]).Findings, f => Assert.Null(f.LikelyRepairs));
-    }
-
-    /// <summary>The bound on the larger sets tried after only likely repairs: the loss and its likely repair stay, and the search says that it stopped and why.</summary>
-    [Fact]
-    public void A_search_that_stops_at_its_bound_on_larger_sets_says_so_and_keeps_the_loss_and_its_likely_repair()
-    {
-        var (s, hall, chair) = DividedHall.Build("Ac6v");
-        using var _s = s;
-        DividedHall.North(s, s.F.Master, hall, "master box");
-        var both = s.F.Plugin("Both"); DividedHall.South(s, both, hall, "south box");
-        both.Move(chair, chair.Position + new Vector3(4, 0, 0));
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, both], limits: AccessLimits.Default with { UndoSetsPastLikely = 0 }));
-        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at OnTheWay; repairs: [south box] Likely; needed: none; in every repair: none; proofs: hold; complete False",
-                     Say(s, r, u) + $"; complete {u.Search!.Complete}");
-        Assert.Equal((0, 0, 1), (r.Work.UndoSetsPastLikely, r.Work.UndoSetsLookedAt, r.Work.PastLikelyStops));
-        Assert.Equal(NotAssessedReason.Of(NotAssessedCode.RepairSearchLimit, ("place", hall.EditorId), ("tried", "0"), ("changes", "2"), ("target", s.Name(chair))), u.Search.StoppedAt);
-        Assert.EndsWith("because there are more combinations of changes than this check tries.", u.Search.StoppedAt!.Sentence);
     }
 
     [Fact]

@@ -44,7 +44,12 @@ public sealed partial class Scene : IDisposable
     FixtureOrder? _order;
 
     readonly string _prefix;
-    public Scene(string prefix = "Ax", string? masterName = null) { _prefix = prefix; F = new AccessFixture(prefix, masterName); }
+    public Scene(string prefix = "Ax", string? masterName = null) 
+    {
+        _prefix = prefix; F = new AccessFixture(prefix, masterName);
+        // every load order of the game has playable adults, and the check measures against the tallest of them
+        F.Master.Mod.Races.Add(new Mutagen.Bethesda.Skyrim.Race(new FormKey(F.Master.Key, 0xFA0), AccessFixture.Rel) { EditorID = "TestAdultRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1, 1), Flags = Mutagen.Bethesda.Skyrim.Race.Flag.Playable });
+    }
 
     public FixtureRef L(FixtureRef r, string label) { _labels[r.Key.ToString()] = label; return r; }
     public FormKey L(FormKey k, string label) { _labels[k.ToString()] = label; return k; }
@@ -205,7 +210,7 @@ public sealed partial class Scene : IDisposable
         var selected = Selected(order);
         return new AccessCheckInput(Order.Of([.. order]), Calibration(cal, testFile), Reader, table, sha, setup ?? Ordinary,
                                     limits ?? AccessLimits.Default, null, baseResult)
-        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected, table), CompareWalks = true };
+        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected, table) };
     }
 
     /// <summary>The mods a fixture run evaluates: every plugin of the order but the fixture's master, an in-place selection.</summary>
@@ -451,9 +456,6 @@ public static class Say
     public static string NA(AccessStep step, NotAssessedCode code, params (string, string)[] values) =>
         $"NotAssessed at {step}: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
 
-    /// <summary>The calibration's own sentence for a row it holds open, as the reason carries it.</summary>
-    public static (string, string)[] Held(Cal cal, string row) => NotAssessedReason.HeldOpen(Scene.Calibration(cal).ForVerdict(row));
-
     public static string Also(NotAssessedCode code, params (string, string)[] values) =>
         $"; also withheld: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
 
@@ -563,4 +565,16 @@ public class AnsweringView : System.Reflection.DispatchProxy
         try { return method.Invoke(_view, args); }
         catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException!).Throw(); throw; }
     });
+}
+
+/// <summary>A plain room of 384 by 256 units with navmesh over it and a floor slab whose top is at z 0.</summary>
+public static class PlainRoom
+{
+    public static FixtureRoom Build(Scene s, string name)
+    {
+        var room = s.L(s.F.Room(name));
+        s.L(s.F.Master.Floor(room, 0, 0, 384, 256), "floor");
+        s.F.Master.Navmesh(room, NavShape.Grid(0, 0, 384, 256, 0));
+        return room;
+    }
 }

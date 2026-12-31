@@ -36,10 +36,16 @@ public class NpcAccessEvaluatorTests
         public FixtureRef Put(FormKey what, float x, float y, float z = 0) => F.Master.Place(_room, what, At(x, y, z), Turn(0));
         public void InnerDoor(float x, float y) => F.Master.Place(_room, F.InteriorDoorBase, At(x, y, 0), Turn(MathF.PI / 2));
         public void Locked(float x, float y) { Box(x, y - 178, 0, 16, 260, 256); Box(x, y + 178, 0, 16, 260, 256); F.Master.DoorOf(_room, F.InteriorDoorBase, At(x, y, 0), Turn(MathF.PI / 2), level: Mutagen.Bethesda.Skyrim.LockLevel.Expert); }
+        static List<AccessTriangle> Solid((Vector3 Min, Vector3 Max) b)
+        {
+            Vector3 V(int i) => new((i & 1) == 0 ? b.Min.X : b.Max.X, (i & 2) == 0 ? b.Min.Y : b.Max.Y, (i & 4) == 0 ? b.Min.Z : b.Max.Z);
+            int[] q = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5];
+            return Enumerable.Range(0, 12).Select(i => new AccessTriangle(V(q[3 * i]), V(q[3 * i + 1]), V(q[3 * i + 2]), AccessFixture.Static)).ToList();
+        }
         /// <summary>A door that stands open in one of two places, and it is not known in which: boxes in the hall's own measures.</summary>
         public void Swings((Vector3 Min, Vector3 Max) one, (Vector3 Min, Vector3 Max) other)
         {
-            var mesh = new FixtureMesh([], []) { Triangles = AccessDoorPoseTests.Box(one).Select(t => new FixtureTriangle(t.A, t.B, t.C, t.Layer)).ToList(), DoorPoses = () => new(null, AccessDoorPoseTests.Box(one), AccessDoorPoseTests.Box(other), AccessDoorPoseTests.Box(one), AccessDoorPoseTests.Box(one)) };
+            var mesh = new FixtureMesh([], []) { Triangles = Solid(one).Select(t => new FixtureTriangle(t.A, t.B, t.C, t.Layer)).ToList(), DoorPoses = () => new(null, Solid(one), Solid(other), Solid(one), Solid(one)) };
             F.Master.DoorOf(_room, F.DoorWith("Swing" + ++_swings, mesh), At(0, 0, 0), Turn(0), startsOpen: true);
         }
         int _swings;
@@ -253,6 +259,8 @@ public class NpcAccessEvaluatorTests
     public void A_break_in_the_navmesh_is_told_apart_from_a_solid()
     {
         using (var h = new Hall(omit: (x, _) => x is > 448 and < 512)) Is(PotentiallyProblematic, NpcAccessReason.NavmeshGap, h.Ask());
+        // the room's own side walls stand at both ends of the break
+        using (var h = new Hall(omit: (x, _) => x is > 448 and < 512)) { h.Box(512, 0, 0, 1024, 16, 256); h.Box(512, 512, 0, 1024, 16, 256); Is(PotentiallyProblematic, NpcAccessReason.NavmeshGap, h.Ask()); }
         using (var h = new Hall()) { h.Nav.UnlinkAt(512, vertical: true); Is(PotentiallyProblematic, NpcAccessReason.NavmeshGap, h.Ask()); }
         using (var h = new Hall(omit: (x, _) => x is > 448 and < 512)) { h.Box(480, 256, 0, 32, 600, 256); Is(Blocked, NpcAccessReason.NoLinkedWay, h.Ask()); }
     }
@@ -512,6 +520,12 @@ public class NpcAccessEvaluatorTests
         using (var h = new Hall(door: false)) Is(NotAssessed, NpcAccessReason.NoStart, h.Ask());
         using (var h = new Hall { NoNavmesh = true }) Is(NotAssessed, NpcAccessReason.NoNavmesh, h.Ask());
         using (var h = new Hall()) { h.Put(h.F.UnreadStatic("Lost", (new(-64, -300, 0), new(64, 300, 256))), 480, 256); var r = h.Ask(); Is(NotAssessed, NpcAccessReason.ShapeUnread, r); Assert.Contains("could not be read", r.Missing); }
+        // its size is counted from where it stands, wherever the room lies
+        foreach (var shift in new Vector3[] { default, new(3000, -2000, 400) })
+        {
+            using (var h = new Hall(0.6f, shift)) { h.Put(h.F.UnreadStatic("Lost", (new(-20, -300, 0), new(20, 300, 256))), 600, 256); Is(NotAssessed, NpcAccessReason.ShapeUnread, h.Ask()); }
+            using (var h = new Hall(0.6f, shift)) { h.Put(h.F.UnreadStatic("Lost", (new(-20, -60, 0), new(20, 60, 256))), 600, 460); Is(Accessible, NpcAccessReason.Clear, h.Ask()); }
+        }
     }
 
     [Fact]

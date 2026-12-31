@@ -73,7 +73,7 @@ public class AccessNamedWalkJoinTests
     {
         const string start = "DragonBridgePenitusOculatusOutpost"; var names = new AccessNames(new Dictionary<string, AccessNamed> { [Inn] = new("Four Shields Tavern", null), [Alone] = new(null, "SweepIdleMarker"), ["044051:Skyrim.esm"] = new("Gaius Maro", "GaiusMaro"), ["013A7B:Skyrim.esm"] = new("Penitus Oculatus Outpost", start) });
         var maro = new AccessNamedElsewhere("044051:Skyrim.esm", "GaiusMaro (044050:Skyrim.esm)", "idle", Alone, start + " (013A7B:Skyrim.esm)", true, null, AccessOutcomeKind.NotAssessed,
-            NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", "GaiusMaro (044050:Skyrim.esm)"), ("start", start), ("target", $"SweepIdleMarker ({Alone})")));
+            NotAssessedReason.Of(NotAssessedCode.NpcPresenceUnread, ("target", $"SweepIdleMarker ({Alone})"), ("why", $"whether GaiusMaro (044050:Skyrim.esm) is in {start} could not be read")));
         Assert.Equal([$"{Alone} 1/0/0: {InThisRoom}Gaius Maro owns SweepIdleMarker. The walk of Gaius Maro from Penitus Oculatus Outpost is not assessed: Gaius Maro is placed in Penitus Oculatus Outpost and is switched off there when the room loads, so there is no walk to SweepIdleMarker to measure yet. "
             + "Whether Gaius Maro gets to SweepIdleMarker depends on what switches Gaius Maro on later, such as a quest or a script, and where Gaius Maro stands then."], Listed(AccessJoinStep.Make(File(Of(InRoom(Alone, maro))), NoPlayer, [], names)));
     }
@@ -319,8 +319,8 @@ public class AccessNamedWalkJoinTests
     const string FarmHouse = "Lylvieve Family's House", TheFarm = "013A7E:Skyrim.esm";
     static AccessNames WithTheFarm(bool named) => new(new Dictionary<string, AccessNamed> { [Inn] = new("Four Shields Tavern", null), ["026F13:Skyrim.esm"] = new("Julienne Lylvieve", null), [Alone] = new(null, "SweepIdleMarker"), ["013DD2:Skyrim.esm"] = new("Wooden Door", null),
         [TheFarm] = new(named ? FarmHouse : null, "DragonBridgeFarm") });
-    static NotAssessedReason Outdoors(string place) => NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("object", "FarmhouseLDoor01 (013DD2:Skyrim.esm)"), ("place", place), ("target", $"SweepIdleMarker ({Alone})"));
-    static readonly NotAssessedReason SwitchedOff = NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", "JulienneLylvieve (026F13:Skyrim.esm)"), ("start", "DragonBridgeFarm"), ("target", $"SweepIdleMarker ({Alone})"));
+    static NotAssessedReason Outdoors(string place) => NotAssessedReason.Of(NotAssessedCode.NpcLinksUnread, ("target", $"SweepIdleMarker ({Alone})"), ("why", $"where the door of {place} leads could not be read"));
+    static readonly NotAssessedReason SwitchedOff = NotAssessedReason.Of(NotAssessedCode.NpcPresenceUnread, ("target", $"SweepIdleMarker ({Alone})"), ("why", "whether JulienneLylvieve (026F13:Skyrim.esm) is in DragonBridgeFarm could not be read"));
     static AccessCheckResult OneWalk(string startsIn, NotAssessedReason why) => Of(InRoom(Alone, Julienne(Alone) with { StartsIn = startsIn, Why = why }));
 
     /// <summary>The room a named NPC starts in has one name in the sentences about its walk: the scan's, where the reason speaks of the very room the start was saved with. Another room, a start saved without its room and a room without a name keep the editor id.</summary>

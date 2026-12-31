@@ -54,20 +54,10 @@ using SkyWright.RunLog;
 //              Each plugin file's reading is saved there too (DIR/plugins, by the file's SHA-256, its name and the reading), so a
 //              later scan parses only plugins whose bytes changed; it implies --setups shared
 //   --saved-verify  with --saved-results: judge every room afresh and say whether each result is byte-equal to the saved one
-//   --no-room-table  answer each use by walking from every start instead of from its room's table (the same answers, slower)
-//   --compare-walks  do both for every use of the run and stop where any answer differs; not with --budget, --saved-results,
-//              --inputs-only or --rooms-only, which would leave uses out of the comparison
-//   --look-past-head-room  look for other obstacles beyond unmeasured head room: walk a use that stops only there once more with the head
-//              room left aside, and say what else stops it; it settles no use and names no repair (off unless given; about twice the work
-//              in a room of such uses)
 //   --base FILE  the npc-access.json of an earlier run: the result also answers each row of it (still blocks, no longer there, or not
 //              known and why), from the rooms judged now and those whose saved result is used
 //   --fix-plugin NAME  (repeatable, with --base) a plugin file added or taken away as the fix since that run; any other difference
 //              between the two selections refuses the comparison
-//   --input-shares  also count, per judged room, the walking-ground samples whose surroundings differ between the setups
-//   --every-room-outdoors  weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to
-//              the target: the slow run the narrowed one is compared with; it may leave a use open that the check settles, so it does
-//              not go with --saved-results (nor does --no-room-table)
 //   --memory-at TEXT[,TEXT]  measurement only: write live managed size beside private memory before and after each use whose text holds
 //              one of these, when the check ends and around the save; the answers stay the same, the run gets slower
 //   --diagnostic-calibration  allow --calibration to be a test file; every page of the run is labelled "diagnostic: test calibration"
@@ -90,14 +80,6 @@ using SkyWright.RunLog;
 //   writes undo.md in --output: the lost uses of the named rooms with what the cause search found, and the seconds each setup with
 //   changes put back took (AccessUndoRun); --saved-results names the folder whose saved plugin readings are used
 //
-// usage: npcaccessprobe --end-states --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]
-//                       [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]
-//   writes uses.tsv, walks.tsv, starts.tsv, named-ways.tsv and rooms.tsv in --output: every NPC use of the rooms in the one state it ends in, what
-//   ended its walk and what stands at a blocked start (AccessEndStatesRun); the same folder given again goes on with the rooms missing
-//
-// usage: npcaccessprobe --one-way-links, with the same arguments: writes one-way-links.tsv and .txt and one-way-{rooms,places,needs}.tsv, the navmesh links with no
-//   return link by plugin and room, and the uses that need one (AccessOneWayLinksRun)
-//
 // usage: npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE
 //   writes the arm-orders file of an in-place evaluation already on disk (its entry and its candidates folder)
 // Reads the instance, the game and the plugins; writes only into --output, which must lie outside the instance and the game.
@@ -111,9 +93,6 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
     Console.WriteLine("npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]");
     Console.WriteLine("npcaccessprobe --open-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]");
     Console.WriteLine("npcaccessprobe --undo-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR (--cells A,B | --cells-file FILE) [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]");
-    Console.WriteLine("npcaccessprobe --end-states --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]");
-    Console.WriteLine("npcaccessprobe --one-way-links --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--saved-results DIR]");
-    Console.WriteLine("npcaccessprobe --diagnostic-rooms --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR --primitive-solidity FILE [--rooms-file FILE] [--saved-results DIR]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
@@ -121,7 +100,7 @@ try
 {
     if (args[0] == "--diagnostic-rooms") return NpcDiagnosticRun.Run(args);
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, undoCost = false, endStates = false, oneWay = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
+    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, undoCost = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
     var extra = new HashSet<string>(StringComparer.Ordinal); var fixes = new List<string>();
     for (int i = 0; i < args.Length; i++)
     {
@@ -131,14 +110,12 @@ try
         if (flag == "--rooms-to-judge") { rooms = true; continue; }
         if (flag == "--open-cost") { openCost = true; continue; }
         if (flag == "--undo-cost") { undoCost = true; continue; }
-        if (flag == "--end-states") { endStates = true; continue; }
-        if (flag == "--one-way-links") { oneWay = true; continue; }
         if (flag == "--write-arm-orders") { writeArms = true; continue; }
         if (flag == "--no-motion-cache") { noCache = true; continue; }
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag == "--inputs-only") { inputsOnly = true; continue; }
         if (flag == "--saved-verify") { savedVerify = true; continue; }
-        if (flag is "--no-room-table" or "--input-shares" or "--compare-walks" or "--diagnostic-calibration" or "--every-room-outdoors" or "--look-past-head-room") { extra.Add(flag); continue; }
+        if (flag is "--diagnostic-calibration") { extra.Add(flag); continue; }
         if (flag == "--fix-plugin" && i + 1 < args.Length && !args[i + 1].StartsWith("--")) { fixes.Add(args[++i]); continue; }
         if (flag == "--evaluated-rooms") { evaluated = true; continue; }
         if (flag == "--screen-coverage") { coverage = true; continue; }
@@ -149,7 +126,7 @@ try
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
     string Need(string key) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v
-        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : openCost ? "open-cost" : undoCost ? "undo-cost" : endStates ? "end-states" : oneWay ? "one-way-links" : "census")} run.");
+        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : openCost ? "open-cost" : undoCost ? "undo-cost" : "census")} run.");
     if (fixes.Count > 0 && !values.ContainsKey("--base")) throw new InvalidDataException("--fix-plugin names a plugin added or taken away as the fix since an earlier run, so it needs --base with that run's npc-access.json.");
     if (values.ContainsKey("--base") && (!check || inputsOnly || roomsOnly || coverage)) throw new InvalidDataException("--base answers an earlier result from this run's own, so it goes with --check and without --inputs-only, --rooms-only and --screen-coverage.");
     if (writeArms)
@@ -161,9 +138,9 @@ try
         Console.WriteLine($"npcaccessprobe: wrote {outFile}: {ao.Previous.Arm} -> {ao.Candidate.Arm}, {ao.Selection.Count} selected mods");
         return 0;
     }
-    if ((check ? 1 : 0) + (census ? 1 : 0) + (rooms ? 1 : 0) + (openCost ? 1 : 0) + (undoCost ? 1 : 0) + (endStates ? 1 : 0) + (oneWay ? 1 : 0) > 1)
-        throw new InvalidDataException("--check, --census, --rooms-to-judge, --open-cost, --undo-cost, --end-states and --one-way-links are separate runs; give one of them.");
-    if (!census && !check && !rooms && !openCost && !undoCost && !endStates && !oneWay) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
+    if ((check ? 1 : 0) + (census ? 1 : 0) + (rooms ? 1 : 0) + (openCost ? 1 : 0) + (undoCost ? 1 : 0) > 1)
+        throw new InvalidDataException("--check, --census, --rooms-to-judge, --open-cost and --undo-cost are separate runs; give one of them.");
+    if (!census && !check && !rooms && !openCost && !undoCost) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
     string instance = Path.GetFullPath(Need("--instance")), game = Path.GetFullPath(Need("--game")), profile = Need("--profile");
     string output = Path.GetFullPath(Need("--output"));
     var folders = Mo2Instance.Folders(instance);
@@ -236,37 +213,14 @@ try
         Console.WriteLine($"npcaccessprobe: {said}; {Path.Combine(output, "undo.md")}");
         return 0;
     }
-    if (endStates || oneWay)
-    {
-        string? readings = values.TryGetValue("--saved-results", out var rd) ? Path.GetFullPath(rd) : null;
-        if (readings is not null && OutputFolderPolicy.ReadOnlyWorkRefusal(readings, layout) is { } readingsRefusal) throw new InvalidDataException(readingsRefusal);
-        string data = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "Data"));
-        Directory.CreateDirectory(output);
-        var ends = new AccessEndStatesRun.Input(Need("--arm-orders"), instance, profile, game, output, values.GetValueOrDefault("--calibration") ?? Path.Combine(data, AccessCalibration.FileName),
-                                                values.GetValueOrDefault("--primitive-solidity") ?? Path.Combine(data, "primitive-solidity.json"), cells, readings,
-                                                Seconds("--budget") is { } most ? TimeSpan.FromSeconds(most) : null);
-        Console.WriteLine($"npcaccessprobe: {(oneWay ? AccessOneWayLinksRun.Run(ends, Console.WriteLine) : AccessEndStatesRun.Run(ends, Console.WriteLine))}");
-        return 0;
-    }
     if (!check && (values.ContainsKey("--heartbeat") || values.ContainsKey("--budget"))) throw new InvalidDataException("--heartbeat and --budget go with --check; leave them out of this run.");
     if (extra.Count > 0 && !check) throw new InvalidDataException($"{extra.First()} goes with --check; leave it out of this run.");
-    if (extra.Contains("--compare-walks") && extra.Contains("--no-room-table")) throw new InvalidDataException("--compare-walks compares the room table with the walks, so it cannot go with --no-room-table; leave one out.");
-    // a comparison that covers no use, or some of them, is not given as one
-    if (extra.Contains("--compare-walks"))
-    {
-        if (values.ContainsKey("--budget")) throw new InvalidDataException("--compare-walks compares nothing in a run that may stop at a budget; leave out --budget.");
-        if (values.ContainsKey("--saved-results")) throw new InvalidDataException("--compare-walks compares only what this run checks, and a saved result is not checked; leave out --saved-results.");
-        if (inputsOnly || roomsOnly) throw new InvalidDataException($"--compare-walks compares the answers of a check, and {(inputsOnly ? "--inputs-only" : "--rooms-only")} runs none; leave out one of them.");
-    }
     string setups = values.GetValueOrDefault("--setups") ?? (values.ContainsKey("--saved-results") ? "shared" : "separate");
     if (setups is not ("separate" or "shared")) throw new InvalidDataException($"--setups takes separate or shared, not '{setups}'.");
     if (!check && values.ContainsKey("--setups")) throw new InvalidDataException("--setups goes with --check; leave it out of this run.");
     string? savedDir = values.TryGetValue("--saved-results", out var sd) ? Path.GetFullPath(sd) : null;
     if (!check && savedDir is not null || inputsOnly && savedDir is not null) throw new InvalidDataException("--saved-results goes with --check and not with --inputs-only; leave it out of this run.");
     if (savedDir is not null && setups == "separate") throw new InvalidDataException("--saved-results saves each plugin's reading once for every setup, so it goes with --setups shared; leave out --setups separate.");
-    // a run that weighs or walks otherwise than the check does may say otherwise, and a saved result does not say which run it is of
-    if (savedDir is not null && (extra.Contains("--every-room-outdoors") ? "--every-room-outdoors" : extra.Contains("--no-room-table") ? "--no-room-table" : null) is { } compared)
-        throw new InvalidDataException($"{compared} is a run the check's answers are compared with, so it neither uses nor saves results; leave out --saved-results.");
     if (savedVerify && savedDir is null) throw new InvalidDataException("--saved-verify compares with saved results; name their folder with --saved-results.");
     if (savedDir is not null && OutputFolderPolicy.ReadOnlyWorkRefusal(savedDir, layout) is { } savedRefusal) throw new InvalidDataException(savedRefusal);
     if (check)
@@ -282,9 +236,8 @@ try
                                         { HeartbeatInterval = TimeSpan.FromSeconds(Seconds("--heartbeat") ?? 10), Budget = Seconds("--budget") is { } b ? TimeSpan.FromSeconds(b) : null,
                                           SharedReads = setups == "shared", SavedResults = savedDir, SavedVerify = savedVerify,
                                           Evaluated = evaluated, Screen = screen, RoomsOnly = roomsOnly, ScreenCoverage = coverage,
-                                          RoomTable = !extra.Contains("--no-room-table"), InputShares = extra.Contains("--input-shares"), EveryRoomOutdoors = extra.Contains("--every-room-outdoors"),
                                           MemoryAt = values.GetValueOrDefault("--memory-at")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-                                          CompareWalks = extra.Contains("--compare-walks"), PastHeadRoom = extra.Contains("--look-past-head-room"), Base = values.TryGetValue("--base", out var earlier) ? Path.GetFullPath(earlier) : null, FixPlugins = fixes, Diagnostic = extra.Contains("--diagnostic-calibration") },
+                                          Base = values.TryGetValue("--base", out var earlier) ? Path.GetFullPath(earlier) : null, FixPlugins = fixes, Diagnostic = extra.Contains("--diagnostic-calibration") },
                                         Console.WriteLine);
         if (coverage) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses; {sum.Seconds:0.0} s; {Path.Combine(output, "screen-coverage.md")}"); return 0; }
         if (roomsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses in the rooms selected for the check, and none was checked; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "footprint.md")}"); return 0; }

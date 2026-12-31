@@ -75,7 +75,7 @@ public class AccessMemberTests
         Assert.Equal((CauseStatus.Cleared, UseStatus.StillOutOfReach), (s.Cause, s.Use));
         Assert.Equal((AccessMemberState.StillBlocked, "The earlier change no longer blocks Noble Chair in Dengeir's Hall, but another one does: "
                       + "There is no room left for NPCs to stand where they step up to Noble Chair in Dengeir's Hall."), (m.State, m.Words));
-        Assert.True(w.Cleared);
+        Assert.False(w.Cleared);   // no NPC gets there yet
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public class AccessMemberTests
     [Fact]
     public void The_later_scans_reason_calls_an_npc_without_a_name_an_npc()
     {
-        var why = NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", "000B09:Walls.esp"), ("mod", "Walls.esp"), ("depth", "65"), ("target", "NobleChair01 (000A01:Chairs.esp)"), ("actor", "000801:CbaMaster.esm"));
+        var why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", "NobleChair01 (000A01:Chairs.esp)"), ("why", "the model of 000B09:Walls.esp could not be read"));
         var (m, _, _) = Recheck(Npcs().Add(Chair, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, why), []).Accessible(Bench));
         Assert.Contains("An object from More Walls from Walls.esp, about 65 units deep, stands across", m.Words);
         Assert.Contains("Whether it stops an NPC from CbaMaster.esm depends on how the game moves a body of that race and sex", m.Words);
@@ -233,8 +233,7 @@ public class AccessMemberTests
     {
         var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null) });
         AccessUse one = Npc("000A01") with { ActorOrClass = "000E01:People.esp" }, two = one with { ActorOrClass = "000E02:People.esp", Target = "000A01:" + plugin };
-        AccessUseResult Open(AccessUse u) => new(u, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured,
-            ("object", "a beam"), ("height", "368"), ("mod", "Skyrim.esm"), ("target", "Noble Chair"), ("actor", "Guard"), (NotAssessedReason.ChosenPart, nameof(AccessNpcGround.HeadRoomChoice.OnlyHeadRoom)))), [], [], [], null, "test", []);
+        AccessUseResult Open(AccessUse u) => new(u, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", "Noble Chair"), ("why", "the model of a beam could not be read"))), [], [], [], null, "test", []);
         var j = AccessJoin.Join(Receipt(Npcs().Use(Open(one)).Use(Open(two)).Build()), Receipt(Players().Build()), [], names);
         var group = Assert.Single(j.NotSettledGroups); Assert.Equal(2, group.Uses.Count);
         Assert.StartsWith("Object: Noble Chair in Dengeir's Hall (reference 00000A01 in ", AccessObjects.NotSettled(j, group, names));

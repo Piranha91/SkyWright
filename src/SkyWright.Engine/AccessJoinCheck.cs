@@ -36,10 +36,10 @@ public static class AccessJoinCheck
     static readonly HashSet<string> Sentences = new(StringComparer.Ordinal)
     {
         "countLabel", "otherChecksRows", "receipts.why", "comparedRows.why", "comparedRows.title",
-        "view.view", "view.refusals", "view.withoutNumber", "view.words", "view.notLostWords.words", "view.clearInRoom.words",
+        "view.view", "view.refusals", "view.withoutNumber", "view.words", "view.notLostWords.words", "view.clearInRoom.words", "view.currentWarnings.words",
         "view.warnings.words", "view.warnings.hostTitle", "view.warnings.notCompared.why", "view.warnings.notCompared.title", "view.warnings.seeAlso.sentence", "view.warnings.impacts.words", "view.warnings.impacts.notTried",
         "view.rows.words", "view.rows.unusable",
-        "recheck.refusal", "recheck.unansweredSaid", "recheck.rows.useWhy", "recheck.rows.causeWhy", "recheck.rows.units.why", "recheck.members.words", "recheck.members.reference", "recheck.warnings.words",
+        "recheck.refusal", "recheck.unansweredSaid", "recheck.rows.useWhy", "recheck.rows.causeWhy", "recheck.rows.units.why", "recheck.members.words", "recheck.members.reference", "recheck.warnings.words", "recheck.current.words",
     };
 
     // told apart below: a version may divide the interactions otherwise and count an older reason under its own code

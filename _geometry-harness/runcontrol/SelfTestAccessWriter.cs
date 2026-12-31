@@ -38,41 +38,20 @@ internal static partial class SelfTestAccessJoin
 
     static string? Passes(Bundle b) => b.Defects() is { Count: > 0 } found ? "the verifier found: " + string.Join("; ", found) : null;
 
-    static JsonObject Line(int judged, string code, int open) => new() { ["population"] = "hall", ["judged"] = judged, ["notAssessed"] = new JsonObject { [code] = open }, ["setAside"] = new JsonObject() };
-
-    /// <summary>An older version's NPC result: two chairs left open behind a solid whose width it saved as 0, which this version reads under another reason; its one line of counts as given.</summary>
-    static string OldResult(int judged = 0, string code = "NpcWallUnmeasured", int open = 2)
+    /// <summary>A result with two chairs that were not judged.</summary>
+    static string Open()
     {
-        AccessUseResult Open(string id) => new(Chair(AccessCheckKind.NpcAccess, id), "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
-            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", id + ":Chairs.esp"), ("width", "64"), ("place", "the doorway"))), [], [], [], null, "self-test", []);
-        var n = JsonNode.Parse(AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [Open("000A01"), Open("000A02")], [], [])))!;
-        foreach (var u in n["uses"]!.AsArray()) SetReason(u!);
-        n["coverage"] = new JsonArray(Line(judged, code, open));
-        return n.ToJsonString();
+        AccessUseResult Chair2(string id) => NotJudged(Accessible(Chair(AccessCheckKind.NpcAccess, id))) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
+            NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", id + ":Chairs.esp"), ("why", "the model of the doorway holds no collision that can be read"))) };
+        AccessUseResult[] uses = [Chair2("000A01"), Chair2("000A02")];
+        return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), uses, [AccessStanding.Coverage(uses)], []));
     }
 
-    static void SetReason(JsonNode use)
+    /// <summary>A result with one chair whose way is risky with the mods and without them.</summary>
+    static string Risky()
     {
-        var r = use["outcome"]!["reason"]!;
-        r["code"] = "NpcWallUnmeasured"; r["parts"] = new JsonObject { ["target"] = use["use"]!["target"]!.ToString(), ["object"] = "Shelf", ["mod"] = "A.esp", ["width"] = "0" };
-    }
-
-    /// <summary>The joined file as the older version saved it beside that result: its own code in the uses, the counts and the group.</summary>
-    static void AsOlder(Bundle b, JsonObject line)
-    {
-        Edit(b, AccessJoinBundle.FileRel, n =>
-        {
-            foreach (var v in n["join"]!["checkViews"]!.AsArray().Prepend(n["join"]))
-            {
-                var open = v!["notSettled"]!.AsArray(); if (open.Count == 0) continue;
-                foreach (var u in open) SetReason(u!);
-                v["totals"]!["notAssessed"] = new JsonObject { ["NpcWallUnmeasured"] = 2 };
-                v["npcCoverage"] = new JsonArray(line.DeepClone());
-                var g = v["notSettledGroups"]!.AsArray(); while (g.Count > 1) g.RemoveAt(1);
-                g[0]!["code"] = "NpcWallUnmeasured"; g[0]!["shared"] = "Shelf"; g[0]!["uses"] = new JsonArray([.. open.Select(u => (JsonNode)AccessIdentity.Use(AccessJson.Read<AccessUse>(u!["use"]!.ToJsonString())!)!)]);
-            }
-        });
-        WrittenBy(b, "unknown");
+        var chair = Standing(Accessible(Chair(AccessCheckKind.NpcAccess, "000A01")), NpcAccessReason.WayRound, NpcAccessReason.WayRound) with { Outcome = new AccessOutcome(AccessOutcomeKind.NoLoss, AccessStep.OnTheWay) };
+        return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [chair], [AccessStanding.Coverage([chair])], []));
     }
 
     static void WriterCases(Action<string, Func<string?>> test)
@@ -124,35 +103,28 @@ internal static partial class SelfTestAccessJoin
             return null;
         });
 
-        test("access join W5: an older pair whose reasons this version reads under another code is what the results give", () =>
+        test("access join W5: a check's result with a reason this version does not know is not read, and asks for a fresh scan", () =>
         {
-            using var b = Joined(OldResult()); AsOlder(b, Line(0, "NpcWallUnmeasured", 2));
-            return Passes(b);
+            using var b = Joined(Open()); string rel = AccessJoinBundle.FileOf(b.D, AccessCheckKind.NpcAccess)!.ResultPath!, path = PyPath.Join(b.D, rel);
+            File.WriteAllText(path, File.ReadAllText(path).Replace("NpcShapeUnread", "NpcWallUnmeasured", StringComparison.Ordinal));
+            return Finds(b, "access-join-receipts");
         });
 
-        const string notItsOwn = "the joined file's counts of the NPC check are not those of the check's own result";
-        test("access join W6: a wrong distribution of reasons with the right sum in an older joined file is found before the counts are read", () =>
+        test("access join W6: a way that is risky with the mods and without them is saved as a warning about now, with no loss and no mod named", () =>
         {
-            using var b = Joined(OldResult()); AsOlder(b, Line(0, "SearchLimit", 2));
-            return Finds(b, notItsOwn);
+            using var b = Joined(Risky()); if (Passes(b) is { } wrong) return wrong;
+            var j = AccessJoinFile.Read(b.Joined).Saved!.Join;
+            return Require(j is { Warnings.Count: 0, Rows.Count: 0, NotLost.Count: 0, Totals: { LostUses: 0, NpcCurrentWarnings: 1 }, CurrentWarnings: [{ Result: { Now.State: NpcAccessState.PotentiallyProblematic, UndoneNow: null } }] }, "the joined file does not hold the one warning about now");
         });
 
-        test("access join W7: so is one in a view of a join that was refused", () =>
+        test("access join W7: a joined file that loses that warning, or its count, is a defect", () =>
         {
-            using var b = Joined(OldResult(), Player("000A02"), "inputs-2"); AsOlder(b, Line(0, "SearchLimit", 2));
-            return Finds(b, notItsOwn);
-        });
-
-        test("access join W8: so is one in the check's own result", () =>
-        {
-            using var b = Joined(OldResult(code: "SearchLimit")); AsOlder(b, Line(0, "SearchLimit", 2));
-            return Finds(b, "the NPC check's own result counts the interactions not settled as SearchLimit 2 and lists NpcWallUnmeasured 2");
-        });
-
-        test("access join W9: an interaction not settled that the result and the joined file both count as judged is found", () =>
-        {
-            using var b = Joined(OldResult(judged: 1, open: 1)); AsOlder(b, Line(1, "NpcWallUnmeasured", 1));
-            return Finds(b, "the NPC check's own result counts the interactions not settled as NpcWallUnmeasured 1 and lists NpcWallUnmeasured 2");
+            foreach (var how in new Action<JsonNode>[] { n => n["join"]!["currentWarnings"] = new JsonArray(), n => n["join"]!["totals"]!["npcCurrentWarnings"] = 0, n => n["join"]!.AsObject().Remove("currentWarnings") })
+            {
+                using var b = Joined(Risky()); Edit(b, AccessJoinBundle.FileRel, how);
+                if (Finds(b, "access-join") is { } passed) return passed;
+            }
+            return null;
         });
 
         test("access join W10: a joined file beside a result that cannot be read is a defect", () =>
@@ -172,14 +144,14 @@ internal static partial class SelfTestAccessJoin
             return Finds(b, "access-join-writer");
         });
 
-        string[] notKept = ["walkedPastHeadRoom", "targetName", "placeName", "notTraced", "namedElsewhere", "covers", "speaksForNotRead", "deadNotJudged"];
+        string[] notKept = ["targetName", "placeName", "notTraced", "namedElsewhere", "covers", "speaksForNotRead", "deadNotJudged"];
         static void Without(JsonNode? of, IEnumerable<string> names) { if (of is JsonObject o) foreach (string n in names) o.Remove(n); }
 
         test("access join W15: a file this version wrote lacks nothing that it writes, whatever the check's own result lacks", () =>
         {
             foreach (string name in notKept)
             {
-                var n = JsonNode.Parse(OldResult())!; foreach (var u in n["uses"]!.AsArray()) Without(u, notKept);
+                var n = JsonNode.Parse(Open())!; foreach (var u in n["uses"]!.AsArray()) Without(u, notKept);
                 using var b = Joined(n.ToJsonString()); bool there = false;
                 Edit(b, AccessJoinBundle.FileRel, f => there = f["join"]!["notSettled"]![0]!.AsObject().Remove(name));
                 if (!there) return $"this version's joined file does not write {name}";
@@ -194,7 +166,7 @@ internal static partial class SelfTestAccessJoin
             AccessUseResult Beside(string id, AccessNamedElsewhere walk) => Accessible(Chair(AccessCheckKind.NpcAccess, id)) with { NamedElsewhere = [walk], SpeaksFor = 1, SpeaksForNotRead = 0, ReachedFrom = [new(AccessStartKind.PlacedActor, "000C09:Base.esm")] };
             AccessNamedElsewhere Of(string id, string name, AccessOutcomeKind outcome, NotAssessedReason? why) => new("000E01:People.esp", name, "sit", id + ":Chairs.esp", "Cellar", true, null, outcome, why);
             return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [Accessible(Chair(AccessCheckKind.NpcAccess, "000A01")),
-                Beside("000A02", Of("000A02", "Olga", AccessOutcomeKind.NotAssessed, NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("object", "FrontDoor"), ("place", "Cellar"), ("target", "000A02:Chairs.esp")))),
+                Beside("000A02", Of("000A02", "Olga", AccessOutcomeKind.NotAssessed, NotAssessedReason.Of(NotAssessedCode.NpcLinksUnread, ("target", "000A02:Chairs.esp"), ("why", "the front door leads nowhere")))),
                 Beside("000A03", Of("000A03", "Bjorn", AccessOutcomeKind.Lost, null))], [], []));
         }
 
@@ -223,8 +195,8 @@ internal static partial class SelfTestAccessJoin
         static string Twice()
         {
             static NotAssessedReason Why(NotAssessedCode code, params (string, string)[] parts) => NotAssessedReason.Of(code, [("target", "000A02:Chairs.esp"), .. parts]);
-            var use = Accessible(Chair(AccessCheckKind.NpcAccess, "000A02")) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, Why(NotAssessedCode.NpcGapUnmeasured, ("width", "64"), ("place", "the doorway")))
-                { AlsoWithheldBy = [new AccessWithheld(AccessStep.WalkingGroundAtUsePoint, Why(NotAssessedCode.NpcUsePointOffWalkingGround, ("place", "Cellar")))] } };
+            var use = NotJudged(Accessible(Chair(AccessCheckKind.NpcAccess, "000A02"))) with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, Why(NotAssessedCode.NpcShapeUnread, ("why", "the model of the doorway holds no collision that can be read")))
+                { AlsoWithheldBy = [new AccessWithheld(AccessStep.WalkingGroundAtUsePoint, Why(NotAssessedCode.NpcHeightsUnread, ("why", "no plugin holds the race")))] } };
             return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [Accessible(Chair(AccessCheckKind.NpcAccess, "000A01")), use], [], []));
         }
         const string OneReason = "1 NPC interaction could not be settled, for 1 reason listed with it.", MainReason = "1 NPC interaction could not be settled, for 1 main reason listed with it. Any further reason is listed with its object.";
@@ -239,7 +211,7 @@ internal static partial class SelfTestAccessJoin
                 if (found.Count > 0 || answer?.Join is not { } join) return "the verifier found: " + string.Join("; ", found);
                 var r = AccessJoinBundle.Results(b.D, join.Shown, null)!; var open = Ev.Items(r.Get("open")).Select(x => Ev.Str(x)!).ToList(); var limits = Ev.Items(r.Get("limits")).Select(x => Ev.Str(x)!).ToList();
                 return Require(open.Count == 3 && open[1].StartsWith("Object: ", StringComparison.Ordinal) && open[2].StartsWith("Also not settled for ", StringComparison.Ordinal) && open[2].Contains("(reference 00000A02", StringComparison.Ordinal)
-                               && open[2].Contains(" with no navmesh near its height, in Cellar. ", StringComparison.Ordinal), "what is open is listed as: " + string.Join(" / ", open))
+                               && open[2].Contains("no plugin holds the race", StringComparison.Ordinal), "what is open is listed as: " + string.Join(" / ", open))
                     ?? Require(limits.Contains(MainReason), "the counts are: " + string.Join(" / ", limits));
             });
 
@@ -338,7 +310,7 @@ internal static partial class SelfTestAccessJoin
             ("with one chair's row about another chair", twoChairs, Repaired(("000A01", []), ("000A02", [Crate]), ("000A03", [])), n => RowOf(n, "000A02", Crate)["use"]!["target"] = Chair(AccessCheckKind.NpcAccess, "000A03").Target),
             ("with a row that no longer names the other change it was proved with", twoChanges, StillOut(AccessStep.SweepIntoSeat), n => RowOf(n, "000A01", Crate)["otherUnits"] = new JsonArray()),
             ("with one chair's proved change called only likely", twoChairs, oneAgain,
-                n => RowOf(n, "000A02", Crate)["likely"] = JsonNode.Parse(AccessJson.Write(NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "000A02:Chairs.esp"), ("width", "64"), ("place", "the doorway"))))),
+                n => RowOf(n, "000A02", Crate)["likely"] = JsonNode.Parse(AccessJson.Write(NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", "000A02:Chairs.esp"), ("why", "the model of the doorway holds no collision that can be read"))))),
             ("with a row that ends at an earlier step", oneChair, StillOut(Lost(Chair(AccessCheckKind.NpcAccess, "000A01")).Outcome.Step), n => RowOf(n, "000A01", Crate)["outcome"]!["step"] = "Start"),
             (NullChanges, twoChairs, oneAgain, n => RowOf(n, "000A02", Crate)["otherUnits"] = null),
             ("without one of the two causes of its one chair", twoCauses, twoCauses, n => n["join"]!["rows"]!.AsArray().Remove(RowOf(n, "000A01", Barrel))),
@@ -570,7 +542,7 @@ internal static partial class SelfTestAccessJoin
         var repairs = units.Select(u => strength == RepairStrength.Proved
             ? new AccessRepair(key, MovementSetup.OrdinaryName, AccessStep.Completion, [u], strength, Measured(AccessPass.Strict, AccessStep.Completion, u), [none])
             : new AccessRepair(key, MovementSetup.OrdinaryName, AccessStep.Completion, [u], strength, Measured(AccessPass.Generous, AccessStep.Completion, u), [none],
-            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", use.Target), ("width", "64"), ("place", "the doorway")), Measured(AccessPass.Strict, AccessStep.Start, u))).ToList();
+            NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", use.Target), ("why", "the model of the doorway holds no collision that can be read")), Measured(AccessPass.Strict, AccessStep.Start, u))).ToList();
         return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config, [Lost(use) with { Repairs = repairs, Search = new RepairSearch(true, repairs.Count, null, []) }], [], []) { Measurements = table, SwitchesNotRead = [] });
     }
 }

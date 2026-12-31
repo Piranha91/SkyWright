@@ -102,7 +102,7 @@ sealed class ResultBuilder
                 r = new AccessRepair(key, Setup, AccessStep.Completion, units, RepairStrength.Proved, M(key, AccessPass.Strict, AccessStep.Completion, units).Id, subsets);
             else
                 r = new AccessRepair(key, Setup, AccessStep.Completion, units, RepairStrength.Likely, M(key, AccessPass.Generous, AccessStep.Completion, units).Id, subsets,
-                                     NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", use.Target), ("width", "64"), ("place", "Hall")),
+                                     NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", use.Target), ("why", "the model of the doorway in Hall holds no collision that can be read")),
                                      M(key, AccessPass.Strict, AccessStep.Start, units).Id);
             if (rep.BrokenProof) r = r with { ProperSubsets = [] };
             built.Add(r with { Restores = rep.Restores ?? [] });
@@ -125,10 +125,10 @@ sealed class ResultBuilder
 
     public ResultBuilder NotAssessedAt(AccessUse use, AccessStep step) =>
         Use(new AccessUseResult(use, "000C01:Chairs.esp",
-            new AccessOutcome(AccessOutcomeKind.NotAssessed, step, NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", use.Target), ("width", "64"), ("place", "Hall"))),
+            new AccessOutcome(AccessOutcomeKind.NotAssessed, step, NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", use.Target), ("why", "the model of the doorway in Hall holds no collision that can be read"))),
             [], [], [], null, "test", []));
 
-    public AccessCheckResult Build() => new(_kind, true, _cfg, _uses.ToList(), [], []) { Measurements = _m.Values.ToList(), SwitchesNotRead = [] };
+    public AccessCheckResult Build() => new(_kind, true, _cfg, _uses.Select(NpcStands.Of).ToList(), [], []) { Measurements = _m.Values.ToList(), SwitchesNotRead = [] };
 
     public AccessCheckResult Build(IEnumerable<AccessRow> baseAnswers) => Build() with { BaseAnswers = baseAnswers.ToList() };
 

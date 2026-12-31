@@ -82,7 +82,7 @@ public sealed class FixtureArmView : IAccessArmView
         if (said.Kind != AccessSpokenForKind.Npc) return said.ForCheck();
         bool unread = _scene.HeightFactor(npc) is null;
         var (race, own, body) = npc is { } k && _scene.Bodies.TryGetValue(k, out var b) ? b : (SkyWright.Engine.Tests.Access.Acceptance.Scene.DefaultHeightFactor, 1f, AccessNpcBodyKind.Adult);
-        var (kin, kinName, sex) = npc is { } kk && _scene.Races.TryGetValue(kk, out var of) ? of : (AccessNpcBody.Standard.Race!.Value, AccessNpcBody.Standard.RaceName!, AccessNpcBody.Standard.Sex!.Value);
+        var (kin, kinName, sex) = npc is { } kk && _scene.Races.TryGetValue(kk, out var of) ? of : (FormKey.Factory("013746:Skyrim.esm"), "NordRace", AccessNpcSex.Male);
         return new AccessUseActor(r.Ref.FormKey, Name(r.Ref.FormKey), unread ? null : race, unread ? null : own, r.Ref.Scale, tie)
         { Race = kin, RaceName = kinName, Sex = sex, Body = body, NotReadWhy = unread ? "the test scene leaves its height unread" : null };
     }

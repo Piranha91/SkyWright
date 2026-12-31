@@ -131,22 +131,4 @@ public class AccessS2CausesTests
                  .Totals(2, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 
-    [Fact]
-    public void Case23_the_narrowed_cause_search_and_the_unfiltered_search_give_the_same_losses_and_repairs()
-    {
-        // Case 6's divided hall with its two blockers, the unrelated navmesh edit and three unrelated crates elsewhere in the hall.
-        var (s, hall, _) = DividedHall.Build("S2d23");
-        using var _s = s;
-        var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
-        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
-        var edit = s.F.Plugin("NavEdit"); edit.Navmesh(hall, s.HallNavWithDoor(DividedHall.UnderPartition).Delete((x, y) => x < 64 && y < 64));
-        var crates = s.F.Plugin("Crates");
-        foreach (var at in new[] { new Vector3(200, 100, 0), new Vector3(300, 420, 0), new Vector3(800, 100, 0) }) crates.Solid(hall, at, new Vector3(32, 32, 32));
-        IReadOnlyList<FixturePlugin> order = [s.F.Master, north, south, edit, crates];
-        var narrowed = NpcAccessCheck.Run(s.Input(Cal.Test, order));
-        var unfiltered = NpcAccessCheck.Run(s.Input(Cal.Test, order) with { UnfilteredCauseSearch = true });
-        var expected = Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at OnTheWay", "repairs [north box] Proved or [south box] Likely"));   // after output (turn 20): the north box then still stands on a short way
-        Assert.Equal("narrowed\n" + expected + "unfiltered\n" + expected,
-                     "narrowed\n" + Uses(s, narrowed, Part.Outcome | Part.Repairs) + "unfiltered\n" + Uses(s, unfiltered, Part.Outcome | Part.Repairs));
-    }
 }

@@ -488,6 +488,13 @@ public sealed class AccessReadArmView : IAccessArmView
         : DoorView(FormKey.Factory(cell)).Refs.Select(r => r.Ref.Teleport is { } tp ? CellOf(tp.Door) ?? (_read.LastOf(tp.Door) is null ? $"beyond {r.Ref.FormKey}" : null) : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
 
     public AccessAtLoad? AtLoad(FormKey reference) => _read.AtLoad(reference);
+    public bool IsPlaceMarker(FormKey reference) => _read.IsPlaceMarker(reference);
+    public IReadOnlyList<FormKey> SwitchesOf(FormKey reference)
+    {
+        var chain = new List<FormKey>();
+        for (var k = _read.EnableParentOf(reference); k is { } at && at != reference && !chain.Contains(at); k = _read.EnableParentOf(at)) chain.Add(at);
+        return chain;
+    }
 
     public AccessUnreadSwitch? SwitchUnread(FormKey reference) => _read.SwitchUnread(reference);
 

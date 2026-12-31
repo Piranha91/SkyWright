@@ -106,17 +106,4 @@ public sealed class AccessSetupOpenFailureTests : IDisposable
         NothingIsHeld("after a run that was stopped");
     }
 
-    /// <summary>The same for the opening that --end-states and --one-way-links share.</summary>
-    [Fact]
-    public void An_end_states_run_whose_combined_setup_cannot_be_read_leaves_no_plugin_open()
-    {
-        CutOff();
-        var input = new npcaccessprobe::AccessEndStatesRun.Input(Path.Combine(_dir, "arm-orders.json"), Instance, Profile, Game, Path.Combine(_dir, "out"), "",
-                                                            Path.Combine(Contracts.AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"), null, null, null);
-        var ex = Record.Exception(() => npcaccessprobe::AccessEndStatesRun.Open(input, _ => { }));
-        Assert.IsType<InvalidDataException>(ex);
-        Assert.StartsWith("The combined setup could not be read (its plugins could not be read (", ex.Message);
-        Assert.DoesNotContain("could not be resolved", ex.Message);
-        NothingIsHeld("after the run's opening failed");
-    }
 }

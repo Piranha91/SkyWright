@@ -107,28 +107,6 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
-    public void A_body_may_have_a_strict_end_of_its_own_that_no_other_body_reads()
-    {
-        (string, int)[] two = [("V4H1", 2), ("V4H2", 2)];
-        var cal = ReadOrFail(WithOwnStrict(131, (131, 4, 4, two)));
-        AccessBand Band(AccessActorScope b) => cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(b, Pace: AccessPace.Walk)).Band;
-        AccessWalkAnswer At(AccessActorScope b, float u) => cal.WalkFor(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(b, Pace: AccessPace.Walk, Value: u)).Walk;
-        Assert.Equal(new AccessBand(128, false, 131, true), Band(OwnHeight13));
-        Assert.Equal(new AccessBand(128, false, 136, true), Band(LadderNpc));
-        Assert.Equal(new AccessBand(128, false, 136, true), cal.Entry(AccessBehaviours.NpcHeadRoom).Band);
-        Assert.Equal([AccessWalkAnswer.Blocked, AccessWalkAnswer.Open, AccessWalkAnswer.Clear, AccessWalkAnswer.Clear], new[] { 128, 130.9f, 131, 136 }.Select(u => At(OwnHeight13, u)));
-        Assert.Equal([AccessWalkAnswer.Blocked, AccessWalkAnswer.Open, AccessWalkAnswer.Open, AccessWalkAnswer.Clear], new[] { 128, 131, 135.9f, 136 }.Select(u => At(LadderNpc, u)));
-        // at another pace the end is open for this body like any other
-        Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(OwnHeight13, Pace: AccessPace.Run)).Band.Strict);
-        // two NPCs of one use: the end that holds for both, whichever is named first
-        AccessUseActor Of(AccessActorScope b) => new(Mutagen.Bethesda.Plugins.FormKey.Null, "guest", b.RaceHeight, b.OwnHeight, b.PlacedScale, AccessActorTie.Named) { Race = b.Race, Sex = b.Sex };
-        foreach (var (who, strict) in new (AccessActorScope[], float)[] { ([OwnHeight13], 131), ([LadderNpc], 136), ([OwnHeight13, LadderNpc], 136), ([LadderNpc, OwnHeight13], 136) })
-            Assert.Equal(new AccessBand(128, false, strict, true), AccessNpcBody.HeadRoomSpeaksFor(cal, who.Select(Of).ToList()).Band.Band);
-        // no end stated: the row's own
-        Assert.Equal(new AccessBand(128, false, 136, true), ReadOrFail(WithOwnStrict(null, (131, 4, 4, two))).ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(OwnHeight13, Pace: AccessPace.Walk)).Band);
-    }
-
-    [Fact]
     public void A_strict_end_of_a_bodys_own_that_its_counts_do_not_carry_is_refused()
     {
         (string, int)[] two = [("V4H1", 2), ("V4H2", 2)];

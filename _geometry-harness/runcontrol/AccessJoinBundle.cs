@@ -115,6 +115,7 @@ public static class AccessJoinBundle
         foreach (var j in refused ? saved.Join.CheckViews : [saved.Join])
         {
             if (refused) Say(limits, j.Words?.Warnings);
+            Say(limits, AccessWords.CurrentCount(j.CurrentWarnings.Count));
             Say(limits, j.Words?.KeepAccess);
             foreach (var limit in j.Words?.Claims ?? []) Say(limits, limit);
             Say(limits, j.Words?.NotSettled);
@@ -123,6 +124,7 @@ public static class AccessJoinBundle
             foreach (var w in j.Warnings)
                 Say(found, $"{w.Words?.Title ?? w.FindingId} {w.Words?.Repair} {string.Join(" ", w.Impacts.Select(i => i.Words?.Now).OfType<string>().Distinct(StringComparer.Ordinal))}".TrimEnd());
             foreach (var r in j.Rows) Say(found, r.FindingId is null ? r.Words?.Now : null);
+            foreach (var w in j.CurrentWarnings) Say(found, AccessObjects.Current(w, names));
             foreach (var text in AccessObjects.NotLost(j, names).OrderBy(x => x.Key, StringComparer.Ordinal)) Say(found, text.Value);
             foreach (var c in j.ClearInRoom ?? []) Say(c.IsOpen ? open : found, AccessObjects.InRoomOnly(c, names));
             foreach (var g in j.NotSettledGroups) { Say(open, g.Words.Text); foreach (var under in AccessObjects.Under(j, g, names)) Say(open, under); }
@@ -447,7 +449,7 @@ public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
         {
             files["recheck"] = Checked(r.Path);
             var names = AccessNamesFile.In(dir);   // read once for all the lines
-            var said = new PyDict { ["lines"] = r.Remade is { } made ? AccessObjects.AnsweredWarnings(made.Recheck).Select(w => (object?)w.Words).Concat(AccessObjects.Answered(made.Recheck).Select(m => (object?)AccessObjects.Rechecked(m, names))).Concat(new object?[] { AccessObjects.NothingToCompare(made.Recheck) }.Where(x => x != null)).ToList() : new List<object?>() };
+            var said = new PyDict { ["lines"] = r.Remade is { } made ? AccessObjects.AnsweredWarnings(made.Recheck).Select(w => (object?)w.Words).Concat(AccessObjects.Answered(made.Recheck).Select(m => (object?)AccessObjects.Rechecked(m, names))).Concat(AccessObjects.CurrentAgain(made.Recheck, names)).Concat(new object?[] { AccessObjects.NothingToCompare(made.Recheck) }.Where(x => x != null)).ToList() : new List<object?>() };
             if (r.Remade == null) said["notChecked"] = r.Notice;
             else
             {

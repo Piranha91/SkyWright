@@ -16,9 +16,9 @@ public sealed class AccessSecondReasonLinesTests
         ["000A03:Chairs.esp"] = new(null, "BrowseIdleMarker"), ["000A04:Chairs.esp"] = new("Bed", "CommonBed01"), ["000A05:Chairs.esp"] = new("Throne", null), ["000A06:Chairs.esp"] = new("Bed", "CommonBedDouble01"),
     });
 
-    static NotAssessedReason Gap(string id) => NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", $"{id}:Chairs.esp"), ("width", "64"), ("place", "the doorway"));
-    static NotAssessedReason Sides(string id, string sides) => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", $"CommonBed ({id}:Chairs.esp)"), ("animation", "lying down"), ("sides", sides));
-    static NotAssessedReason OffGround(string id, string place) => NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", $"{id}:Chairs.esp"), ("place", place));
+    static NotAssessedReason Gap(string id) => NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", $"{id}:Chairs.esp"), ("why", "the model of the doorway holds no collision that can be read"));
+    static NotAssessedReason Sides(string id, string sides) => NotAssessedReason.Of(NotAssessedCode.NpcSeatEntryUnread, ("target", $"CommonBed ({id}:Chairs.esp)"), ("why", $"which of its sides {sides} is used could not be read"));
+    static NotAssessedReason OffGround(string id, string place) => NotAssessedReason.Of(NotAssessedCode.NpcHeightsUnread, ("target", $"{id}:Chairs.esp"), ("why", $"the race of an NPC in {place} could not be read"));
 
     static AccessUseResult Open(string id, string cell, string? npc, string? package, NotAssessedReason first, params NotAssessedReason[] also)
     {
@@ -41,8 +41,8 @@ public sealed class AccessSecondReasonLinesTests
         Open("000A04", Inn, null, null, Gap("000A04")), Open("000A04", Inn, Jonna, null, Gap("000A04"), Sides("000A04", "Left")), Open("000A06", Inn, null, null, Gap("000A06"), Sides("000A06", "Left, Right")),
         Open("000A05", Cellar, null, null, Gap("000A05"), OffGround("000A05", "InnCellar"), OffGround("000A05", "SomewhereElse")), Open("000A07", Attic, null, null, Gap("000A07")));
 
-    static string Bed(string sides) => $"For Bed, the entry flags for lying down list {sides}. Whether an NPC can approach from there depends on how the game reads those flags.";
-    static string Off(string what, string place) => $"{what} stands at a spot with no navmesh near its height, in {place}. Whether an NPC uses it from the navmesh nearby depends on how far from its navmesh the game lets an NPC go to use it.";
+    static string Bed(string sides) => $"Where NPCs enter Bed could not be read: which of its sides {sides} is used could not be read. Whether an NPC gets into Bed depends on the side it is entered from.";
+    static string Off(string what, string place) => $"The height of the NPCs who use {what} could not be read: the race of an NPC in {place} could not be read. Whether an NPC gets to {what} depends on how tall they are.";
     static readonly string[] InTheInn =
     [
         Also + "Bed in Moorside Inn (reference 00000A01 in Chairs.esp): " + Bed("Left, Right"),

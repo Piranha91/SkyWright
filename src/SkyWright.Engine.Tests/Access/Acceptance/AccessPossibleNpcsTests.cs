@@ -57,7 +57,7 @@ public class AccessPossibleNpcsTests
         public IReadOnlyList<AccessUseResult> Uses(Func<AccessCandidateUse, AccessCandidateUse>? also = null)
         {
             AskAll(also);
-            var r = AccessJson.Read<AccessCheckResult>(AccessJson.Write(NpcAccessCheck.Run(S.Input(Cal.Test, [M, Bar]) with { Calibration = HeadRoom.Given(scoped: true) })));
+            var r = AccessJson.Read<AccessCheckResult>(AccessJson.Write(NpcAccessCheck.Run(S.Input(Cal.Test, [M, Bar]))));
             return [.. r.Uses.Where(x => S.InFocus(x.Use.Target))];
         }
         public void AskAll(Func<AccessCandidateUse, AccessCandidateUse>? also = null)
@@ -359,8 +359,8 @@ public class AccessPossibleNpcsTests
         string At(string place)
         {
             string tag = "Pn8" + place[0] + (beam ? "b" : "n"); using var h = new Hall(tag, beam ? 150 : float.NaN, "NordRace a");
-            foreach (var other in new[] { "Attic", "Cellar" }) if (other != place) RealShapes.Plain(h.S, other);
-            var owner = h.Person("ElfRace o"); h.M.Actor(RealShapes.Plain(h.S, place), owner, new Vector3(152, 136, 0)); Own(h, owner);
+            foreach (var other in new[] { "Attic", "Cellar" }) if (other != place) PlainRoom.Build(h.S, other);
+            var owner = h.Person("ElfRace o"); h.M.Actor(PlainRoom.Build(h.S, place), owner, new Vector3(152, 136, 0)); Own(h, owner);
             var u = h.Use(); Assert.Equal(beam ? "NotAssessed NpcHeadRoomUnmeasured" : "Accessible", Said(u)); Assert.Single(u.NotTraced);
             Assert.Contains(u.Covers, x => x.StartsWith($"{h.Name(owner)} owns {h.S.Name(h.Chair)} and starts in ", StringComparison.Ordinal) && x.Contains(place, StringComparison.Ordinal)
                                            && x.EndsWith((beam ? $"The walk of {h.Name(owner)} from there was not followed, so this result says nothing about that walk." : $"No package or quest alias read in this scan sends {h.Name(owner)} there for this action. The way from there is not assessed: {u.NamedElsewhere.Single().Why?.Sentence}"), StringComparison.Ordinal));
@@ -379,7 +379,7 @@ public class AccessPossibleNpcsTests
     [InlineData(false)] [InlineData(true)]
     public void A_named_npc_has_its_own_row_only_where_the_action_is_the_same(bool other)
     {
-        using var h = new Hall("Pn9" + (other ? "b" : "a"), 150, "NordRace a"); var cellar = RealShapes.Plain(h.S, "Cellar");
+        using var h = new Hall("Pn9" + (other ? "b" : "a"), 150, "NordRace a"); var cellar = PlainRoom.Build(h.S, "Cellar");
         var (npc, _) = h.S.F.Npc("Sitter", h.Chair); h.Record(npc).Race.SetTo(FormKey.Factory("013746:Skyrim.esm")); h.Record(npc).Height = 1; h.M.Actor(cellar, npc, new Vector3(152, 136, 0));
         var all = h.Uses(u => other && !AccessActors.IsToken(u.Use.ActorOrClass) ? u with { Use = u.Use with { Action = "reach" } } : u);
         var u = all.Single(x => AccessActors.IsToken(x.Use.ActorOrClass)); var named = all.Single(x => !AccessActors.IsToken(x.Use.ActorOrClass));

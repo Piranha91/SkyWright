@@ -110,10 +110,10 @@ public static class AccessJson
     public static T Read<T>(string json)
     {
         var read = JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException($"The saved access result holds no {typeof(T).Name}.");
-        return read is AccessCheckResult result ? (T)(object)result.Counted() : read;
+        return read is AccessCheckResult result ? (T)(object)result.AnswersFit() : read;
     }
 
-    /// <summary>How many uses each reason left open, by the reason's code. An earlier result's counts are read under the codes its uses are read with, so the two agree.</summary>
+    /// <summary>How many uses each reason left open, by the reason's code.</summary>
     public sealed class NotAssessedCountsConverter : JsonConverter<IReadOnlyDictionary<NotAssessedCode, int>>
     {
         public override IReadOnlyDictionary<NotAssessedCode, int> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -123,7 +123,7 @@ public static class AccessJson
             foreach (var x in doc.RootElement.EnumerateObject())
             {
                 // before counts of one code are added up: a count below nought could hide in the sum
-                var code = NotAssessedReason.CountedAs(x.Name); int n = x.Value.GetInt32(); if (n < 0) throw new JsonException("The saved access result counts fewer than no uses for a reason.");
+                if (!Enum.TryParse<NotAssessedCode>(x.Name, out var code) || code.ToString() != x.Name) throw new JsonException($"The saved access result counts uses under the reason {x.Name}, which this version of SkyWright does not know; scan again."); int n = x.Value.GetInt32(); if (n < 0) throw new JsonException("The saved access result counts fewer than no uses for a reason.");
                 try { counts[code] = checked(counts.GetValueOrDefault(code) + n); }
                 catch (OverflowException) { throw new JsonException("The saved access result's counts of uses not settled are too large to add up."); }
             }

@@ -60,7 +60,7 @@ public static class NamesEnrichment
             var use = Ev.OrEmpty(Ev.G(u, "use"));
             foreach (var v in new[] { use.Get("target"), Ev.G(u, "cell"), use.Get("actorOrClass") })
                 if (IsFormKey(v)) yield return (string)v!;
-            foreach (var unit in Ev.Items(Ev.G(u, "repairs")).SelectMany(p => Ev.Items(Ev.G(p, "units"))))
+            foreach (var unit in Ev.Items(Ev.G(u, "repairs")).Concat(Ev.Items(Ev.G(u, "undoneNow"))).SelectMany(p => Ev.Items(Ev.G(p, "units"))))
                 if (!Ev.Eq(Ev.G(unit, "kind"), nameof(SkyWright.Engine.RepairUnitKind.NavmeshRecord)) && IsFormKey(Ev.G(unit, "formKey"))) yield return (string)Ev.G(unit, "formKey")!;
         }
     }

@@ -80,25 +80,6 @@ public class AccessAimSlitTests
         return (s, hall, chest, p);
     }
 
-    [Theory]
-    [InlineData(0f)] [InlineData(7f)]
-    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved(float offset) =>
-        Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half.Npc, offset);
-
-    [Theory(Skip = PlayerDeferred.Why)]
-    [InlineData(0f)] [InlineData(7f)]
-    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_player_half(float offset) =>
-        Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half.Both, offset);
-
-    static void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half half, float offset)
-    {
-        var (s, _, chest, p) = BuildDogLeg(offset);
-        using var _s = s;
-        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
-        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
-        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.AimLine, Code.SmallerOpeningsUnresolved, ("target", s.Name(chest)), ("width", "4")))),
-                run, Show.Warnings | Show.PlayerUses);
-    }
 }
 
 public class AccessContinuousMotionTests
@@ -141,24 +122,6 @@ public class AccessContinuousMotionTests
                 run, Show.Warnings | Show.PlayerUses | Show.Moves);
     }
 
-    [Fact]
-    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named() =>
-        Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half.Npc);
-
-    [Fact(Skip = PlayerDeferred.Why)]
-    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_player_half() =>
-        Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half.Both);
-
-    static void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half half)
-    {
-        var (s, hall, chest, p, _) = BuildSlot(lowCeiling: true);
-        using var _s = s;
-        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
-        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
-        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.StanceReached, Code.PlayerGapWalkUnmeasured, ("width", "12"), ("place", hall.EditorId), ("target", s.Name(chest))))),
-                run, Show.Warnings | Show.PlayerUses | Show.Moves);
-    }
-
     // 9.2. The hall's walking ground in a later plugin's navmesh: the west part (x 0..448) and the east part (x 640..1024) joined
     // only by a strip 6 u wide at 45 degrees from (464, 176 + offset) to (624, 336 + offset), fanned out at each end onto one
     // whole edge of the grid (x 448, y 128..192 and x 640, y 320..384), so its links join both parts. The floor under it is the
@@ -191,16 +154,6 @@ public class AccessContinuousMotionTests
         return (s, hall, chair, p);
     }
 
-    [Theory]
-    [InlineData(0f)] [InlineData(4f)] [InlineData(8f)]
-    public void A_diagonal_walkable_sliver_missed_by_every_sample_centre_stays_possible_for_NPCs(float offset)
-    {
-        var (s, hall, chair, p) = BuildSliver(offset);
-        using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.OnTheWay, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6"), ("target", s.Name(chair)), ("place", hall.EditorId)))),
-                run, Show.Warnings | Show.NpcUses);
-    }
 }
 
 public class AccessRootTests

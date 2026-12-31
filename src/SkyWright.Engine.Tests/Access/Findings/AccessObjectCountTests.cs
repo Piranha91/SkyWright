@@ -11,7 +11,7 @@ public class AccessObjectCountTests
     static readonly AccessNames Names = new(new Dictionary<string, AccessNamed> { [Hall] = new("Dengeir's Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000A02:Chairs.esp"] = new("Noble Chair", null), ["000A03:Chairs.esp"] = new("Bench", null) });
 
     static AccessUseResult Open(AccessUse use, string target) => new(use, Hall, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
-        NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Behind"), ("target", target))), [], [], [], null, "test", []);
+        NotAssessedReason.Of(NotAssessedCode.NpcSeatEntryUnread, ("target", target), ("why", "its model names no side"))), [], [], [], null, "test", []);
     static string Sides(string who, string have, string which) => $"{who} {have} entry flags for the sides an NPC approaches from (Behind). Whether those are the sides the game uses depends on which side of {which} object the game reads each flag as.";
 
     /// <summary>The one group of a joined file written and read again, and the line of its objects.</summary>

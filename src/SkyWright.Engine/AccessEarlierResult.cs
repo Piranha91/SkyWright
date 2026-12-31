@@ -38,7 +38,11 @@ public static class AccessEarlierResult
     {
         AccessCheckResult? r;
         try { r = AccessJson.Read<AccessCheckResult>(text); }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException or NullReferenceException) { return (null, Lead + "its result file is damaged or in another format."); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException or NullReferenceException)
+        {
+            // reasons this version does not know are another version's, which is no damage
+            return (null, AccessJoinStep.OtherNpcVersion(text) is (true, var version) ? AccessJoinFile.EarlierNpcVersion(version) : Lead + "its result file is damaged or in another format.");
+        }
         if (r is not { Uses: not null, Coverage: not null, BaseAnswers: not null }) return (null, Lead + "its result file is damaged or in another format.");
         if (r.Kind != AccessCheckKind.NpcAccess) return (null, Lead + "its result file is not one of the NPC check.");
         if (r.ComparisonContradicted) return (null, Lead + "its result file contradicts itself: it says that nothing was compared and holds answers all the same.");

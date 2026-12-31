@@ -76,15 +76,6 @@ public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCal
     /// <summary>The model and rule version this run measures with (part of the reuse key).</summary>
     public string ModelVersion { get; init; } = AccessConfigurationIdentity.CurrentModelVersion;
 
-    /// <summary>Run the cause search without narrowing it to the use's route (plan 13.5: the narrowed search is compared
-    /// against this one).</summary>
-    public bool UnfilteredCauseSearch { get; init; }
-
-    /// <summary>Also measure every NPC use by walking from every start, and fail where any answer differs from the room table's.</summary>
-    public bool CompareWalks { get; init; }
-    /// <summary>Look for other obstacles beyond unmeasured head room: a use that stops only because the head room its NPCs need was not measured is walked
-    /// once more with the head room left aside, and what stops that walk is said as well. It settles no use, names no repair and gives no warning.</summary>
-    public bool PastHeadRoom { get; init; }
 }
 
 /// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome
@@ -100,20 +91,19 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// never a repair and never a reason to call a unit needed.</summary>
     public IReadOnlyList<AccessWorkedTogether> WorkedTogether { get; init; } = [];
 
+    /// <summary>For an NPC's use: whether the NPC gets there in the finished setup. <see cref="Outcome"/> is the comparison with an earlier setup, and neither is read from the other.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public NpcAccessNow? Now { get; init; }
+    /// <summary>The same in the earlier setup the use was compared with; null: it was not compared, or was not there.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public NpcAccessNow? Before { get; init; }
+    /// <summary>What was measured of the way with changes of these mods undone, where that gave a better one. Evidence beside a warning, and no proved repair.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<NpcUndoneNow>? UndoneNow { get; init; }
+
     /// <summary>The previous state the use was decided against (plan 10R.4): the previous arm, (i) with its mods, or (ii).</summary>
     public AccessPreviousState? PreviousState { get; init; }
 
     /// <summary>For an NPC's walk one solid object stops: how deep that object is along the walk, in units. Null: it was not worked
     /// out, or more than one object stops the walk.</summary>
     public float? ObstacleDepth { get; init; }
-
-    /// <summary>For a use the NPC check would walk once more with the head room left aside, to look for other obstacles: whether it did
-    /// (<see cref="AccessCheckInput.PastHeadRoom"/>). Null: there was no such walk to make, or the result was saved before this was kept.</summary>
-    public bool? WalkedPastHeadRoom { get; init; }
-
-    /// <summary>Whom the head room was judged for in the combined setup, and whether that body was measured or its height is inferred. Null: it was not judged by height, or not known.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public AccessHeadRoomBasis? HeadRoom { get; init; }
 
     /// <summary>Set where <see cref="Outcome"/> stops at a step whose way there is not shown to be walked: why. The steps before it are then not passed.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -184,9 +174,6 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// faction's members, a presence not read). Null beside a <see cref="SpeaksFor"/> of an earlier version, which counted them as NPCs.</summary>
     public int? SpeaksForNotRead { get; init; }
 
-    /// <summary>True where a faction owns the target and its members were read, so that head room was asked for their bodies too. Null otherwise.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public bool? FactionMembersRead { get; init; }
-
     /// <summary>How many further actors a levelled list picks, every NPC it can pick asked about. Null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? SpeaksForPossible { get; init; }
 
@@ -217,16 +204,8 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     /// <summary>The rooms its answer rests on where the walk was measured beside the use and not in a row: a saved answer is used again only while they are as they were, and as much of them is scanned.</summary>
     public IReadOnlyList<string> Rooms { get; init; } = [];
 
-    /// <summary>The door positions <see cref="Why"/> was found in, where it holds for no others (<see cref="AccessDoorPoseWords.FoundIn"/>).</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public NotAssessedReason? FoundIn
-    {
-        get => _foundIn;
-        init => _foundIn = value is null || AccessDoorPoseWords.IsLimit(value) && value.Parts[AccessDoorPoseWords.Stands] != AccessDoorPoseWords.Wherever ? value : throw new ArgumentException("a walk names no door position its reason was found in");
-    }
-    readonly NotAssessedReason? _foundIn;
-
-    /// <summary>Why the walk is not assessed, with the door positions that was found in.</summary>
-    internal string? WhyNot => Why is null ? null : Why.Sentence + (FoundIn is { } limit ? " " + limit.Sentence : "");
+    /// <summary>Why the walk is not assessed.</summary>
+    internal string? WhyNot => Why?.Sentence;
 
     /// <summary>The answer is that of the NPC's own row, which reports a blocked walk itself.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool OwnRow { get; init; }
@@ -300,9 +279,7 @@ public static class AccessStanding
             var outcome = u.Outcome;
             if (outcome.Kind == AccessOutcomeKind.OnlyCreatures || outcome is { Kind: AccessOutcomeKind.NotAssessed,
                 Reason.Code: NotAssessedCode.RunBudgetReached or NotAssessedCode.ReasonNotNamed }) return false;
-            static bool Input(NotAssessedReason? r) => r is { Code: NotAssessedCode.EntrySideSenseUnmeasured } && r.Parts.ContainsKey("flags") && !r.Parts.ContainsKey("setup");
-            var reported = Input(outcome.Reason) ? outcome.Reason : outcome.AlsoWithheldBy.FirstOrDefault(x => Input(x.Reason))?.Reason;
-            return flags is null ? reported is not null : outcome.Kind != AccessOutcomeKind.NotAssessed || reported?.Parts["flags"] != flags;
+            return flags is not null && (outcome.Kind == AccessOutcomeKind.Accessible || u.Now?.State == NpcAccessState.Accessible);
         }
         return furniture && u.EvidenceClass is nameof(AccessEvidenceClass.FurnitureInCellWithActors)
             or nameof(AccessEvidenceClass.FurnitureNpcsCouldUse) or nameof(AccessEvidenceClass.NamedByPackageOrAlias);
@@ -360,6 +337,7 @@ public static class AccessStanding
         if (r.Uses.FirstOrDefault(WronglyNobodys) is { } u) return $"says that no NPC is tied to {u.TargetName ?? u.Use.Target}, and also whom the records send to it";
         var rows = r.Uses.Select(x => (x.Use.Target, x.Use.Action, x.Use.ActorOrClass)).ToHashSet();
         if (r.Uses.Select(x => (Use: x, Wrong: StartsWrong(x, actor => rows.Contains((x.Use.Target, x.Use.Action, actor))))).FirstOrDefault(x => x.Wrong is not null) is { Wrong: { } starts } its) return string.Format(System.Globalization.CultureInfo.InvariantCulture, starts, its.Use.TargetName ?? its.Use.Use.Target);
+        if (r.Uses.Select(x => (Use: x, Wrong: NowWrong(x))).FirstOrDefault(x => x.Wrong is not null) is { Wrong: { } now } one) return $"{now} for {one.Use.TargetName ?? one.Use.Use.Target}";
         var are = Coverage(r.Uses);
         foreach (var line in r.Coverage.Where(c => c.Population == are.Population))
             foreach (var (what, said, gives) in line.SetAside.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => (p.Key, p.Value, are.SetAside.GetValueOrDefault(p.Key))).Prepend(("settled", line.Judged, are.Judged)))
@@ -367,11 +345,29 @@ public static class AccessStanding
         return null;
     }
 
+    /// <summary>What does not hold together between how a use stands now and what it is said to have lost, or null. A use without a state of its own was not judged: only the outcomes that say so may lack one.</summary>
+    static string? NowWrong(AccessUseResult u)
+    {
+        var o = u.Outcome;
+        if (u.Use.Kind != AccessCheckKind.NpcAccess) return null;
+        if (u.Now is not { } now)
+            return o.Kind is AccessOutcomeKind.OnlyCreatures or AccessOutcomeKind.StateChanged || o is { Kind: AccessOutcomeKind.NotAssessed, Reason.Code: NotAssessedCode.RunBudgetReached or NotAssessedCode.ReasonNotNamed } ? null : "does not say how the way stands now";
+        if (now.Problem() is { } bad || u.Before?.Problem() is { } && (bad = "holds an earlier state that cannot be read") is not null) return bad;
+        bool fits = o.Kind switch
+        {
+            AccessOutcomeKind.Accessible => now.State == NpcAccessState.Accessible, AccessOutcomeKind.NotAssessed => now.State == NpcAccessState.NotAssessed,
+            AccessOutcomeKind.Lost => now.State == NpcAccessState.Blocked && u.Before?.State == NpcAccessState.Accessible,
+            AccessOutcomeKind.AlreadyOutOfReachBefore => now.State == NpcAccessState.Blocked && u.Before?.State == NpcAccessState.Blocked,
+            AccessOutcomeKind.NoLoss => now.Warns, _ => false,
+        };
+        return fits ? null : "says one thing of how the way stands now and another of what became of it";
+    }
+
     /// <summary>The answer of a named NPC from what was measured for this action on this target: one that is not assessed leaves it open, one that is not accessible comes before one that is. Nothing measured: null.</summary>
-    public static (AccessOutcomeKind? Outcome, NotAssessedReason? Why, NotAssessedReason? FoundIn) Of(IEnumerable<AccessOutcome> own)
+    public static (AccessOutcomeKind? Outcome, NotAssessedReason? Why) Of(IEnumerable<AccessOutcome> own)
     {
         var o = own.OrderBy(x => x.Kind switch { AccessOutcomeKind.NotAssessed => 0, AccessOutcomeKind.StateChanged or AccessOutcomeKind.OnlyCreatures => 1, AccessOutcomeKind.PreservedWithLostOption => 3, AccessOutcomeKind.Accessible => 4, _ => 2 }).FirstOrDefault();
-        return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null, o is null ? null : AccessDoorPoseWords.FoundIn(o));
+        return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null);
     }
 
     public static string? Headline(AccessUseResult u) => Said(u) is { Count: > 0 } said ? string.Join(" ", said.Select(s => s.Text)) : null;
@@ -478,20 +474,9 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// The version of the program packaging a scan says nothing about which check measured its rooms.</summary>
     internal bool NeedsNewNpcScan() => Kind == AccessCheckKind.NpcAccess && Configuration?.ModelVersion != AccessConfigurationIdentity.CurrentModelVersion;
 
-    /// <summary>This result with its counts of reasons taken from its uses as they are read now. An older reason can be read under another code, and which one depends on the values saved with it, so the saved count alone cannot tell.
-    /// Where the line does not account for every use here (a part of a result, or several checks joined), its counts stay as saved. Counts too large to add up, which no scan wrote, are refused as damage.</summary>
-    internal AccessCheckResult Counted()
-    {
-        if (NothingCompared is not null && BaseAnswers is { Count: > 0 }) return (this with { BaseAnswers = [], NothingCompared = ComparisonContradictsItself, ComparisonContradicted = true }).Counted();
-        if (Coverage is not [var line]) return this;
-        int open, all;
-        try { open = line.NotAssessed.Values.Sum(); all = checked(line.Judged + open + line.SetAside.Values.Sum()); }
-        catch (OverflowException) { throw new System.Text.Json.JsonException("The saved access result's counts of uses are too large to add up."); }
-        if (all != Uses.Count) return this;
-        var now = Uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
-        bool same = now.Count == line.NotAssessed.Count && now.All(p => line.NotAssessed.GetValueOrDefault(p.Key) == p.Value);
-        return same || now.Values.Sum() != open ? this : this with { Coverage = [line with { NotAssessed = now }] };
-    }
+    /// <summary>This result, without the answers of a file that says both that nothing was compared and what the comparison gave.</summary>
+    internal AccessCheckResult AnswersFit() =>
+        NothingCompared is not null && BaseAnswers is { Count: > 0 } ? this with { BaseAnswers = [], NothingCompared = ComparisonContradictsItself, ComparisonContradicted = true } : this;
 
     /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
     public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
@@ -510,10 +495,6 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>The pace the whole result speaks for, in one sentence, said once (plan 13.111 ruling 4); a single use repeats it
     /// only where head room decided it. Null: the result makes no claim about pace.</summary>
     public string? PaceClaim { get; init; }
-
-    /// <summary>What the answers for objects a faction owns rest on, said once for the whole result. Null where none does: no such object, its members not all known, or a use left open before its head room decided anything.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? FactionClaim => Uses.Any(u => u.FactionMembersRead == true && (u.Outcome.Kind != AccessOutcomeKind.NotAssessed || u.Outcome.Reason?.Code == NotAssessedCode.NpcHeadRoomUnmeasured)) ? AccessSentences.FactionMembers : null;
 
     /// <summary>Earlier setups built and cause searches run (plan 13.2).</summary>
     public AccessWork Work { get; init; } = new(0, 0);
@@ -811,6 +792,9 @@ public sealed record AccessTotals(int Warnings, int LostUses, int? NpcImpacts, i
     /// <summary>How many of <see cref="NpcImpacts"/> are NPCs' walks to a load door; null, like it, where that check is not in the view.</summary>
     public int? NpcLoadDoors { get; init; }
 
+    /// <summary>NPC interactions that are blocked or risky in the finished setup and are no loss (<see cref="AccessJoinResult.CurrentWarnings"/>): in none of the numbers of losses.</summary>
+    public int? NpcCurrentWarnings { get; init; }
+
     /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host. They are among
     /// <see cref="Warnings"/>, so the warnings of this view's own are the difference (plan 13.116 ruling 3).</summary>
     public int HostedElsewhere { get; init; }
@@ -859,6 +843,9 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
     /// <summary><see cref="NotSettled"/> grouped by what the uses share, each group with its one reason.</summary>
     public IReadOnlyList<AccessNotSettledGroup> NotSettledGroups { get; init; } = [];
 
+    /// <summary>Every NPC interaction that is blocked or risky in the finished setup and is in no warning of a loss, in use identity order.</summary>
+    public IReadOnlyList<AccessCurrentWarning> CurrentWarnings { get; init; } = [];
+
     /// <summary>The sentence of every use in <see cref="NotLost"/>.</summary>
     public IReadOnlyList<AccessNotLostWords> NotLostWords { get; init; } = [];
 
@@ -869,6 +856,13 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
     /// <summary>The view's own sentences; null for a refused join, whose <see cref="CheckViews"/> have theirs.</summary>
     public AccessViewWords? Words { get; init; }
 }
+
+/// <summary>A way that is blocked or risky in the finished setup, whatever it was before: how it stands (<see cref="AccessUseResult.Now"/>), how it stood (<see cref="AccessUseResult.Before"/>), and both in words. It is no loss, and it blames
+/// no mod.</summary>
+public sealed record AccessCurrentWarning(AccessUseResult Result, string Words);
+
+/// <summary>What a later scan says of one <see cref="AccessCurrentWarning"/>. <paramref name="Cleared"/>: the same interaction of the same user was judged clear, the only thing that clears it. <paramref name="Now"/>: how it stands; null: not known.</summary>
+public sealed record AccessCurrentRecheck(string Use, bool Cleared, NpcAccessState? Now, string Words);
 
 /// <summary>One warning after a recheck: cleared only when every member's cause is measured cleared; its members' uses
 /// reported beside it.</summary>
@@ -943,6 +937,9 @@ public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> 
 
     /// <summary>Every earlier row's state and sentence, in row order.</summary>
     public IReadOnlyList<AccessMemberRecheck> Members { get; init; } = [];
+
+    /// <summary>Every earlier <see cref="AccessJoinResult.CurrentWarnings"/>, in their order.</summary>
+    public IReadOnlyList<AccessCurrentRecheck> Current { get; init; } = [];
 
     /// <summary>How many rows the later scan held no answer of its own for. They are judged by what it measured of their uses, by the same rule; one thing nobody looked up for them.</summary>
     public int Unanswered { get; init; }

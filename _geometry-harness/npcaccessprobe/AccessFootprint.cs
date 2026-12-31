@@ -30,7 +30,8 @@ public sealed class AccessFootprint
     public sealed record Checked(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse>? Reuse, double KeySeconds, double CheckSeconds, double TotalSeconds, long PeakMb);
 
     public static AccessFootprint Of(AccessRealScenes source, AccessCalibration calibration, AccessScreenRule rule, int depth, IReadOnlySet<string>? sample,
-                                     MotionDiskCache? disk, Action<string> log)
+                                     MotionDiskCache? disk, Action<string> log,
+                                     IReadOnlyCollection<string>? alsoJudge = null)
     {
         var (prev, comb) = source.Pair();
         var d = new AccessArmDifferences(prev.Side(AccessArms.WithoutSelection), comb.Side(AccessArms.Combined), disk);
@@ -49,6 +50,14 @@ public sealed class AccessFootprint
         // a room only the previous setup has holds no use of the combined one
         var inCombined = comb.Read.Cells.Select(c => c.ToString()).ToHashSet(StringComparer.Ordinal);
         var judged = rooms.NpcRooms.Where(inCombined.Contains).Where(c => sample is null || sample.Contains(c)).ToHashSet(StringComparer.Ordinal);
+        // a room an earlier scan warned of is judged again whether or not a change still touches it: a room left out would answer nothing
+        var again = (alsoJudge ?? []).Where(c => inCombined.Contains(c) && (sample is null || sample.Contains(c)) && !judged.Contains(c)).ToList();
+        foreach (var c in again)
+        {
+            judged.Add(c);
+            if (!uses.ContainsKey(c)) uses[c] = comb.Read.Population(comb.Read.ViewOf(FormKey.Factory(c), comb.Read.Combined, only: _ => true), d.Candidate.Named, d.StateChange(FormKey.Factory(c))).Uses.GroupBy(u => $"{u.Use.Kind}/{u.Evidence}").ToDictionary(g => g.Key, g => g.Count());
+        }
+        if (again.Count > 0) log($"   {again.Count:N0} rooms are judged only because the earlier scan warned of them");
         source.Judge = judged;
         var f = new AccessFootprint
         {

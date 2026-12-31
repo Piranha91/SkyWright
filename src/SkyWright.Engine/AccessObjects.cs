@@ -19,6 +19,13 @@ public static class AccessObjects
     /// <summary>An interaction that is clear inside its room only: its object with its room and id, then for whom it is clear and what is known of each named NPC's walk.</summary>
     public static string InRoomOnly(AccessClearInRoom c, AccessNames names) => $"{names.WithReference($"{names.Object(c.Use.Target, c.TargetName)} in {names.Place(c.Cell)}", AccessNames.Reference(c.Use.Target))}: {c.Words}";
 
+    /// <summary>One way that is blocked or risky now and is no loss, with what tells its object from another of its name.</summary>
+    public static string Current(AccessCurrentWarning w, AccessNames names) => names.WithReference(w.Words, AccessNames.Reference(w.Result.Use.Target));
+
+    /// <summary>What a recheck says of each such way of the earlier scan. Where the comparison was refused, the reason is said once (<see cref="NotCompared"/>).</summary>
+    public static IReadOnlyList<string> CurrentAgain(AccessRecheckResult r, AccessNames names) =>
+        r.NotCompared?.Contains(AccessCheckKind.NpcAccess) == true ? [] : [.. r.Current.Select(c => names.WithReference(c.Words, AccessIdentity.TargetOf(c.Use) is { } t ? AccessNames.Reference(t) : null))];
+
     /// <summary>What stands under the sentence of one reason: the line of its objects, then a line for each further reason one of its interactions is not settled for.</summary>
     public static IReadOnlyList<string> Under(AccessJoinResult j, AccessNotSettledGroup g, AccessNames names)
     {
@@ -67,9 +74,6 @@ public static class AccessObjects
                 foreach (string of in same.Count() == uses.Count ? [Named(uses[0], names)] : same.Select(x => Named(x.Use, names, words.Who(x.Use.Use), words.Apart(x.Use.Use, uses.Select(u => u.Use).ToList()))))
                     yield return $"Also not settled for {of}: {same.Key}";
         }
-        // the door positions the reasons were found in are a note on them, said once for all objects it is the same for
-        foreach (var same in its.Where(u => AccessReasons.Limit(u.Outcome) is not null).GroupBy(u => AccessWords.Said(AccessReasons.Limit(u.Outcome)!, u, names).Text, StringComparer.Ordinal))
-            yield return same.Count() == its.Count ? same.Key : $"For {string.Join("; ", AccessIdentity.PerObject(same, u => u.Use).Select(u => Named(u, names)).Take(NamedAtMost))}{(AccessIdentity.PerObject(same, u => u.Use).Count is > NamedAtMost and var n ? $"; and {n - NamedAtMost} more" : "")}: {same.Key}";
     }
 
     /// <summary>One interaction of a recheck: its sentence, and after it what tells it from another that reads the same.</summary>
@@ -99,7 +103,7 @@ public static class AccessObjects
         ? "This recheck was saved without a full record of which interaction some of its lines are about, so each of those has its own line here, and two of them may be about the same interaction." : null;
 
     /// <summary>What a recheck says where the earlier scan had neither a warning nor a lost interaction, so that a comparison that was made is never silent. Null: it had one, or was not compared.</summary>
-    public static string? NothingToCompare(AccessRecheckResult r) => r is { Refusal: null, Warnings.Count: 0, Members.Count: 0 }
+    public static string? NothingToCompare(AccessRecheckResult r) => r is { Refusal: null, Warnings.Count: 0, Members.Count: 0, Current.Count: 0 }
         ? "This scan was compared with the earlier one, which had no NPC warnings, so there was nothing to check again." : null;
 
     /// <summary>What stands over the interactions of a recheck that are under none of its warnings: that they were in none, or that the recheck was saved before it kept which warning each belongs to. Null: there are none.</summary>

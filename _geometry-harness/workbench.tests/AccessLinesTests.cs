@@ -371,7 +371,7 @@ public class AccessLinesTests
 
     static AccessUseResult Clear(string id) => Bed(id, AccessOutcomeKind.Accessible) with { Outcome = new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion) };
 
-    static NotAssessedReason Sides(string id) => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", $"CommonBed01 ({id})"));
+    static NotAssessedReason Sides(string id) => NotAssessedReason.Of(NotAssessedCode.NpcSeatEntryUnread, ("target", $"CommonBed01 ({id})"), ("why", "its model names no side"));
 
     /// <summary>Two ladders of one name in one room with opposite results: the one out of reach carries its id, so it is not taken for the
     /// other, although no line names the other and the scan read no name for it.</summary>
@@ -380,7 +380,7 @@ public class AccessLinesTests
     {
         var names = new Dictionary<string, AccessNamed> { ["0A0001:Beds.esp"] = new("Ladder", "LadderDoor01") };
         var saved = NpcBeds(names, Bed("0A0001:Beds.esp", AccessOutcomeKind.AlreadyOutOfReachBefore), Clear("0A0002:Beds.esp"));
-        var line = Assert.Single(AccessLines.Of(AccessRows.Of(saved) with { Names = new AccessNames(names) }, Nothing).Select(l => l.Text), t => t.StartsWith("Ladder in Great Hall", StringComparison.Ordinal));
+        var line = Assert.Single(AccessLines.Of(AccessRows.Of(saved) with { Names = new AccessNames(names) }, Nothing).Select(l => l.Text), t => t.StartsWith("The way to Ladder in Great Hall", StringComparison.Ordinal));
         Assert.EndsWith(" (reference 000A0001 in Beds.esp)", line, StringComparison.Ordinal);
     }
 
@@ -406,7 +406,7 @@ public class AccessLinesTests
                                                               Bed("0A0003:Beds.esp", AccessOutcomeKind.NotAssessed, Sides("0A0003:Beds.esp")));
         Assert.Equal(warning, saved.Join.Warnings.Count > 0);
         var lines = AccessLines.Of(AccessRows.Of(saved), Nothing).ToList();
-        int first = lines.FindIndex(l => l.Kind is AccessLineKind.Warning or AccessLineKind.Interaction), counted = lines.FindIndex(l => l.Text == saved.Join.Words!.Warnings);
+        int first = lines.FindIndex(l => l.Kind is AccessLineKind.Warning or AccessLineKind.Interaction or AccessLineKind.Current), counted = lines.FindIndex(l => l.Text == saved.Join.Words!.Warnings);
         Assert.True(counted > 0 && first > counted);
         var counts = new[] { saved.Join.Words!.KeepAccess, saved.Join.Words.NotSettled }.Where(t => t.Length > 0).ToList();
         Assert.True(counts.Count > (warning ? 0 : 1));
@@ -418,7 +418,7 @@ public class AccessLinesTests
     [Fact]
     public void Objects_that_read_the_same_carry_their_reference_id_and_each_unsettled_one_is_named()
     {
-        static NotAssessedReason Open(string id) => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", $"CommonBed01 ({id})"));
+        static NotAssessedReason Open(string id) => NotAssessedReason.Of(NotAssessedCode.NpcSeatEntryUnread, ("target", $"CommonBed01 ({id})"), ("why", "its model names no side"));
         var b = new SkyWright.Engine.Tests.Access.Findings.ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config());
         foreach (var id in new[] { "0A0001:Beds.esp", "0A0002:Beds.esp" }) b.Use(Bed(id, AccessOutcomeKind.AlreadyOutOfReachBefore));
         foreach (var id in new[] { "0A0003:Beds.esp", "0A0004:Beds.esp", "0A0005:Beds.esp" }) b.Use(Bed(id, AccessOutcomeKind.NotAssessed, Open(id)));
@@ -426,7 +426,7 @@ public class AccessLinesTests
                                     .Append(new("0A0005:Beds.esp", new AccessNamed("Oak Bed", null))).Append(new("000C01:Chairs.esp", new AccessNamed("Great Hall", null))).ToDictionary(x => x.Key, x => x.Value));
         var saved = AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, b.Build()), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), [], names);
         var lines = AccessLines.Of(AccessRows.Of(saved) with { Names = names }, Nothing).Select(l => l.Text).ToList();
-        foreach (var id in new[] { "000A0001", "000A0002" }) Assert.Single(lines, t => t.StartsWith("Bed in Great Hall", StringComparison.Ordinal) && t.EndsWith($" (reference {id} in Beds.esp)", StringComparison.Ordinal));
+        foreach (var id in new[] { "000A0001", "000A0002" }) Assert.Single(lines, t => t.StartsWith("The way to Bed in Great Hall", StringComparison.Ordinal) && t.EndsWith($" (reference {id} in Beds.esp)", StringComparison.Ordinal));
         Assert.Contains("3 objects: Bed in Great Hall (reference 000A0003 in Beds.esp); Bed in Great Hall (reference 000A0004 in Beds.esp); Oak Bed in Great Hall (reference 000A0005 in Beds.esp).", lines);
     }
 

@@ -98,7 +98,7 @@ public class AccessNavmeshRestoredTests
         Assert.True(Of(Own(), Beside()).State == Of(Own(), apart).State, link);
     }
 
-    // ---- the stranded hall: chair20 stays unmeasured behind a crate whose model cannot be read ----------------------------------------------------------
+    // ---- the stranded hall: lastChair stays unmeasured behind a crate whose model cannot be read ----------------------------------------------------------
 
     static AccessCheckFile File(AccessCheckResult npc) => new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ResultText = AccessJson.Write(npc) };
     static readonly AccessCheckFile NoPlayer = new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "The player check was not planned in this run, so its uses are not in this view." };
@@ -111,34 +111,36 @@ public class AccessNavmeshRestoredTests
         return r.Saved;
     }
 
-    /// <summary>The hall with the strip cut out, then with a plugin after it that holds the hall's navmesh in this shape (the master's where none is given) and the crate. The plugin is whole before the first scan: the fixture writes the folder once.</summary>
-    static (string Join, string Later, string Chair20, string Fix, string Own) InHall(Func<Scene, NavShape>? shape = null, Func<AccessCheckResult, AccessCheckResult>? earlier = null)
+    /// <summary>The hall with the navmesh round the chairs cut out, then with a plugin after it that holds the hall's navmesh in this shape (the master's where none is given) and the crate. The plugin is whole before the first scan: the fixture writes the folder once.</summary>
+    static (string Join, string Later, string LastChair, string Fix, string Own) InHall(Func<Scene, NavShape>? shape = null, Func<AccessCheckResult, AccessCheckResult>? earlier = null)
     {
-        var (s, hall, chairs, strip) = StrandedHall.Build(); using var _s = s;
+        // the mod's navmesh ends west of the chairs, so none of them has any near it
+        using var s = new Scene("Ac1"); var hall = s.BuildChairHall(); var chairs = s.Chairs(hall, 5); s.Focus(chairs);
+        var strip = s.F.Plugin("Strip"); strip.Navmesh(hall, s.HallNavWithDoor((x, _) => x > 800));
         var fix = s.F.Plugin("Fix", s.F.Master, strip);
         fix.Navmesh(hall, shape?.Invoke(s) ?? s.HallNavWithDoor());
-        fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-48, -8, 0), new Vector3(48, 8, 128))), new Vector3(1664, 296, 0));
+        fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-110, -110, 0), new Vector3(110, 110, 128))), new Vector3(1664, 880, 0));
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip])); before = earlier?.Invoke(before) ?? before;
         var later = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip, fix], baseResult: before) with { FixPlugins = [fix.FileName] });
-        return (JoinOf(before), AccessJson.Write(later), chairs[19].Key.ToString(), fix.FileName, AccessJson.Write(before));
+        return (JoinOf(before), AccessJson.Write(later), chairs[4].Key.ToString(), fix.FileName, AccessJson.Write(before));
     }
 
-    static readonly Lazy<(string Join, string Later, string Chair20, string Fix, string Own)> Restored = new(() => InHall());
+    static readonly Lazy<(string Join, string Later, string LastChair, string Fix, string Own)> Restored = new(() => InHall());
 
-    static (WarningRecheck Warning, RowStatus Chair20, AccessRecheckResult All) Case24(string join, string later)
+    static (WarningRecheck Warning, RowStatus LastChair, AccessRecheckResult All) Case24(string join, string later)
     {
         var r = Recheck(join, later, [Restored.Value.Fix]).Recheck;
-        return (Assert.Single(r.Warnings), Assert.Single(r.Rows, x => x.Key.Contains(Restored.Value.Chair20, StringComparison.OrdinalIgnoreCase)).Value, r);
+        return (Assert.Single(r.Warnings), Assert.Single(r.Rows, x => x.Key.Contains(Restored.Value.LastChair, StringComparison.OrdinalIgnoreCase)).Value, r);
     }
 
     static (bool, int, int, int) Counts(WarningRecheck w) => (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured);
 
     [Fact]
-    public void The_cut_is_shown_put_back_and_chair20_is_still_not_measured_with_its_own_reason()
+    public void The_cut_is_shown_put_back_and_the_last_chair_is_still_not_measured_with_its_own_reason()
     {
         var (w, chair, all) = Case24(Restored.Value.Join, Restored.Value.Later);
-        Assert.Equal((true, 19, 0, 1), Counts(w));
-        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured, AccessStep.OnTheWay, "The walkable surface and connections match those before the edit."), (chair.Cause, chair.Use, chair.LastFailingStep, chair.CauseWhy));
+        Assert.Equal((false, 4, 0, 1), Counts(w));   // the last chair was not measured, and nothing else shows it clear
+        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured, AccessStep.WalkingGroundAtUsePoint, "The walkable surface and connections match those before the edit."), (chair.Cause, chair.Use, chair.LastFailingStep, chair.CauseWhy));
         Assert.False(string.IsNullOrWhiteSpace(chair.UseWhy));
         Assert.Equal(chair.Navmesh!.Earlier, chair.Navmesh.Later);
         var line = Assert.Single(all.Members, m => m.State == AccessMemberState.NotMeasured).Words;
@@ -147,19 +149,19 @@ public class AccessNavmeshRestoredTests
         Assert.Null(AccessJoinCheck.OwnDisagreement(all));
     }
 
-    /// <summary>The later plugin's navmesh is not the one from before: nothing is called put back, though 19 chairs work again.</summary>
+    /// <summary>The later plugin's navmesh is not the one from before: nothing is called put back, though four chairs work again.</summary>
     [Theory]
     [InlineData("a link severed")] [InlineData("a link made one-way")] [InlineData("a door at another triangle")]
     public void Another_navmesh_than_the_one_before_is_not_put_back(string what)
     {
-        var (join, later, chair20, fix, _) = InHall(s => what switch
+        var (join, later, lastChair, fix, _) = InHall(s => what switch
         {
             "a link severed" => Cut(s.HallNavWithDoor(), both: true),
             "a link made one-way" => Cut(s.HallNavWithDoor(), both: false),
             _ => MovedDoor(s),
         });
-        var r = Recheck(join, later, [fix]).Recheck; var chair = Assert.Single(r.Rows, x => x.Key.Contains(chair20, StringComparison.OrdinalIgnoreCase)).Value;
-        Assert.Equal((false, 19, 0, 1), Counts(Assert.Single(r.Warnings)));
+        var r = Recheck(join, later, [fix]).Recheck; var chair = Assert.Single(r.Rows, x => x.Key.Contains(lastChair, StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Equal((false, 4, 0, 1), Counts(Assert.Single(r.Warnings)));
         Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured), (chair.Cause, chair.Use));
         Assert.Null(chair.Navmesh);
         Assert.Contains("The walkable surface and connections do not match those before the edit, which does not show whether the change still blocks the way.", chair.CauseWhy);
@@ -192,13 +194,13 @@ public class AccessNavmeshRestoredTests
         });
         string join = Edited(Restored.Value.Join, o =>
         {
-            foreach (var row in Rows(o).Where(r => ((string)r["identity"]!).Contains(Restored.Value.Chair20, StringComparison.OrdinalIgnoreCase)))
+            foreach (var row in Rows(o).Where(r => ((string)r["identity"]!).Contains(Restored.Value.LastChair, StringComparison.OrdinalIgnoreCase)))
                 if (how == "the earlier join's state altered") row["navmeshesBefore"]![0]!["state"]!["digest"] = AnotherDigest;
-                else if (how == "the earlier join's row without its state") Assert.True(row.Remove("navmeshesBefore"));   // the other 19 rows keep the same state, and it is not theirs to lend
+                else if (how == "the earlier join's row without its state") Assert.True(row.Remove("navmeshesBefore"));   // the other four rows keep the same state, and it is not theirs to lend
         });
         var (w, chair, _) = Case24(join, later);
         Assert.Equal(1, n);
-        Assert.Equal((false, 19, 0, 1), Counts(w));
+        Assert.Equal((false, 4, 0, 1), Counts(w));
         Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, AccessNavmeshProof.NotTheEarlier), (chair.Cause, chair.Use, chair.CauseWhy));
     }
 
@@ -206,11 +208,11 @@ public class AccessNavmeshRestoredTests
     [Fact]
     public void An_earlier_result_without_the_state_earns_nothing_and_its_file_is_read_as_it_was()
     {
-        var (join, later, chair20, fix, _) = InHall(earlier: r => r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x with { NavmeshesBefore = null })] })] });
+        var (join, later, lastChair, fix, _) = InHall(earlier: r => r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x with { NavmeshesBefore = null })] })] });
         join = Edited(join, o => { foreach (var r in Rows(o)) r.Remove("navmeshesBefore"); });
         Assert.DoesNotContain("navmeshesBefore", join, StringComparison.Ordinal);
-        var r = Recheck(join, later, [fix]).Recheck; var chair = Assert.Single(r.Rows, x => x.Key.Contains(chair20, StringComparison.OrdinalIgnoreCase)).Value;
-        Assert.Equal((false, 19, 0, 1), Counts(Assert.Single(r.Warnings)));
+        var r = Recheck(join, later, [fix]).Recheck; var chair = Assert.Single(r.Rows, x => x.Key.Contains(lastChair, StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Equal((false, 4, 0, 1), Counts(Assert.Single(r.Warnings)));
         Assert.Equal(CauseStatus.NotMeasured, chair.Cause);
         Assert.Contains("The earlier scan did not keep the navmesh as it was before the edit, so nothing shows whether it was put back.", chair.CauseWhy);
     }
@@ -241,22 +243,6 @@ public class AccessNavmeshRestoredTests
         Assert.StartsWith("the recheck calls a navmesh put back for the interaction ", AccessJoinCheck.OwnDisagreement(AccessJoinFile.ReadRecheck(less)!.Recheck), StringComparison.Ordinal);
     }
 
-    /// <summary>Chairs 07 and 08 were proved to need the strip and the cupboard undone together. The strip is put back and the cupboard stands: the strip's own cause is gone for them, and the warning over both is not cleared.</summary>
-    [Fact]
-    public void With_the_cupboard_still_there_putting_the_navmesh_back_does_not_clear_the_warning_over_both()
-    {
-        var (s, hall, _, strip, cupboard, _) = AccessCase2CupboardTests.Build(); using var _s = s;
-        var fix = StrandedHall.Restore(s, hall, strip);
-        var before = s.Run(Cal.Test, [s.F.Master, strip, cupboard]);
-        var later = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip, cupboard, fix], baseResult: before.Npc) with { FixPlugins = [fix.FileName] });
-        var rec = AccessRecheck.Of(before.Join, later, null, fixPlugins: [fix.FileName]);
-        Assert.Equal([(false, 0, 0, 2), (true, 18, 0, 0)], rec.Warnings.Select(Counts).Order());
-        var two = rec.Rows.Where(r => r.Value.Use == UseStatus.NotMeasured).Select(r => r.Value).ToList();
-        // each of the two chairs' rows by what it says, whichever changes the warning gave rows
-        Assert.All(two, r => Assert.Equal(r.Navmesh is not null, r.Cause == CauseStatus.Cleared));
-        Assert.Contains(two, r => r.Units?.Any(u => u.State == AccessUnitState.PutBack) == true || r.Navmesh is not null);
-    }
-
     // ---- hand-built: a navmesh edit proved only together with a crate, which alone was likely, so that only the crate has a row --------------------------
 
     static readonly RepairUnit Edit = Nav("000D01"), Crate = Ref("000B02", "BoxA.esp"), Barrel = Ref("000B03", "BoxB.esp");
@@ -281,10 +267,10 @@ public class AccessNavmeshRestoredTests
     }
 
     [Fact]
-    public void A_navmesh_proved_only_with_a_crate_is_put_back_by_its_own_evidence_and_clears_with_the_crate_gone()
+    public void A_navmesh_proved_only_with_a_crate_is_put_back_by_its_own_evidence_and_the_unmeasured_way_stays_open()
     {
         var (w, all) = Pair(State(), new(State(), State()));
-        Assert.Equal((true, 0, 0, 1), Counts(w));
+        Assert.Equal((false, 0, 0, 1), Counts(w));   // both changes are gone, and the way itself was not measured
         Assert.Null(AccessJoinCheck.OwnDisagreement(all));
         // with the crate still there it is not cleared, and each is said by itself
         var (open, _) = Pair(State(), new(State(), State()), crateGone: false);

@@ -40,7 +40,7 @@ public class AccessRepairProofTests
     [Fact]
     public void A_valid_likely_repair_is_accepted_and_names_its_unknown()
     {
-        var unknown = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "chair01"), ("width", "64"), ("place", "Hall"));
+        var unknown = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", "chair01"), ("why", "the model of the doorway in Hall holds no collision that can be read"));
         var t = PairTable();
         t[0] = M("all", AccessPass.Generous, AccessStep.Completion, U1, U2);
         t.Add(M("allStrict", AccessPass.Strict, AccessStep.WalkingGroundAtUsePoint, U1, U2));

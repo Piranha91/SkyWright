@@ -30,7 +30,7 @@ public class AccessJoinFileTests
         var b = new ResultBuilder(AccessCheckKind.NpcAccess, Config(calibration));
         foreach (var s in steps) b = s(b);
         var built = answers is null ? b.Build() : b.Build(answers);
-        return built with { Coverage = [new AccessCoverage("npcs", 4, new Dictionary<NotAssessedCode, int> { [NotAssessedCode.NpcGapUnmeasured] = 1 }, new Dictionary<string, int>())] };
+        return built with { Coverage = [new AccessCoverage("npcs", 4, new Dictionary<NotAssessedCode, int> { [NotAssessedCode.NpcShapeUnread] = 1 }, new Dictionary<string, int>())] };
     }
 
     static AccessCheckResult PlayerResult(string calibration = "aaaa") =>
@@ -139,7 +139,7 @@ public class AccessJoinFileTests
         Assert.Equal(3, j.Warnings.Count);                                    // the wall; each box of the pair (13.110 ruling 1)
         Assert.All(j.Warnings.Where(w => w.Units.Any(u => u.Identity != Wall.Identity)), w => Assert.Single(Assert.Single(w.Impacts).AlsoNeeds));
         Assert.Equal((3, 4, 3, 1, 1), (j.Totals.Warnings, j.Totals.LostUses, j.Totals.NpcImpacts, j.Totals.PlayerImpacts, j.Totals.ListedUnderSeveral));
-        Assert.Equal(1, j.Totals.NotAssessed[NotAssessedCode.NpcGapUnmeasured]);
+        Assert.Equal(1, j.Totals.NotAssessed[NotAssessedCode.NpcShapeUnread]);
         // every assessed use is in the file (13.116 ruling 3): the one not settled listed with its room and reason, the one
         // that keeps access counted, NPC and player apart; nothing assessed is absent
         Assert.Empty(j.NotLost);

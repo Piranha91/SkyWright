@@ -1064,7 +1064,7 @@ public sealed partial class AccessCalibration
                 if (entries.GetValueOrDefault(e.OpenBecauseOf!) is not { NotSettled: not null })
                     throw Refuse(source, $"'{e.Id}' is held open by '{e.OpenBecauseOf}', which does not say what is not settled");
             CheckAttemptsIn(entries, source);
-            return new AccessCalibration(sha, purpose, entries) { HeadRoomByHeight = ByHeight(root, purpose, source) };
+            return new AccessCalibration(sha, purpose, entries);
         }
     }
 
@@ -1670,7 +1670,7 @@ public sealed partial class AccessCalibration
 /// <summary>THE SENSE OF A FURNITURE ENTRY (the one owner; S1 lane's fault list item 8). Which way an entry's heading turns
 /// and which world side the flags Left and Right name is a question about the game, not settled here by assumption: it is
 /// the calibration behaviour <see cref="AccessBehaviours.SeatEntrySideSense"/>, OPEN in the shipped file, so a use whose
-/// verdict turns on a side entry is not assessed (<see cref="NotAssessedCode.EntrySideSenseUnmeasured"/>). A test file
+/// verdict turns on a side entry is not assessed (<see cref="NotAssessedCode.NpcSeatEntryUnread"/>). A test file
 /// declares one sense. An entry's facing at heading 0 is the model's +y (the engine's forward axis); the seat's own yaw is
 /// applied by the engine's REFR rotation (<see cref="SpatialOverlap.RefrRotation"/>).</summary>
 public static class FurnitureEntrySides

@@ -156,8 +156,6 @@ public sealed record AccessCheckProgress(int UsesDone, int UsesTotal, string Cel
 /// samples taken and moves worked out in its walks, and the rooms whose walking ground was built for it.</summary>
 public sealed record AccessUseCost(double Seconds, double NamingSeconds, int ReachesAsked, int ReachesWalked, long Samples, long Moves, int GroundsBuilt)
 {
-    /// <summary>What its looks for short ways cost (no look: all zero).</summary>
-    public AccessWayWork Ways { get; init; } = new();
 }
 
 /// <summary>The NPC check's heartbeat (coordinator, turn 10): sent at a fixed interval while the check runs, whatever step it is
@@ -181,8 +179,6 @@ public sealed record AccessSearchWork(IReadOnlyList<AccessReachWork> Reaches, IR
     public IReadOnlyList<AccessRoomTableWork> Tables { get; init; } = [];
     /// <summary>What the uses of each judged room cost.</summary>
     public IReadOnlyList<AccessRoomCost> Rooms { get; init; } = [];
-    /// <summary>Per judged room, the share of samples whose surroundings differ between the setups (only when asked for).</summary>
-    public IReadOnlyList<AccessInputShare> Shares { get; init; } = [];
     /// <summary>Rooms read again after they had been released (a cost, never another answer).</summary>
     public int RoomsReadAgain { get; init; }
 }

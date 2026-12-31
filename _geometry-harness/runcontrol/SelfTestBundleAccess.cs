@@ -19,7 +19,7 @@ public static partial class SelfTestFinalize
         foreach (string walk in new[] { "open", "blocked", "clear" }) NamedWalkCase(ka, walk);
         foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm", "000007:Base.esm" }) PlayerCase(ka, actor);
         foreach (string actor in new[] { "000007:Skyrim.esm", "000014:Skyrim.esm" }) PlayersOwnCase(ka, actor);
-        foreach (bool faction in new[] { true, false }) ClaimsCase(ka, faction);
+        ClaimsCase(ka);
         ClaimsFormatCase(ka);
     }
 
@@ -35,17 +35,17 @@ public static partial class SelfTestFinalize
         return Same("the names read for the access sentences", asked, "") ?? Same("the rows clear inside their room only", saved.Join.ClearInRoom.Count.ToString(), "0") ?? Same("the headline", saved.Join.Words!.KeepAccess.Split(';')[0], "The approach was measured clear for 1 NPC interaction");
     }, npc: made => ClearBeside(made, [(actor, "Player (" + actor + ")", null, null)])));
 
-    // The limits of the whole result are in the joined file and in what verify-bundle says beside the counts, each once; that about factions only where an answer rests on one.
-    static void ClaimsCase(PyDict ka, bool faction) => Case($"bundle: the pace the results speak for is said once beside the counts, {(faction ? "and what an answer about a faction's object rests on" : "and nothing of factions where no answer rests on one")}", () => AccessBundle(ka, dir =>
+    // The limits of the whole result are in the joined file and in what verify-bundle says beside the counts, each once.
+    static void ClaimsCase(PyDict ka) => Case("bundle: the pace the results speak for is said once beside the counts", () => AccessBundle(ka, dir =>
     {
         if (AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel)).Saved is not { } saved) return "the joined file does not read back";
         var limits = L(AccessJoinBundle.Results(dir, saved, null)!["limits"]).Select(Ev.Str).ToList();
         string Times(string text) => limits.Count(l => l.Contains(text, StringComparison.Ordinal)).ToString();
-        return Same("the pace", Times(AccessSentences.NpcPace), "1") ?? Same("the factions", Times(AccessSentences.FactionMembers), faction ? "1" : "0");
-    }, npc: WithLimits(faction)));
+        return Same("the pace", Times(AccessSentences.NpcPace), "1");
+    }, npc: WithLimits));
 
     // The format before this one kept neither limit. Such a file is another version's, not a damaged one: the one sentence says so and nothing is compared. A file of this format that lacks one of them is damaged, and one that holds both verifies.
-    static void ClaimsFormatCase(PyDict ka) => Case("bundle: a joined file of the format before the pace and the faction limit were kept is refused as another version's, and one of this format without either is not what the scan gives", () => AccessBundle(ka, dir =>
+    static void ClaimsFormatCase(PyDict ka) => Case("bundle: a joined file of the format before the pace was kept is refused as another version's, and one of this format without it is not what the scan gives", () => AccessBundle(ka, dir =>
     {
         string file = Path.Combine(dir, AccessJoinBundle.FileRel), manifest = Path.Combine(dir, "manifest.json"), made = File.ReadAllText(file), listed = File.ReadAllText(manifest);
         (string Exit, string Defects) Saved(Action<System.Text.Json.Nodes.JsonNode> how)
@@ -58,23 +58,23 @@ public static partial class SelfTestFinalize
         }
         static void Without(System.Text.Json.Nodes.JsonNode n, params string[] parts) { foreach (string p in parts) if (!n["join"]!["words"]!.AsObject().Remove(p)) throw new InvalidOperationException("the fixture's file does not hold " + p); }
         const string Other = "access-join-version: These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again.";
-        if ((Same("this version's own file", Saved(_ => { }).ToString(), "(0, )") ?? Same("the format before", Saved(n => { Without(n, "pace", "faction"); n["schemaVersion"] = 4; }).ToString(), $"(3, {Other})")) is { } wrong) return wrong;
-        foreach (string part in new[] { "pace", "faction" })
+        if ((Same("this version's own file", Saved(_ => { }).ToString(), "(0, )") ?? Same("the format before", Saved(n => { Without(n, "pace"); n["schemaVersion"] = 4; }).ToString(), $"(3, {Other})")) is { } wrong) return wrong;
+        foreach (string part in new[] { "pace" })
         {
             var (exit, said) = Saved(n => Without(n, part));
             if (exit != "3" || !said.StartsWith("access-join-content: ", StringComparison.Ordinal) || !said.EndsWith($"words lacks the property {part}", StringComparison.Ordinal)) return $"this format without {part} gives exit {exit} and: {said}";
         }
         return null;
-    }, npc: WithLimits(true)));
+    }, npc: WithLimits));
 
-    static Func<string, string> WithLimits(bool faction) => made => AccessJson.Write(AccessJson.Read<AccessCheckResult>(ClearBeside(made, [])) is var r ? r! with { PaceClaim = AccessSentences.NpcPace, Uses = [.. r.Uses.Select(u => u with { FactionMembersRead = faction ? true : null })] } : null!);
+    static string WithLimits(string made) => AccessJson.Write(AccessJson.Read<AccessCheckResult>(ClearBeside(made, [])) is var r ? r! with { PaceClaim = AccessSentences.NpcPace } : null!);
 
     // A result whose one interaction works for its room, with these NPCs named for it.
     static string ClearBeside(string made, (string Actor, string Name, string? From, AccessOutcomeKind? Outcome)[] named)
     {
         var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", "000D01:Base.esm", AccessActors.NpcsInRoom);
         return AccessJson.Write(AccessJson.Read<AccessCheckResult>(made)! with { Uses = [new(use, "000C02:Base.esm", new(AccessOutcomeKind.Accessible, AccessStep.Completion), [], [], [], null, "self-test", [])
-            { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection), NamedElsewhere = [.. named.Select(n => new AccessNamedElsewhere(n.Actor, n.Name, use.Action, use.Target, n.From, false, null, n.Outcome, null))] }] });
+            { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection), Now = new(NpcAccessState.Accessible, NpcAccessReason.Clear, NpcAccessWords.Of(NpcAccessReason.Clear)), NamedElsewhere = [.. named.Select(n => new AccessNamedElsewhere(n.Actor, n.Name, use.Action, use.Target, n.From, false, null, n.Outcome, null))] }] });
     }
 
     // The one interaction is clear for its room, so nothing else of the result has its object, its room, the named NPC or the room that NPC starts in: its row says all four, unless every named walk gets there.
@@ -171,7 +171,7 @@ public static partial class SelfTestFinalize
         var config = new AccessConfigurationIdentity("aaaa", ActiveSetup.OrdinaryStated("self-test"), [], "markers", AccessConfigurationIdentity.CurrentModelVersion)
         { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Target", ["Target.esp"], [])) };
         string made = AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config,
-            [Of("000D08", new(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint)), Of("000D03", new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Target.esp")), Of("000D09", new(AccessOutcomeKind.Accessible, AccessStep.Completion))], [], []));
+            [Of("000D08", new(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint)) with { Now = new(NpcAccessState.Blocked, NpcAccessReason.NoWayRound, NpcAccessWords.Of(NpcAccessReason.NoWayRound)), Before = new(NpcAccessState.Accessible, NpcAccessReason.Clear, NpcAccessWords.Of(NpcAccessReason.Clear)) }, Of("000D03", new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Target.esp")), Of("000D09", new(AccessOutcomeKind.Accessible, AccessStep.Completion)) with { Now = new(NpcAccessState.Accessible, NpcAccessReason.Clear, NpcAccessWords.Of(NpcAccessReason.Clear)) }], [], []));
         t.Write(output, PyJson.Utf8(npc?.Invoke(made) ?? made));
         var r = D(PyJson.LoadEvalFile(t.At(receipt)));
         var o = D(L(r["outputs"])[0]);

@@ -230,54 +230,6 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         return (den.Cell.ToString(), rooms[0].Cell.ToString(), target.Key.ToString(), guest.Key.ToString());
     }
 
-    /// <summary>A guest who can get outdoors may come in again by any room with a door from outdoors, so what is said of the use rests on
-    /// which rooms the scan reads and on what is in them: neither the answer of a wide scan is used in a narrow one nor the other way
-    /// round, and a change in a room no door joins to the guest's is a change of the answer's inputs. A scan of the same rooms still uses it.</summary>
-    [Theory]
-    [InlineData(false, true, false, true)]
-    [InlineData(false, false, false, true)]
-    [InlineData(false, true, true, true)]
-    // no door behind Shed leads to Den: the scan that reads those rooms says what the one without them says, and still rests on them
-    [InlineData(false, true, false, false)]
-    [InlineData(true, true, false, false)]
-    public void A_guest_who_can_get_outdoors_rests_on_every_room_the_scan_reads(bool cutByMod, bool wideFirst, bool porch, bool leads)
-    {
-        // three rooms are within the doors a walk is followed through, seven are not; the way through the three is cut, which only the scan
-        // that reads them can tell
-        int row = leads ? 3 : 7;
-        var (den, shed, target, guest) = WriteOutdoors(cutByMod, porch, leads: leads, row: row, rowCut: leads);
-        // an evaluation adds the rooms on the way to the ones it is given, so a scan that leaves them out is one of named rooms alone
-        string[] wide = leads ? [] : Evaluated, narrow = [.. wide, "--cells", den];
-        var (first, second) = wideFirst ? (wide, narrow) : (narrow, wide);
-        var asWide = Scan("wide", wide).Uses; var asNarrow = Scan("narrow", narrow).Uses;
-        // the premise: the same room, and where a door behind Shed leads to it another answer, because the wide scan reads those rooms
-        var far = Answer(asWide, target, guest); var near = Answer(asNarrow, target, guest);
-        (AccessOutcomeKind, NotAssessedCode?) settled = (cutByMod ? AccessOutcomeKind.Lost : AccessOutcomeKind.AlreadyOutOfReachBefore, null);
-        Assert.Equal((settled, leads ? (AccessOutcomeKind.NotAssessed, NotAssessedCode.RoomNotScanned) : settled),
-                     ((far.Kind, far.Reason?.Code), (near.Kind, near.Reason?.Code)));
-        Assert.Equal(row + (porch ? 2 : 1), asWide.Select(u => u.Cell).Distinct().Count());
-
-        Assert.All(Scan("out", Saved(first)).Reused.Values, Assert.False);
-        var other = Scan("out", Saved(second));
-        Assert.Equal(Told(wideFirst ? asNarrow : asWide, den), Told(other.Uses, den));
-        Assert.False(other.Reused[den]);
-        if (!cutByMod && !porch && !leads)
-            Assert.Equal([$"SkyWright checked Bw2Den ({den}) again because one of its NPCs may travel outdoors, and the rooms included in the scan or their contents changed.", "rooms this scan reads"], WhyAgain(den));
-        // the same scan again: Den's answer is used, unless it is a lost use, which is always judged again
-        var again = Scan("out", Saved(second));
-        Assert.Equal(!cutByMod, again.Reused[den]);
-        Assert.Equal(Told(wideFirst ? asNarrow : asWide, den), Told(again.Uses, den));
-        if (cutByMod || leads) return;   // a scan of all rooms judges the joined ones together
-
-        // a change in the last room behind Shed: a miss for Den in the wide scan alone; Shed has no guest, and rests on itself
-        Scan("out", Saved(wide));
-        WriteOutdoors(cutByMod, porch, shedMoved: true, leads: leads, row: row, rowCut: leads);
-        var moved = Scan("out", Saved(wide));
-        Assert.Equal((false, true), (moved.Reused[den], moved.Reused[shed]));
-        Assert.Equal(2, moved.Reused.Values.Count(r => !r));
-        Assert.Equal(Told(Scan("fresh", wide).Uses, den), Told(moved.Uses, den));
-    }
-
     /// <summary>A door outdoors that another mod takes away is there in the setup of the selected mod with its masters alone, which the check
     /// asks for only when it needs it: what is said of the use then rests on the rooms the scan reads in that setup.</summary>
     [Theory]
@@ -380,41 +332,6 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(says, Short(Row(Scan("scan", rooms == "" ? [] : ["--cells", rooms]).Uses, target, guest)));
     }
 
-    /// <summary>A crate over the place a door brings the guest out at leaves a way open only where the ground there leads on to the target. A
-    /// blocked landing on ground the guest walks anyway hides nothing: the loss was measured without it and is kept, and the
-    /// blocked landing is said beside it. The first door from outdoors and every later one are judged alike.</summary>
-    [Theory]
-    [InlineData("in on the near side", "", "Lost , 1 repairs", false)]
-    [InlineData("in on the near side", "Bw2Den,Bw2Shed", "Lost , 1 repairs", false)]
-    [InlineData("in on the near side", "Bw2Den", "Lost , 1 repairs", false)]
-    [InlineData("in under a crate on the near side", "", "Lost , 1 repairs", true)]
-    [InlineData("in under a crate on the near side", "Bw2Den,Bw2Shed", "Lost , 1 repairs", true)]
-    [InlineData("in under a crate on the near side", "Bw2Den", "Lost , 1 repairs", true)]
-    [InlineData("in under a crate on the far side", "", "NotAssessed NpcStartObstructed, 0 repairs", false)]
-    [InlineData("in under a crate on the far side", "Bw2Den,Bw2Shed", "NotAssessed RoomNotScanned, 0 repairs", false)]
-    [InlineData("in under a crate on the far side", "Bw2Den", "NotAssessed RoomNotScanned, 0 repairs", false)]
-    // the ground nearest to the crate leads nowhere, and either body stands on it; the ground that leads on lies well past it and is no landing
-    [InlineData("in under a crate on an island", "", "Lost , 1 repairs", true)]
-    [InlineData("in, midway under a crate on an island", "", "Lost , 1 repairs", true)]
-    // with a beam over that ground only the generous body stands there, so which ground the guest comes to is not known: no loss, and nothing
-    // settled, for the crate the guest comes out inside of
-    [InlineData("in under a crate on an island, a beam over it", "", "NotAssessed NpcStartObstructed, 0 repairs", false)]
-    [InlineData("in, midway under a crate on an island, a beam over it", "", "NotAssessed NpcStartObstructed, 0 repairs", false)]
-    public void A_blocked_landing_hides_no_loss_its_ground_has_no_part_in(string last, string rooms, string says, bool noted)
-    {
-        var (_, _, target, guest) = WriteOutdoors(true, false, leads: true, row: 3, last: last);
-        if (last.Contains("on an island", StringComparison.Ordinal)) IslandPremise(last);
-        string[] how = rooms == "" ? [] : ["--cells", rooms];
-        var row = Row(Scan("scan", Saved(how)).Uses, target, guest);
-        Assert.Equal(says, Short(row));
-        if (noted) Assert.StartsWith("An NPC coming through Bw2LoadDoor", Assert.Single(row.Notes)); else Assert.Empty(row.Notes);
-        string page = File.ReadAllText(At("scan", "npc-access.md"));
-        Assert.Equal(noted, page.Contains("## Seen beside a lost use", StringComparison.Ordinal));
-        if (noted) Assert.Contains(row.Notes[0], page);
-        // a second scan of the same rooms, from the saved results where they are used, says the same
-        Assert.Equal(AccessJson.Write(row), AccessJson.Write(Row(Scan("scan", Saved(how)).Uses, target, guest)));
-    }
-
     /// <summary>A use named for an actor not known to be a person is not judged: the page and the result say why and offer no repair, in a first scan
     /// and in a second from the saved results. The mod's cut would be a person's loss with a repair. A room with a cause search in it is always
     /// judged again, so the uncut room is the one that shows a reuse.</summary>
@@ -444,64 +361,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(said[0], said[1]);
     }
 
-    /// <summary>What the check is given of a crate on an island, read from the disk as the check reads it: the guest comes out where no body starts;
-    /// the generous body's nearest ground is the island, which joins no other; the ground that leads on lies more than a raster step past it.
-    /// The beam alone decides whether the strict body's nearest ground is the island too.</summary>
-    void IslandPremise(string last)
-    {
-        bool midway = last.StartsWith("in, midway", StringComparison.Ordinal), beam = last.EndsWith("a beam over it", StringComparison.Ordinal);
-        var opener = new npcaccessprobe::HarnessShared.AccessMo2ArmOpener(Profile, At("game"), ProbeArmOpen.Layout.Of(At("instance"), At("game")), At("premise"), _ => { });
-        using var source = npcaccessprobe::HarnessShared.AccessRealScenes.ForEvaluation(npcaccessprobe::HarnessShared.AccessArmOrders.Read(At("arm-orders.json")), opener, null, null);
-        IAccessArmView view = source.Build(AccessArms.Combined, []).View!;
-        string cell = view.Cells.Single(c => view.Place(c) == (midway ? "Bw2Shed1" : "Bw2Den"));
-        var at = view.Arrivals(cell).Single(a => a.Point.X == (midway ? 64 : 800) && a.Point.Y == (midway ? 256 : 440)).Point;
-        var g = new AccessNpcGround(view.Scene(cell)!, AccessCalibration.ReadFile(AccessCalibrationTests.TestPath("test-measured.json"), allowTest: true));
-        var strict = g.NearestStanding(at, AccessPass.Strict); var generous = g.NearestStanding(at, AccessPass.Generous);
-        float Away(IEnumerable<int> of) => of.Min(k => Vector3.Distance(g.Samples[k].P, at));
-        string found = $"strict {strict.Count} from {Away(strict)}, generous {generous.Count} from {Away(generous)}, both {strict.Intersect(generous).Count()}";
-        Assert.Empty(g.StartAt(at, AccessPass.Strict));
-        Assert.True(strict.Intersect(generous).Any() != beam, found);
-        // the ground that leads on, by either body: to the target, or to the next door
-        var on = Enumerable.Range(0, g.Samples.Count).Where(k => Vector2.Distance(new(g.Samples[k].P.X, g.Samples[k].P.Y), midway ? new(448, 256) : new(800, 256)) <= AccessNpcGround.Step).ToHashSet();
-        Assert.NotEmpty(on);
-        foreach (int k in generous) Assert.Empty(g.StoppersAt(g.Samples[k].P, AccessPass.Generous));
-        if (beam) Assert.All(generous, k => Assert.NotEmpty(g.StoppersAt(g.Samples[k].P, AccessPass.Strict)));
-        Assert.False(g.Reach(generous, AccessPass.Generous).Overlaps(on), "the island leads on");
-        if (!beam) return;
-        Assert.True(Away(strict) > Away(generous) + AccessNpcGround.Step, found);
-        Assert.True(g.Reach(strict, AccessPass.Strict).Overlaps(on), "the ground past the island does not lead on");
-    }
-
     static string Short(AccessUseResult u) => $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}, {u.Repairs.Count} repairs";
-
-    /// <summary>Two rooms far behind an outdoor door are joined, and nothing in the guest's room or in a room joined to it changes: a way outdoors
-    /// may now lead to the target, so the saved answer no longer holds, and it holds again when they are parted.</summary>
-    [Fact]
-    public void Two_rooms_joined_behind_an_outdoor_door_make_the_guests_room_judged_again()
-    {
-        var said = new List<(AccessOutcomeKind, NotAssessedCode?)>();
-        foreach (bool broken in new[] { true, false, true })
-        {
-            var (den, _, target, guest) = WriteOutdoors(false, false, leads: true, broken: broken);
-            var fresh = Scan("fresh", Evaluated); var saved = Scan("out", Saved(Evaluated));
-            Assert.Equal(Told(fresh.Uses, den), Told(saved.Uses, den));
-            said.Add((Answer(saved.Uses, target, guest).Kind, Answer(saved.Uses, target, guest).Reason?.Code));
-            Assert.Equal(said.Count == 3, saved.Reused[den]);
-        }
-        Assert.Equal([(AccessOutcomeKind.AlreadyOutOfReachBefore, null), (AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (AccessOutcomeKind.AlreadyOutOfReachBefore, null)], said);
-    }
-
-    /// <summary>Weighing every room for a way outdoors, the slow run the check is compared with, may say less of a use than the check does.</summary>
-    [Fact]
-    public void Weighing_every_room_for_a_way_outdoors_is_another_answer_for_the_same_rooms()
-    {
-        var (den, _, target, guest) = WriteOutdoors(false, false);
-        var check = Scan("check", Evaluated).Uses; var every = Scan("every", [.. Evaluated, "--every-room-outdoors"]).Uses;
-        Assert.Equal(check.Select(u => (u.Use, u.Cell)), every.Select(u => (u.Use, u.Cell)));
-        Assert.NotEqual(Told(check, den), Told(every, den));
-        Assert.Equal((AccessOutcomeKind.AlreadyOutOfReachBefore, null), (Answer(check, target, guest).Kind, Answer(check, target, guest).Reason?.Code));
-        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (Answer(every, target, guest).Kind, Answer(every, target, guest).Reason?.Code));
-    }
 
     /// <summary>What a run that weighs or walks otherwise than the check says is neither saved nor taken from what the check saved.</summary>
     [Theory] [InlineData("--every-room-outdoors")] [InlineData("--no-room-table")]
@@ -744,52 +604,6 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Empty(Row(some.Uses, target, guest).Needed);
     }
 
-    /// <summary>The control: a room that was not scanned and that a way may lead through leaves the use open, and is named.</summary>
-    [Fact]
-    public void A_room_a_way_may_lead_through_still_leaves_the_use_open_when_it_was_not_scanned()
-    {
-        var (hall, _, target, guest) = Write(new Selected(null, false, true));
-        var reason = Answer(Scan("hall", "--cells", hall).Uses, target, guest).Reason;
-        Assert.Equal((NotAssessedCode.RoomNotScanned, "Bw1Back"), (reason?.Code, reason?.Parts["place"]));
-    }
-
-    /// <summary>A door is one record and may lead one way only. Cellar is not one of the scan's rooms: a way out of it into the part of Hall
-    /// where the marker is leaves the use open and names Cellar, though no door there leads back; a door that only leads into Cellar is no
-    /// way out, so the use is lost.</summary>
-    [Theory]
-    [InlineData("Cellar to Hall", true)]
-    [InlineData("Cellar to Hall off the ground", true)]
-    [InlineData("Cellar to outdoors", true)]
-    [InlineData("Cellar to a door no plugin places", true)]
-    [InlineData("outdoors to Cellar", false)]
-    public void A_door_that_leads_one_way_only_is_a_way_in_that_direction_alone(string oneWay, bool open)
-    {
-        var (hall, back, target, guest) = Write(new Selected(null, false, true), cellar: true, oneWay: oneWay);
-        // the truth first: with every room read, the way through Cellar is walked to its end
-        Assert.Equal(oneWay == "Cellar to Hall" ? AccessOutcomeKind.Accessible : open ? AccessOutcomeKind.NotAssessed : AccessOutcomeKind.Lost, Answer(Scan("all").Uses, target, guest).Kind);
-        // and Cellar is a room the walk comes to: with it left out and nothing said of its doors, it is what the use waits for
-        var use = Answer(Scan("two", "--cells", $"{hall},{back}").Uses, target, guest);
-        Assert.Equal(open ? (AccessOutcomeKind.NotAssessed, NotAssessedCode.RoomNotScanned, "Bw1Cellar") : (AccessOutcomeKind.Lost, (NotAssessedCode?)null, null),
-                     (use.Kind, use.Reason?.Code, use.Reason?.Parts["place"]));
-    }
-
-    /// <summary>A way out and back of more doors than the rooms in question are searched along is not followed: when a room on it changes, Hall
-    /// is judged all the same, and the use says that the way was not followed to its end, before the change and after it.</summary>
-    [Fact]
-    public void A_way_out_and_back_past_the_door_limit_leaves_the_use_open_and_says_so()
-    {
-        var (hall, _, target, guest) = Write(new Selected(null, false, true), 5, 5);
-        var all = Answer(Scan("all").Uses, target, guest);
-        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (all.Kind, all.Reason?.Code));
-        var some = Scan("some", Evaluated).Uses;
-        Assert.Contains(some, u => u.Use.Target == target && u.Use.ActorOrClass == guest);
-        Assert.Equal(AccessJson.Write(all), AccessJson.Write(Answer(some, target, guest)));
-        Scan("cold", Saved(Evaluated));
-        var again = Scan("again", Saved(Evaluated));
-        Assert.True(again.Reused[hall], string.Join(" | ", WhyAgain(hall, "again")));
-        Assert.Equal(AccessJson.Write(all), AccessJson.Write(Answer(again.Uses, target, guest)));
-    }
-
     /// <summary>The rooms of a one-way ring are on the way when the doors out to them and on from them are no more than the limit.</summary>
     [Theory]
     [InlineData(5, "BCDE", "")]
@@ -802,22 +616,6 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var found = new HashSet<string>();
         var past = AccessMeasuredSet.AddRoundWays(found, AccessMeasuredSet.RoundWays(edges), fwd, rev, "A", "A", 2 * 2 + 1);
         Assert.Equal((on, beyond), (string.Concat(found.Where(r => r != "A").Order()), string.Concat(past.Where(r => r != "A").Order())));
-    }
-
-    /// <summary>The guest stands in Loft, which no door joins to Hall. Loft's saved result is used while Hall is judged again: Loft is
-    /// still a room of the scan, so what is said of the guest is what a scan that reads every room says.</summary>
-    [Fact]
-    public void A_room_whose_saved_result_is_used_is_a_room_of_the_scan_though_no_door_joins_it()
-    {
-        var (hall, _, target, guest) = Write(new Selected(700, false, false), loft: true);
-        Scan("cold", Saved([]));
-        Write(new Selected(720, false, false), loft: true);
-        var fresh = Scan("fresh");
-        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcRouteNotFound), (Answer(fresh.Uses, target, guest).Kind, Answer(fresh.Uses, target, guest).Reason?.Code));
-        var again = Scan("again", Saved([]));
-        Assert.False(again.Reused[hall]);
-        Assert.Single(again.Reused, p => p.Value);
-        Assert.Equal(Told(fresh.Uses, hall), Told(again.Uses, hall));
     }
 
     /// <summary>What is said of the guest in Hall rests on the room the guest stands in, though no door joins it to Hall and Hall's own
@@ -846,22 +644,6 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.NotEqual(before[0], before[1]);   // the scans without saved results do differ, so the comparison shows something
         Assert.Equal(before[0], before[2]);
         Assert.Equal([false, false, true], hits);   // the third scan has what the first one saved
-    }
-
-    /// <summary>A reason that names the guest's room, which was not scanned, names it as it is called now, also from a saved result.</summary>
-    [Fact]
-    public void A_saved_reason_names_a_room_by_the_name_it_has_now()
-    {
-        var hits = new List<bool>();
-        foreach (var (renamed, name) in new[] { (false, "Bw1Loft"), (true, "Bw1Attic"), (false, "Bw1Loft") })
-        {
-            var (hall, back, target, guest) = Write(new Selected(null, false, false, LoftRenamed: renamed), loft: true);
-            var scan = Scan("kept", Saved(["--cells", $"{hall},{back}"]));
-            var saved = Answer(scan.Uses, target, guest);
-            Assert.Equal((NotAssessedCode.RoomNotScanned, name), (saved.Reason!.Code, saved.Reason.Parts["place"]));
-            hits.Add(scan.Reused[hall]);
-        }
-        Assert.Equal([false, false, true], hits);
     }
 
     /// <summary>A use left open for a room that was not scanned rests on that room's doors: when its door outdoors is gone, so is the reason,

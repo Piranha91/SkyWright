@@ -42,7 +42,7 @@ public class AccessLikelyRepairTests
         var f = Of(Npcs().Lost(Chair(1), R(A), Likely(B)).Build());
         Assert.Equal(["Alternatives A for 01; likely B"], Say(f)); Assert.Equal(["01 A", "01 B likely"], Rows(f));
         var x = Assert.Single(f.Findings); var l = Assert.Single(x.LikelyRepairs!);
-        Assert.Equal(($"[{A.FormKey}]", NotAssessedCode.NpcGapUnmeasured, AccessIdentity.Use(Chair(1))), (Assert.Single(x.Impacts).RepairedBy, l.Why.Code, Assert.Single(l.Uses)));
+        Assert.Equal(($"[{A.FormKey}]", NotAssessedCode.NpcShapeUnread, AccessIdentity.Use(Chair(1))), (Assert.Single(x.Impacts).RepairedBy, l.Why.Code, Assert.Single(l.Uses)));
         var both = Of(Npcs().Lost(Chair(1), R(A), R(B)).Build());
         Assert.Equal(["Alternatives A+B for 01; likely none"], Say(both)); Assert.Equal(["01 A", "01 B"], Rows(both));
     }
@@ -104,7 +104,7 @@ public class AccessLikelyRepairTests
         Assert.Equal(two ? ["Alternatives A+B for 03; likely A,B", "OneUnit A for 01; likely none", "OneUnit B for 02; likely none"] : ["Alternatives A+B for 03; likely A,B", "OneUnit A for 01; likely none"], Say(f));
         Assert.Equal([.. two ? new[] { "01 A", "02 B" } : ["01 A"], "03 A likely proved as A+B", "03 B likely proved as A+B"], Rows(f));
         // each says how it is with the other's use, and neither says that one change alone opens chair 3's way
-        string T(int i) => Chair(i).Target; string why = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", T(3)), ("width", "64"), ("place", "Hall")).Sentence.TrimEnd('.');
+        string T(int i) => Chair(i).Target; string why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", T(3)), ("why", "the model of the doorway in Hall holds no collision that can be read")).Sentence.TrimEnd('.');
         (string, string) Here(RepairUnit u, int other) => (At(f, other).FindingId, $"Undoing {u.FormKey} alone is proved for sit {T(other)} by the room's NPCs; for sit {T(3)} by the room's NPCs it is only likely, because: {why}; undoing {A.FormKey} and {B.FormKey} opens its way.");
         (string, string) There(RepairUnit u) => (At(f, 3).FindingId, $"sit {T(3)} by the room's NPCs may also be helped by undoing {u.FormKey} alone; not confirmed.");
         IEnumerable<(string, string)> See(int chair, int to) => Linked(At(f, chair), At(f, to), chair == 3 ? ToProved : ToLikely).Select(x => (x.FindingId, x.Sentence)).OrderBy(x => x.Sentence, StringComparer.Ordinal);
@@ -150,7 +150,7 @@ public class AccessLikelyRepairTests
     {
         int? P(int i) => packages ? i : null; int N(int i) => packages ? 1 : i;
         AccessUse U(int i) => By(N(i), P(i)); string S(int i) => Said(N(i), P(i));
-        string why = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", Chair(1).Target), ("width", "64"), ("place", "Hall")).Sentence.TrimEnd('.');
+        string why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", Chair(1).Target), ("why", "the model of the doorway in Hall holds no collision that can be read")).Sentence.TrimEnd('.');
         AccessFindings F(int proved, int likely)
         {
             var b = Npcs(); for (int i = 1; i <= proved; i++) b.Lost(U(i), R(A)); for (int i = 5; i < 5 + likely; i++) b.Lost(U(i), R(A, B), Likely(A));
@@ -330,7 +330,7 @@ public class AccessLikelyRepairTests
         if (later is "malformed" or "nothing in it") now = now with { Uses = [.. now.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(r => later == "malformed" ? r with { Unknown = null } : r with { Units = null!, Unknown = null })] })] };
         if (later == "same beside another use") Assert.NotEqual(Assert.Single(join.Warnings).FindingId, Assert.Single(AccessCauses.Findings([now]).Findings).FindingId);
         var again = AccessRecheck.Of(join, now, null); var s = Assert.Single(again.Rows).Value;
-        string why = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", Chair(1).Target), ("width", "64"), ("place", "Hall")).Sentence;
+        string why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", Chair(1).Target), ("why", "the model of the doorway in Hall holds no collision that can be read")).Sentence;
         Assert.Equal((status, words.Replace("{A}", A.FormKey).Replace("{B}", B.FormKey).Replace("{why}", why)), ($"{s.Cause} {s.Use}", s.CauseWhy));
         Assert.False(Assert.Single(again.Warnings).Cleared);
     }
@@ -465,7 +465,7 @@ public class AccessLikelyRepairTests
     {
         var join = Join(Npcs().Lost(Chair(1), R(A)).Build());
         var s = Assert.Single(AccessRecheck.Of(join, Npcs().Lost(Chair(1), Likely(A)).Build(), null).Rows).Value;
-        Assert.Equal((CauseStatus.NotMeasured, UseStatus.StillOutOfReach, "It is no longer shown to block: " + NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", Chair(1).Target), ("width", "64"), ("place", "Hall")).Sentence), (s.Cause, s.Use, s.CauseWhy));
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.StillOutOfReach, "It is no longer shown to block: " + NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", Chair(1).Target), ("why", "the model of the doorway in Hall holds no collision that can be read")).Sentence), (s.Cause, s.Use, s.CauseWhy));
     }
 
     /// <summary>A was proved to block the chair; the later scan's own proof of it does not hold: the loss stays, the failed proof is said, and nothing is said to block or to be cleared.</summary>
@@ -486,17 +486,6 @@ public class AccessLikelyRepairTests
         Assert.Equal(["01 ", "02 What is not known."], Assert.Single(join.Warnings).Impacts.Select(i => $"{i.Use.Target[4..6]} {i.Outcome.Words(i.Use.Target)}").Order(StringComparer.Ordinal));
     }
 
-    /// <summary>Two likely changes of one use, each open for its own reason: both reasons are on the warning and on the rows.</summary>
-    [Fact]
-    public void Two_likely_changes_keep_their_own_reasons()
-    {
-        var r = Npcs().Lost(Chair(1), R(A, B), Likely(A), Likely(B)).Build(); var other = NotAssessedReason.Of(NotAssessedCode.NpcNoneTiedToUse, ("object", "a beam"), ("mod", "Mod.esp"), ("height", "100"), ("target", "a chair"), ("chosen", "OnlyHeadRoom"));
-        r = r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x.Strength == RepairStrength.Likely && x.Units[0].Identity == B.Identity ? x with { Unknown = other } : x)] })] };
-        var f = Of(r);
-        Assert.Equal(["A NpcGapUnmeasured", "B NpcNoneTiedToUse"], Assert.Single(f.Findings).LikelyRepairs!.Select(l => $"{Names(l.Units)} {l.Why.Code}"));
-        Assert.Equal(["A NpcGapUnmeasured", "B NpcNoneTiedToUse"], f.Rows.Select(x => $"{Name(x)} {x.Likely!.Code}").Order(StringComparer.Ordinal));
-    }
-
     /// <summary>No recheck takes a likely cause as cleared because the use now fails later; a proved one is, and the warning with it.</summary>
     [Fact]
     public void A_likely_cause_is_not_cleared_by_a_step_passed()
@@ -504,7 +493,7 @@ public class AccessLikelyRepairTests
         var join = Join(Npcs().Lost(Chair(1), R(A), Likely(B)).Build());
         var again = AccessRecheck.Of(join, Npcs().Add(Chair(1), LostAt(AccessStep.SweepIntoSeat), []).Build(), null);
         Assert.Equal(["A Cleared", "B NotMeasured"], join.Rows.Select(r => $"{Name(r)} {again.Rows[r.Identity].Cause}").Order(StringComparer.Ordinal));
-        Assert.Equal((true, 1), (Assert.Single(again.Warnings).Cleared, again.Warnings[0].UsesStillOut));
+        Assert.Equal((false, 1), (Assert.Single(again.Warnings).Cleared, again.Warnings[0].UsesStillOut));
         // after ruling (turn 20): withheld there, neither is
         again = AccessRecheck.Of(join, Npcs().NotAssessedAt(Chair(1), AccessStep.SweepIntoSeat).Build(), null);
         Assert.Equal(["A NotMeasured", "B NotMeasured"], join.Rows.Select(r => $"{Name(r)} {again.Rows[r.Identity].Cause}").Order(StringComparer.Ordinal));
@@ -518,7 +507,7 @@ public class AccessLikelyRepairTests
     {
         var join = Join(Npcs().Lost(Chair(1), R(A)).Lost(Chair(2), R(B)).Lost(Chair(3), R(B), Likely(A)).Build());
         var again = AccessRecheck.Of(join, Npcs().Lost(Chair(1), R(B), Likely(A)).Lost(Chair(2), R(B), Likely(A)).Lost(Chair(3), R(B), Likely(A)).Build(), null);
-        string why = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", Chair(1).Target), ("width", "64"), ("place", "Hall")).Sentence;
+        string why = NotAssessedReason.Of(NotAssessedCode.NpcShapeUnread, ("target", Chair(1).Target), ("why", "the model of the doorway in Hall holds no collision that can be read")).Sentence;
         string Said(int chair, RepairUnit u) => join.Rows.Where(r => r.Use.Equals(Chair(chair)) && r.Cause == u.Cause).Select(r => again.Rows[r.Identity]).Select(s => $"{s.Cause}, {s.Use}, {s.CauseWhy ?? "none"}").Single();
         Assert.Equal("NotMeasured, StillOutOfReach, It is no longer shown to block: " + why, Said(1, A));
         Assert.Equal("StillBlocks, StillOutOfReach, none", Said(2, B));

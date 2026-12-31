@@ -20,7 +20,7 @@ public static class AccessNamedWalkCase
     public static AccessUse Use(string target, string who = AccessActors.NpcsInRoom, string? package = null) => new(AccessCheckKind.NpcAccess, "idle", target, who, package);
     public static readonly AccessUse HerOwn = Use(Own, "026F13:Skyrim.esm", "0862F2:Skyrim.esm");
 
-    static NotAssessedReason Outdoors(string target) => NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("object", "FarmhouseLDoor01 (013DD2:Skyrim.esm)"), ("place", "DragonBridgeFarm"), ("target", $"SweepIdleMarker ({target})"));
+    static NotAssessedReason Outdoors(string target) => NotAssessedReason.Of(NotAssessedCode.NpcLinksUnread, ("target", $"SweepIdleMarker ({target})"), ("why", "where FarmhouseLDoor01 (013DD2:Skyrim.esm) leads could not be read"));
 
     public static AccessNamedElsewhere Julienne(string target, bool ownRow = false) => new("026F13:Skyrim.esm", "JulienneLylvieve (026F0F:Skyrim.esm)", "idle", target, Farm, true,
         ownRow ? "DragonBridgeInnSweep9x3" : null, AccessOutcomeKind.NotAssessed, Outdoors(target)) { OwnRow = ownRow };
@@ -71,7 +71,7 @@ public static class AccessNamedWalkCase
 
     public const string InThisRoom = "The approach is clear for 1 NPC who starts in this room. ";
     public const string JulienneOpen = InThisRoom + "Julienne Lylvieve owns SweepIdleMarker. The walk of Julienne Lylvieve from DragonBridgeFarm is not assessed: "
-        + "The way from DragonBridgeFarm to SweepIdleMarker continues outdoors through Wooden Door. Whether SweepIdleMarker can be reached that way depends on the walk outdoors to another door.";
+        + "A link between two navmeshes on the way to SweepIdleMarker could not be read: where Wooden Door leads could not be read. Whether an NPC gets to SweepIdleMarker depends on where that link leads.";
     const string FaidaWalk = "Faida is named for SweepIdleMarker. The walk of Faida from DragonBridgeFarm was measured and is blocked", OnlyWithThese = " with these mods; it was open in the load order it was compared with. SkyWright did not look for what blocks it.";
     public const string FaidaBlocked = InThisRoom + FaidaWalk + OnlyWithThese, FaidaBefore = InThisRoom + FaidaWalk + ", and was already blocked before these mods.", OpenAndBlocked = JulienneOpen + " " + FaidaWalk + OnlyWithThese;
 

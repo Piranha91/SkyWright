@@ -132,7 +132,7 @@ public sealed class AccessNames
     internal NotAssessedReason InRoom(NotAssessedReason why, string? savedAs, string cell)
     {
         bool Its(KeyValuePair<string, string> p) => p.Key is "place" or "start" && p.Value == savedAs;
-        return string.IsNullOrWhiteSpace(savedAs) || !HasName(cell) || !why.Parts.Any(Its) ? why : why.With([.. why.Parts.Select(p => (p.Key, Its(p) ? Place(cell) : p.Value))]);
+        return string.IsNullOrWhiteSpace(savedAs) || !HasName(cell) || !why.Parts.Any(Its) ? why : NotAssessedReason.Of(why.Code, [.. why.Parts.Select(p => (p.Key, Its(p) ? Place(cell) : p.Value))]);
     }
 
     static Match? Room(string? startsIn) => startsIn is not null && IdAndKey.Match(startsIn) is { Success: true } m && m.Length == startsIn.Length ? m : null;
@@ -142,15 +142,12 @@ public sealed class AccessNames
 
     /// <summary>A named NPC's walk to say, whose reason calls the room it starts in as the start itself is called: the check saves that start as "editor id (form key)".</summary>
     internal AccessNamedElsewhere FromItsRoom(AccessNamedElsewhere walk) =>
-        walk.Why is { } why && Room(walk.StartsIn) is { } m ? walk with { Why = InRoom(why, m.Groups["id"].Value, m.Groups["key"].Value), FoundIn = walk.FoundIn is { } limit ? InRoom(limit, m.Groups["id"].Value, m.Groups["key"].Value) : null } : walk;
+        walk.Why is { } why && Room(walk.StartsIn) is { } m ? walk with { Why = InRoom(why, m.Groups["id"].Value, m.Groups["key"].Value) } : walk;
 
     /// <summary>As <see cref="Plain(string)"/>, for a text about <paramref name="why"/> or about a use by <paramref name="actor"/>: an NPC whose key stands alone there is called an NPC from the plugin that adds it, and no object.</summary>
     public string Plain(string text, NotAssessedReason? why, string? actor = null)
     {
         var npcs = (why?.Parts.GetValueOrDefault("actor") is { } said ? AloneInAList.Matches(said).Select(m => m.Groups["key"].Value) : []).Concat(actor is not null && !AccessActors.IsToken(actor) ? AloneInAList.Matches(actor.Trim()).Select(m => m.Groups["key"].Value) : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // an outdoor place with a name is still said to be outdoors
-        if (why is { Code: NotAssessedCode.OriginNotFollowed } && why.Parts.GetValueOrDefault("start") is { } start && Room(start) is { } cell)
-            text = text.Replace(start, _records.TryGetValue(cell.Groups["key"].Value, out var place) && !(string.IsNullOrWhiteSpace(place.Name) && string.IsNullOrWhiteSpace(place.EditorId)) ? $"{cell.Groups["id"].Value}, in {Place(cell.Groups["key"].Value)}" : cell.Groups["id"].Value, StringComparison.Ordinal);
         text = KeyAndKey.Replace(text, m => m.Groups["key"].Value);
         text = IdAndKey.Replace(text, m => _records.TryGetValue(m.Groups["key"].Value, out var r) && !string.IsNullOrWhiteSpace(r.Name) ? r.Name.Trim() : m.Groups["id"].Value);
         text = BareKey.Replace(text, m => !npcs.Contains(m.Groups["key"].Value) ? Object(m.Groups["key"].Value)
