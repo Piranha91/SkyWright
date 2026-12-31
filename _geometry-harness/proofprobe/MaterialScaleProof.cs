@@ -117,22 +117,22 @@ static class MaterialScaleProof
         check("controller census: unreadable bytes are unknown",SkeletonController.Inspect(new byte[]{1,2,3}).ControllerCustom is null,"invalid NIF");
 
         var race=FormKey.Factory("000002:Proof.esp"); var npc=FormKey.Factory("000003:Proof.esp");
-        var races=new Dictionary<FormKey,ActorBand.RaceFacts>{{race,new(1,1,false,"Creature",MaleController:generated,FemaleController:custom)}};
+        var races=new Dictionary<FormKey,ActorBand.RaceFacts>{{race,new(1,1,false,"Person",MaleController:generated,FemaleController:custom){ActorTypeNpc=true}}};
         var npcs=new Dictionary<FormKey,ActorBand.NpcFacts>{{npc,new(race,false,1,false)}};
         PlacedRef P(float scale)=>new(FormKey.Factory("000004:Proof.esp"),"PlacedNpc",null,new Vec3(0,0,0),new Vec3(0,0,0),scale,npc,false,false,false);
-        var one=ActorBand.ForCell(new[]{P(1)},npcs,races,138,"fallback");
-        foreach(float scale in new[]{.5f,1.5f,2f})
+        var one=ActorBand.ForCell(new[]{P(1)},npcs,races,100,"fallback");
+        foreach(float scale in new[]{.9f,1.5f,2f})
         {
-            var band=ActorBand.ForCell(new[]{P(scale)},npcs,races,138,"fallback");
+            var band=ActorBand.ForCell(new[]{P(scale)},npcs,races,100,"fallback");
             check($"controller: generated placement scale {scale} multiplies the top",MathF.Abs(band.Top-one.Top*scale)<.001f && band.Source.Contains("generated") && band.Source.Contains(P(scale).FormKey.ToString()),band.Source);
         }
         npcs[npc]=new(race,true,1,false);
-        var female=ActorBand.ForCell(new[]{P(1.5f)},npcs,races,138,"fallback");
+        var female=ActorBand.ForCell(new[]{P(1.5f)},npcs,races,100,"fallback");
         check("controller: sex-specific custom shape ignores placement scale",female.Top==128 && female.Source.Contains("not counted"),female.Source);
         races[race]=races[race] with { FemaleController=brokenFact };
-        var missing=ActorBand.ForCell(new[]{P(1.5f)},npcs,races,138,"fallback");
+        var missing=ActorBand.ForCell(new[]{P(1.5f)},npcs,races,100,"fallback");
         check("controller: unclassified scaled race is explicitly unjudgeable",float.IsNaN(missing.Top) && missing.Source.Contains("unclassified"),missing.Source);
-        var identity=ActorBand.ForCell(new[]{P(1)},npcs,races,138,"fallback");
+        var identity=ActorBand.ForCell(new[]{P(1)},npcs,races,100,"fallback");
         check("controller: unknown at unit scale is reported; identity scale needs no guess",identity.Top==128 && identity.Source.Contains("unclassified"),identity.Source);
     }
 }

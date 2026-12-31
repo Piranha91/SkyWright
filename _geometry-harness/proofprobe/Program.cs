@@ -2864,19 +2864,19 @@ Console.WriteLine("\nPROOF — the actor band (ActorBand: the measured bottom, t
           ActorBand.StepHeight == 48f && ActorBand.StepBandTop == 60f, $"{ActorBand.StepHeight} / {ActorBand.StepBandTop}");
     var nord = FormKey.Factory("013746:Skyrim.esm"); var child = FormKey.Factory("02C65B:Skyrim.esm");
     var npcA = FormKey.Factory("000001:Test.esp"); var npcC = FormKey.Factory("000002:Test.esp");
-    var races = new Dictionary<FormKey, ActorBand.RaceFacts> { [nord] = new(1.03f, 1.03f, true, "NordRace", MaleController: new(true, "custom"), FemaleController: new(true, "custom")), [child] = new(0.8f, 0.8f, false, "NordRaceChild", MaleController: new(true, "custom"), FemaleController: new(true, "custom")) };
+    var races = new Dictionary<FormKey, ActorBand.RaceFacts> { [nord] = new(1.03f, 1.03f, true, "NordRace", MaleController: new(true, "custom"), FemaleController: new(true, "custom")), [child] = new(0.8f, 0.8f, false, "NordRaceChild", MaleController: new(true, "custom"), FemaleController: new(true, "custom")) { ActorTypeNpc = true } };
     var npcs = new Dictionary<FormKey, ActorBand.NpcFacts> { [npcA] = new(nord, false, 1f, false), [npcC] = new(child, true, 1f, false) };
     PlacedRef Placed(FormKey b, float scale) => new(FormKey.Factory(b == npcA ? "000010:Test.esp" : "000011:Test.esp"), "PlacedNpc", null,
                                                     new Vec3(0f, 0f, 0f), new Vec3(0f, 0f, 0f), scale, b, false, false, false);
-    var one = ActorBand.ForCell(new[] { Placed(npcA, 1f) }, npcs, races, 138f, "fallback");
-    Check("band: a scale-1 Nord -> top 128 x 1.03 = 132 u", MathF.Abs(one.Top - 131.84f) < 0.1f, one.Source);
-    var scaled = ActorBand.ForCell(new[] { Placed(npcA, 1.5f) }, npcs, races, 138f, "fallback");
+    var one = ActorBand.ForCell(new[] { Placed(npcA, 1f) }, npcs, races, 128f, "fallback");
+    Check("band: a scale-1 Nord over a 128 u baseline -> top 128 x 1.03 = 132 u", MathF.Abs(one.Top - 131.84f) < 0.1f, one.Source);
+    var scaled = ActorBand.ForCell(new[] { Placed(npcA, 1.5f) }, npcs, races, 128f, "fallback");
     Check("band: the same Nord at placement scale 1.5 -> the SAME top, and the source says the scale was not counted",
           MathF.Abs(scaled.Top - one.Top) < 0.1f && scaled.Source.Contains("not counted"), scaled.Source);
     var kid = ActorBand.ForCell(new[] { Placed(npcC, 1f) }, npcs, races, 138f, "fallback");
-    Check("band: a child-race actor -> top 128 x 0.8 = 102 u (the race's Height counts)", MathF.Abs(kid.Top - 102.4f) < 0.1f, kid.Source);
+    Check("band: a child alone in a cell -> still the tallest playable adult's 138 u", kid.Top == 138f, kid.Source);
     var both = ActorBand.ForCell(new[] { Placed(npcC, 1f), Placed(npcA, 0.7f) }, npcs, races, 138f, "fallback");
-    Check("band: a child and a 0.7-scaled Nord in one cell -> the Nord's unscaled 132 u wins", MathF.Abs(both.Top - 131.84f) < 0.1f, both.Source);
+    Check("band: a child and a Nord in one cell -> the baseline, which is taller than both", both.Top == 138f, both.Source);
     var none = ActorBand.ForCell(Array.Empty<PlacedRef>(), npcs, races, 138f, "tallest playable race");
     Check("band: no actors -> the fallback, named", MathF.Abs(none.Top - 138f) < 0.1f && none.Source.Contains("no actors"), none.Source);
 }

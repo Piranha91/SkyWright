@@ -8,10 +8,13 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 
-// The top is derived from placed actors' race height and NPC height. Reference scale contributes only for a
-// generated controller, which the engine builds at placement scale on cell load. Custom skeleton phantoms ignore it.
-// ResolveControllers reads the winning skeleton, per sex; no race-name allowlist. An unclassified scaled actor makes
-// the cell unjudgeable. Template inheritance and the absolute controller dimensions remain outside this derivation.
+// The top is the taller of the tallest playable adult and the tallest person placed in the cell (race height x NPC height).
+// The 128 u a height multiplies was measured on people: a hare's or a fox's race height scales its own small body, so a
+// creature sets no headroom (Batch 1A, R2: hares gave 166 u and warned of an arch everyone walks under). Reference scale
+// contributes only for a generated controller, which the engine builds at placement scale on cell load. Custom skeleton phantoms ignore it.
+// ResolveControllers reads the winning skeleton, per sex; no race-name allowlist. A person whose
+// scaled controller is unclassified makes the cell unjudgeable when they could be the tallest. The absolute controller
+// dimensions remain outside this derivation.
 // The bottom and radius remain the measured humanoid model; this fold changes the scale term, not creature locomotion.
 
 internal static class ActorBand
@@ -72,7 +75,14 @@ internal static class ActorBand
     }
     public sealed record RaceFacts(float Male, float Female, bool Playable, string? EditorId,
         string? MaleSkeleton = null, string? FemaleSkeleton = null,
-        ControllerShapeFact? MaleController = null, ControllerShapeFact? FemaleController = null);
+        ControllerShapeFact? MaleController = null, ControllerShapeFact? FemaleController = null)
+    {
+        /// <summary>The race's record carries the game's ActorTypeNPC keyword: people, playable or not.</summary>
+        public bool ActorTypeNpc { get; init; }
+        /// <summary>A person's race, the only kind whose height sets headroom.</summary>
+        public bool Person => Playable || ActorTypeNpc;
+    }
+    static readonly FormKey ActorTypeNpcKeyword = FormKey.Factory("013794:Skyrim.esm");
 
     /// <summary>Resolve the census from the winning skeleton assets, per sex, after collecting the winning races.
     /// Cache by path within this order only; an overridden skeleton can change a race's controller without a RACE edit.</summary>
@@ -121,7 +131,8 @@ internal static class ActorBand
         {
             float m = race.Height.Male, f = race.Height.Female;
             races[race.FormKey] = new RaceFacts(float.IsFinite(m) && m > 0 ? m : 1f, float.IsFinite(f) && f > 0 ? f : 1f,
-                                                race.Flags.HasFlag(Race.Flag.Playable), race.EditorID, race.SkeletalModel?.Male?.File.GivenPath, race.SkeletalModel?.Female?.File.GivenPath);
+                                                race.Flags.HasFlag(Race.Flag.Playable), race.EditorID, race.SkeletalModel?.Male?.File.GivenPath, race.SkeletalModel?.Female?.File.GivenPath)
+            { ActorTypeNpc = race.Keywords?.Any(k => k.FormKey == ActorTypeNpcKeyword) == true };
         }
     }
 
@@ -139,7 +150,10 @@ internal static class ActorBand
         return (ScaleOneHeight * bestH, $"tallest playable race {best.EditorId ?? "?"} x{bestH:0.###} = {ScaleOneHeight * bestH:0} u");
     }
 
-    /// <summary>The band top for one cell: the tallest placed actor's head height, else the fallback.
+    /// <summary>The band top for one cell: the head height of the tallest person placed in it, and never less than
+    /// <paramref name="fallbackTop"/>, the tallest playable adult's (the player walks there too). Creatures set no headroom.
+    /// A person is as tall as their template chain says; one whose template is a leveled list has no height of their own and
+    /// counts as the baseline, which the source says.
     /// <paramref name="enabled"/>: the run's population (<c>EnablePopulation.Predicate</c>) — the load-time enable chain
     /// by default since Q27, a state arm's under <c>--state</c>. NULL is the flag population, what every run before then
     /// judged. It matters: an actor placed as a switch child is in the room only in the states its marker is on for, and
@@ -148,25 +162,30 @@ internal static class ActorBand
         IEnumerable<PlacedRef> refs, Dictionary<FormKey, NpcFacts> npcs, Dictionary<FormKey, RaceFacts> races,
         float fallbackTop, string fallbackSource, Func<FormKey, bool>? enabled = null)
     {
-        float best = 0f; int actors = 0, templated = 0; string who = "";
+        float best = 0f; int actors = 0, templated = 0, creatures = 0, varying = 0; string who = "";
         foreach (var r in refs)
         {
-            if (r.RecordType != "PlacedNpc" || r.Base is not { } bk || !npcs.TryGetValue(bk, out var n)) continue;
+            if (r.RecordType != "PlacedNpc" || r.Base is not { } bk || !npcs.TryGetValue(bk, out var own)) continue;
             if (r.Deleted) continue;
             if (enabled is null ? r.InitiallyDisabled : !enabled(r.FormKey)) continue;
             actors++;
-            if (n.Templated) templated++;
+            if (own.Templated) templated++;
+            if (TraitsSource(bk, npcs, out _) is not { } n) { varying++; continue; }
             if (!races.TryGetValue(n.Race, out var rc))
                 return (float.NaN, actors, templated, $"actor {r.FormKey}: race {n.Race} unresolved; band unjudgeable");
+            if (!rc.Person) { creatures++; continue; }
             float raceH = n.Female ? rc.Female : rc.Male;
             var controller = n.Female ? rc.FemaleController : rc.MaleController;
             bool scaled = MathF.Abs(r.Scale - 1f) > 1e-6f;
             if (!float.IsFinite(r.Scale) || r.Scale <= 0f)
                 return (float.NaN, actors, templated, $"actor {r.FormKey}: invalid placement scale {r.Scale}; band unjudgeable");
+            float unscaled = ScaleOneHeight * raceH * n.Height;
             if (scaled && controller?.ControllerCustom is null)
+            {
+                if (unscaled * MathF.Max(1f, r.Scale) <= fallbackTop) continue;   // under the baseline whichever controller it has
                 return (float.NaN, actors, templated, $"actor {r.FormKey}, race {rc.EditorId ?? n.Race.ToString()}: controller unclassified ({controller?.Why ?? "census not resolved"}), placement scale {r.Scale:0.###}; band unjudgeable");
-            float placementScale = controller?.ControllerCustom == false ? r.Scale : 1f;
-            float top = ScaleOneHeight * raceH * n.Height * placementScale;
+            }
+            float top = unscaled * (controller?.ControllerCustom == false ? r.Scale : 1f);
             if (top > best)
             {
                 best = top;
@@ -178,7 +197,9 @@ internal static class ActorBand
                             : $" (controller unclassified: {controller?.Why ?? "census not resolved"}; unit placement scale has no effect)");
             }
         }
-        if (actors == 0 || best <= 0f) return (fallbackTop, actors, templated, $"no actors in cell: {fallbackSource}");
-        return (best, actors, templated, $"tallest placed actor {who} = {best:0} u");
+        string aside = (creatures > 0 ? $"; {creatures} creature(s) set no headroom" : "")
+            + (varying > 0 ? $"; {varying} actor(s) from a leveled or unread template counted as the baseline" : "");
+        if (best > fallbackTop) return (best, actors, templated, $"tallest placed actor {who} = {best:0} u{aside}");
+        return (fallbackTop, actors, templated, (actors == 0 ? "no actors in cell: " : best > 0f ? $"no placed actor is taller (the tallest: {who} = {best:0} u): " : "no person placed in cell: ") + fallbackSource + aside);
     }
 }
