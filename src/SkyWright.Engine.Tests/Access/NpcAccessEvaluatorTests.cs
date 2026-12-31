@@ -51,6 +51,8 @@ public class NpcAccessEvaluatorTests
         int _swings;
         public void Person(float x, float y) => People.Add(F.Master.Actor(_room, F.Npc("Ulf").Npc, At(x, y, 0)));
         public void SecondDoor(float x, float y, float ax, float ay) => F.Master.LoadDoorOutside(_room, At(x, y, 0), Turn(0), At(ax, ay, 0), new(6000, 5000, 0), 0, new(6064, 5000, 0));
+        /// <summary>A load door that brings people to a place in the hall. Its other side stands in the hall too, or in another room.</summary>
+        public void DoorFrom(bool sameRoom, float ax, float ay) => F.Master.LoadDoors(_room, At(1016, 60, 0), Turn(0), At(ax, ay, 0), sameRoom ? _room : F.Room("Other"), At(8, 60, 0), Turn(0), At(64, 60, 0));
         /// <summary>A collision layer's record, which names only itself: what is on it meets no NPC.</summary>
         public void Layer(uint index, CollisionLayer.Flag flags = 0)
         {
@@ -473,6 +475,35 @@ public class NpcAccessEvaluatorTests
         Assert.All(Enum.GetValues<NpcAccessReason>(), w => Assert.NotEmpty(NpcAccessWords.Of(w)));
         Assert.Contains("missing ground", NpcAccessWords.Of(NpcAccessReason.OffNavmesh)); Assert.Contains("solid", NpcAccessWords.Of(NpcAccessReason.NoWayRound));
         using var h = new Hall(door: false); Assert.Contains("no eligible residents", NpcAccessWords.Of(h.Ask()));
+    }
+
+    /// <summary>A wall parts the hall and a load door lands on the chair's side. From another room it brings people there; from the hall itself it brings nobody, with a door from outside on the wall's other side or with none.</summary>
+    [Theory]
+    [InlineData(false, true, Accessible)] [InlineData(true, true, Blocked)] [InlineData(false, false, Accessible)] [InlineData(true, false, NotAssessed)]
+    public void A_door_from_the_room_itself_brings_nobody_in(bool sameRoom, bool outside, NpcAccessState state)
+    {
+        using var h = new Hall(door: outside); h.Box(480, 256, 0, 32, 600, 256); h.DoorFrom(sameRoom, 700, 256); var r = h.Ask();
+        Assert.Equal(state, r.State); if (state == NotAssessed) { Is(NotAssessed, NpcAccessReason.NoStart, r); Assert.Contains("from outside", NpcAccessWords.Of(r)); }
+        if (sameRoom) Assert.All(r.All, x => Assert.Equal(h.Door.Key, x.Start.Of));
+    }
+
+    /// <summary>A seat entered only from above is not walked up to by this check, whatever ground is near; one with a level side beside it is asked for that side.</summary>
+    [Theory]
+    [InlineData("Up", false, NotAssessed, NpcAccessReason.SeatEntryUnread)] [InlineData("Up", true, NotAssessed, NpcAccessReason.SeatEntryUnread)]
+    [InlineData("Front Up", false, Accessible, NpcAccessReason.Clear)] [InlineData("Front Up", true, Blocked, NpcAccessReason.OffNavmesh)] [InlineData("Front", true, Blocked, NpcAccessReason.OffNavmesh)]
+    public void A_seat_entered_only_from_above_is_not_said_to_miss_its_ground(string sides, bool noGround, NpcAccessState state, NpcAccessReason why)
+    {
+        using var h = new Hall(omit: noGround ? (x, _) => x > 512 : null, sides: sides); var r = h.Ask(); Is(state, why, r);
+        if (state == NotAssessed) { Assert.Contains("from above", NpcAccessWords.Of(r)); Assert.DoesNotContain("ground", NpcAccessWords.Of(r)); }
+    }
+
+    /// <summary>One person sent from elsewhere has no way in, while somebody else is in the room: that person is spoken of, and nobody is said to be missing.</summary>
+    [Fact]
+    public void A_person_without_a_way_in_is_not_said_to_find_the_room_empty()
+    {
+        using var h = new Hall(door: false); h.Person(600, 256); var r = h.Ask(actor: FormKey.Factory("000998:Nv.esm"), walker: NpcWalkerKind.FromElsewhere);
+        Is(NotAssessed, NpcAccessReason.NoStart, r); string said = NpcAccessWords.Of(r); Assert.DoesNotContain("residents", said); Assert.Contains("000998:Nv.esm is not in the room", said);
+        Is(Accessible, NpcAccessReason.Clear, h.Ask());      // control: the one who is there gets to it
     }
 
     [Fact]

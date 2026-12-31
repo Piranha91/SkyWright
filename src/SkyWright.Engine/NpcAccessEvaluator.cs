@@ -145,7 +145,11 @@ public sealed class NpcAccessEvaluator
 
     float ScaleOf(NpcInteraction a) => a.Bodies.SelectMany(b => b.Each).Select(b => b is { RaceHeight: { } r, OwnHeight: { } o } ? r * o * b.PlacedScale : 0).Append(_in.Heights?.Greatest?.Height ?? 1).Max();
 
-    List<NpcStart> Entrances(NpcInteraction a) => [.. _in.Arrivals.Where(x => x.Door != a.Target && !x.PresenceUnresolved).Select(x => new NpcStart(NpcStartKind.Entrance, x.Door, x.Point))];
+    /// <summary>The doors people come into the room by. One whose other side stands in this same room brings in nobody: whoever uses it is in the room already.</summary>
+    IReadOnlyList<AccessArrival> FromOutside => _fromOutside ??= [.. _in.Arrivals.Where(x => x.FromCell != _scene.Cell.ToString())];
+    IReadOnlyList<AccessArrival>? _fromOutside;
+
+    List<NpcStart> Entrances(NpcInteraction a) => [.. FromOutside.Where(x => x.Door != a.Target && !x.PresenceUnresolved).Select(x => new NpcStart(NpcStartKind.Entrance, x.Door, x.Point))];
     List<NpcStart> People(IEnumerable<FormKey> who) => [.. who.Where(_ref.ContainsKey).Select(k => new NpcStart(NpcStartKind.Person, k, V(_scene.Refs[_ref[k]].Position)))];
 
     /// <summary>The places in the room that links from outside it lead to: one for each part of the navmesh, or each triangle where a link leads one way only.</summary>
@@ -171,6 +175,8 @@ public sealed class NpcAccessEvaluator
         if (!_ref.TryGetValue(a.Target, out int target)) return None(NpcAccessReason.PresenceUnread, "the object is not in the room as it was read");
         var seat = a.Kind == AccessTargetKind.Furniture ? _scene.Seats.FirstOrDefault(s => s.Ref == target) : null;
         if (a.Kind == AccessTargetKind.Furniture && (seat is null || seat.ForAction(a.Action).Entries.Count == 0)) return None(NpcAccessReason.SeatEntryUnread, "where the furniture is taken from could not be read");
+        // no way is looked for to an entry from above, so that no ground was found for one says nothing
+        if (seat is not null && seat.ForAction(a.Action).Entries.All(e => (e.Allowed & Level) == 0)) return None(NpcAccessReason.SeatEntryUnread, "it is entered only from above (Up), and how an NPC walks to such an entry was not measured");
         var body = Body(ScaleOf(a)); var goals = Goals(a, target, seat?.ForAction(a.Action), body);
 
         // a person placed in the room sets out from there and from nowhere else; one from elsewhere comes in by a door or a link
@@ -178,11 +184,11 @@ public sealed class NpcAccessEvaluator
         if (a.Walker == NpcWalkerKind.InRoom && visitors.Count == 0) return None(NpcAccessReason.NoStart, $"the place {a.People.FirstOrDefault() ?? a.Actor?.ToString() ?? "the person"} sets out from is not in the room as it was read");
         var residents = a.Walker == NpcWalkerKind.Anyone ? People(_in.Residents) : [];
         // the doors in that may or may not be there: nobody is walked from them, and they are told beside every answer
-        IReadOnlyList<FormKey> outside = a.Walker == NpcWalkerKind.InRoom ? [] : OutUnread, unread = a.Walker == NpcWalkerKind.InRoom ? [] : [.. _in.Arrivals.Where(x => x.Door != a.Target && x.PresenceUnresolved).Select(x => x.Door).Distinct()];
+        IReadOnlyList<FormKey> outside = a.Walker == NpcWalkerKind.InRoom ? [] : OutUnread, unread = a.Walker == NpcWalkerKind.InRoom ? [] : [.. FromOutside.Where(x => x.Door != a.Target && x.PresenceUnresolved).Select(x => x.Door).Distinct()];
         if (visitors.Count + residents.Count == 0)
             return None(outside.Count > 0 && unread.Count == 0 ? NpcAccessReason.LinksUnread : NpcAccessReason.NoStart, unread.Count > 0 ? "whether the doors into the room are there could not be read"
                 : outside.Count > 0 ? $"whether people come in from the navmesh {outside[0]} could not be read"
-                : _in.Arrivals.Any(x => x.Door == a.Target) ? "this is the only way into the room and it has no eligible residents" : "no door or navmesh link leads into the room and it has no eligible residents") with { DoorsUnread = unread, LinksUnread = outside };
+                : NoWayIn(a)) with { DoorsUnread = unread, LinksUnread = outside };
 
         var all = visitors.Select(s => From(s, a, target, goals, body)).ToList();
         bool Good(NpcFromStart r) => r.State == NpcAccessState.Accessible;
@@ -212,11 +218,22 @@ public sealed class NpcAccessEvaluator
         };
     }
 
+    /// <summary>Why nobody sets out to an object. Of one person sent there from elsewhere it says nothing of who else is in the room; that nobody is there is said only where anybody would do.</summary>
+    string NoWayIn(NpcInteraction a)
+    {
+        string who = a.People.FirstOrDefault() ?? a.Actor?.ToString() ?? "the person sent there"; bool only = FromOutside.Any(x => x.Door == a.Target);
+        if (a.Walker == NpcWalkerKind.FromElsewhere) return only ? $"{who} is not in the room when it loads, and this is the only way into it" : $"{who} is not in the room when it loads, and no door or navmesh link leads into it from outside";
+        return only ? "this is the only way into the room and it has no eligible residents" : "no door or navmesh link leads into the room from outside and it has no eligible residents";
+    }
+
     // ---- where the object is used from ---------------------------------------------------------------------------------------
 
     /// <summary>A place the walk may end. <paramref name="Sure"/>: the use from there was measured, or is as good.</summary>
     /// <paramref name="Shut"/>: a solid stands between it and the seat, further out than any seat was taken past one.
     readonly record struct Goal(NpcNavGraph.Place At, bool Sure, Vector3 Marker, bool Shut = false);
+
+    /// <summary>The sides a seat is walked up to from.</summary>
+    const AccessEntrySides Level = AccessEntrySides.Front | AccessEntrySides.Behind | AccessEntrySides.Right | AccessEntrySides.Left;
 
     List<Goal> Goals(NpcInteraction a, int target, AccessSeatFacts? seat, NpcBody body)
     {
