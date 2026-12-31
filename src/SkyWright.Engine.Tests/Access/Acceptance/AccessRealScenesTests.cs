@@ -90,21 +90,34 @@ public partial class AccessRealScenesTests
         Assert.Contains("\"Lost\"", want);
     }
 
-    /// <summary>The run's own rule for a use whose object a selected mod took away or brought decides the uses of the combined
-    /// setup, and of no other.</summary>
+    /// <summary>A chair hung on a switch by an earlier or a selected mod is among the uses of every setup it is in, whichever mod hung it there.</summary>
     [Fact]
-    public void The_runs_rule_for_a_changed_presence_decides_the_combined_setups_uses_alone()
+    public void A_use_is_listed_in_every_setup_whichever_mod_changed_its_switch()
     {
         var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
-        var (_, _, source, _) = Inputs(s, [s.F.Master, strip]);
-        string gone = chairs[0].Key.ToString(), cell = hall.Cell.ToString();
-        source.StateChange = _ => v => v.Ref.FormKey.ToString() == gone ? "Strip" : null;
-        HashSet<string> Listed(string arm) => source.Build(arm, []).View!.Uses(cell).Select(u => u.Use.Target).ToHashSet();
-        var combined = Listed(AccessArms.Combined);
-        Assert.DoesNotContain(gone, combined);
-        Assert.Contains(chairs[1].Key.ToString(), combined);
-        Assert.Contains(gone, Listed(AccessArms.WithoutSelection));
+        var setup = s.F.Plugin("Setup"); s.NotSelected.Add(setup); setup.Disable(chairs[0], chairs[1]); strip.Disable(chairs[1], chairs[2]);
+        var (_, _, source, _) = Inputs(s, [s.F.Master, setup, strip]);
+        string cell = hall.Cell.ToString();
+        foreach (var arm in new[] { AccessArms.WithoutSelection, AccessArms.Combined })
+        {
+            var listed = source.Build(arm, []).View!.Uses(cell).Select(u => u.Use.Target).ToHashSet();
+            Assert.All(chairs.Take(3), c => Assert.Contains(c.Key.ToString(), listed));
+        }
+    }
+
+    /// <summary>What a saved room is known by says who changed the state of its objects, also through a switch in another room whose last version is the same plugin's: else a room judged before would be
+    /// taken again with the wrong mod named.</summary>
+    [Fact]
+    public void A_rooms_digest_tells_which_mod_turned_off_a_switch_in_another_room()
+    {
+        var (s, hall, chairs, _) = StrandedHall.Build(); using var _s = s;
+        var other = s.BuildHall("SwitchRoom"); var lever = s.F.Master.Solid(other, new Vector3(0, 0, 0), new Vector3(12, 12, 12));
+        var own = s.F.Master.Cell(hall).Temporary.OfType<PlacedObject>().Single(o => o.FormKey == chairs[0].Key); own.EnableParent = new(); own.EnableParent.Reference.SetTo(lever.Key);
+        var first = s.F.Plugin("First"); first.Disable(lever); var last = s.F.Plugin("Last"); last.Disable(lever);
+        IReadOnlyList<string> Lines(params FixturePlugin[] order) => AccessRoomsReading.Digest((AccessReadArmView)Inputs(s, order).Source.Build(AccessArms.Combined, []).View!, hall.Cell.ToString());
+        Assert.NotEmpty(AccessRoomsReading.Differences(Lines(s.F.Master, first, last), Lines(s.F.Master, last)));
+        Assert.Empty(AccessRoomsReading.Differences(Lines(s.F.Master, first, last), Lines(s.F.Master, first, last)));   // control
     }
 
     /// <summary>A use listed in the combined setup is measured in the earlier one too: there it speaks for the NPCs as the earlier

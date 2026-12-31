@@ -299,23 +299,18 @@ public class AccessEvaluatedRoomsTests
         if (change == Narrowed) Assert.Empty(Screened(v, AccessScreenRule.BoundsGrow).NpcRooms);
     }
 
-    /// <summary>A use counts as changed on purpose when the selected mod changed whether its object is there: a chair Sel takes away
-    /// from the start is no lost way to it, and a chair another mod changed before the selection stays in the population.</summary>
+    /// <summary>The selected mod is named for a chair it takes away, and no mod for one it only moves.</summary>
     [Fact]
-    public void A_use_is_dropped_for_a_changed_presence_only_when_the_selected_mod_changed_it()
+    public void A_changed_presence_is_charged_to_the_selected_mod_only_where_it_changed_it()
     {
         using var v = new Village();
         v.Sel.Disable(v.BarnChairs[0], v.Lever, opposite: true);        // was there; now hung on a lever, not there at load
         v.Sel.Move(v.BarnChairs[1], new(1100, 700, 0));                 // still there
         var d = v.Compare();
         var read = d.Candidate.Read;
-        var view = read.ViewOf(v.Barn.Cell, read.Combined, only: _ => true);
-        var change = d.StateChange(v.Barn.Cell);
-        Assert.Equal(v.Sel.FileName, change(view.Of(v.BarnChairs[0].Key)!));
-        Assert.Null(change(view.Of(v.BarnChairs[1].Key)!));
-        var uses = read.Population(view, d.Candidate.Named, change).Uses.Select(u => u.Use.Target).ToHashSet();
-        Assert.DoesNotContain(v.BarnChairs[0].Key.ToString(), uses);
-        Assert.Contains(v.BarnChairs[1].Key.ToString(), uses);
+        var cause = AccessArmCompare.PresenceCause(d.Previous.Read, read, v.BarnChairs[0].Key)!.Value;
+        Assert.Equal((v.BarnChairs[0].Key, v.Sel.FileName), (cause.Record, read.Names[cause.Plugin]));
+        Assert.Null(AccessArmCompare.PresenceCause(d.Previous.Read, read, v.BarnChairs[1].Key));
     }
 
     [Fact]

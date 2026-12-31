@@ -36,6 +36,8 @@ public sealed partial class AccessOrderRead
     readonly HashSet<FormKey> _otherBases = new();
     readonly Dictionary<(int P, FormKey Ref), AccessLockRecord> _locks = new();
     readonly EnableFactsIndex _enable = new();
+    /// <summary>ref -> the last plugin whose version says something else of its state than the version before it.</summary>
+    readonly Dictionary<FormKey, int> _switchedBy = new();
     /// <summary>ref -> the plugin and cell of its last sighting in the combined order (interior or not).</summary>
     readonly Dictionary<FormKey, (int P, FormKey Cell, bool Interior)> _last = new();
     // the inputs of named uses keep every plugin's version (in order), so a subset of the plugins (a synthesised arm read
@@ -448,17 +450,24 @@ public sealed partial class AccessOrderRead
         foreach (var (p, e, place) in sightings) _nav.Note(p, e.LaterPlacements(place));
     }
 
+    void NoteState(int p, FormKey reference, Action note)
+    {
+        bool known = _last.ContainsKey(reference); var was = known ? _enable.Facts(reference) : null;
+        note();
+        if (known && !EnableFacts.Same(was, _enable.Facts(reference))) _switchedBy[reference] = p;
+    }
+
     void ObserveCell(int p, CellPlacements cp, bool wholeExterior)
     {
         foreach (var r in cp.Refs)
         {
-            _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
+            NoteState(p, r.FormKey, () => _enable.Note(r)); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
             if (r.LinkedReferences is { Count: > 0 } || _links.ContainsKey(r.FormKey)) Note(_links, r.FormKey, (p, r.Base, r.Deleted ? [] : r.LinkedReferences ?? []));
             if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r, r.Deleted));
             else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true));
             if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
         }
-        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { if (_links.ContainsKey(d.FormKey)) Note(_links, d.FormKey, (p, (FormKey?)null, (IReadOnlyList<PlacedLink>)[])); _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true)); }
+        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { if (_links.ContainsKey(d.FormKey)) Note(_links, d.FormKey, (p, (FormKey?)null, (IReadOnlyList<PlacedLink>)[])); NoteState(p, d.FormKey, () => _enable.NoteDeleted(d.FormKey)); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true)); }
         if (!cp.Interior)
         {
             if (wholeExterior)
@@ -579,6 +588,17 @@ public sealed partial class AccessOrderRead
     /// <summary>The enable parent a reference's last version names (null: none, or no plugin places the reference).</summary>
     public FormKey? EnableParentOf(FormKey reference) => EnableFactsOf(reference)?.Parent;
     EnableFacts? EnableFactsOf(FormKey reference) => Of(reference)._enable.Facts(reference);
+    /// <summary>What the last version of a reference says of its state (<see cref="IAccessArmView.EnableOf"/>).</summary>
+    public EnableFacts? EnableOf(FormKey reference) => EnableFactsOf(reference);
+    /// <summary>The last plugin that changed what the records say of a reference's state (<see cref="IAccessArmView.EnableChangedBy"/>).</summary>
+    public int? EnableChangedBy(FormKey reference) => Of(reference)._switchedBy.TryGetValue(reference, out int p) ? p : null;
+
+    /// <summary>What decides the state of each object any plugin places in the room, where a plugin changed it: the object and the switches it hangs on, each with what its record says and the plugin that last changed that.</summary>
+    public IReadOnlyList<string> StatesChanged(FormKey cell) =>
+        [.. SightingsIn(cell).Select(r => r.FormKey).Distinct().Select(k => new[] { k }.Concat(EnableFactsOf(k) is { Parent: { } at } own ? SwitchesFrom(at, own.Opposite, k).Select(l => FormKey.Factory(l.Switch)) : []).ToList())
+            .Where(chain => chain.Any(k => EnableChangedBy(k) is not null))
+            .Select(chain => string.Join(" on ", chain.Select(k => $"{k}/{(EnableFactsOf(k) is not { } f ? "gone" : f.Parent is null ? f.InitiallyDisabled ? "off" : "on" : f.Opposite ? "opposite" : "same")}/{(EnableChangedBy(k) is { } p ? Names[p] : "-")}")))
+            .Order(StringComparer.Ordinal)];
 
     /// <summary>Exterior references by their last sighting (R null: deleted).</summary>
     public IReadOnlyDictionary<FormKey, (int P, FormKey World, PlacedRef? R)> ExteriorRefs => _ext;

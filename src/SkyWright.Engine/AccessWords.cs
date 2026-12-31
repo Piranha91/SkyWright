@@ -242,6 +242,8 @@ public sealed class AccessWords
         string at = At(u.Use, u.Cell);
         return u.Outcome.Kind switch
         {
+            AccessOutcomeKind.StateChanged when u.Outcome.LeftAs == AccessAtLoad.Deleted => $"{_names.Mod(u.Outcome.Mod!)} deletes {at}, so this is not a blocked approach.",
+            AccessOutcomeKind.StateChanged when u.Outcome.LeftAs == AccessAtLoad.Off => $"{_names.Mod(u.Outcome.Mod!)} switches {at} off, so this is not a blocked approach.",
             AccessOutcomeKind.StateChanged => $"{_names.Mod(u.Outcome.Mod!)} switches {at} off or changes what switches it on, so this is not a blocked approach.",
             AccessOutcomeKind.PreservedWithLostOption => $"One way to use {at} is blocked and another is still clear.",
             _ => u.Outcome.Words(at) is { } w ? string.Join(" ", ((string[])[w + " It is not counted as a warning."]).Concat(((u.Outcome.Kind == AccessOutcomeKind.OutOfReachWithItsMastersAlone ? u.Notes : null) ?? []).Select(_names.Plain))) : null,
@@ -394,11 +396,20 @@ public sealed class AccessWords
         if (c is { Npc: null, Player: null }) return $"No warnings are counted here: {c.NoNumber}.";
         string text = $"{N(c.Warnings, "warning")} {(c.Warnings == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}";
         if (c.Warnings + c.HostedElsewhere == 0) text = "No warning lists an interaction";
+        // no loss is no clean room: the ways that are blocked or risky now are warnings too, and are counted beside the losses
+        bool onlyCurrent = c.Warnings + c.HostedElsewhere == 0 && c.Current > 0;
+        if (onlyCurrent)
+        {
+            string beside = $"listed as {(c.Current == 1 ? "a warning" : "warnings")}";
+            text = c.NotAttributed > 0 ? $"No lost interaction could be traced to one change, beside {N(c.Current, "NPC interaction")} {beside}" : $"0 NPC interactions are confirmed as lost to these mods, beside {c.Current} {beside}";
+            if (c.Player is not null && c.NotAttributed == 0) text += ", and no warning lists an interaction by the player";
+        }
         if (c.HostedElsewhere > 0) text = c.Warnings == 0 ? $"{N(c.HostedElsewhere, "warning")} counted under other checks {(c.HostedElsewhere == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}" : $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
         string At(int npc) => c.NpcLoadDoors is not > 0 ? "" : c.NpcLoadDoors == npc ? $" ({(npc == 1 ? "at a load door" : "all at load doors")})"
             : $" ({c.NpcLoadDoors} at {(c.NpcLoadDoors == 1 ? "a load door" : "load doors")} and {npc - c.NpcLoadDoors} at {(npc - c.NpcLoadDoors == 1 ? "another object" : "other objects")})";
         text += c switch
         {
+            _ when onlyCurrent => c.NoNumber.Length > 0 ? $"; {c.NoNumber}." : ".",
             { Npc: not null, Player: not null, Interactions: 0 } => ".",
             { Npc: { } n, Player: { } p } => $": {n} by NPCs{At(n)} and {p} by the player.",
             { Npc: { } n } => $" by NPCs{At(n)}; {c.NoNumber}.",

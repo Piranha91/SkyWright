@@ -120,17 +120,17 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         if (stopped || then.View is not { } earlier || !earlier.Cells.Contains(cell)) yield break;
         var was = Before(earlier, cell); var here = room.Asked.Select(a => (a.Target, a.Action)).ToHashSet();
         foreach (var a in was.Asked.Where(a => !here.Contains((a.Target, a.Action))))
-            if (view.AtLoad(a.Target) is AccessAtLoad.Off or AccessAtLoad.Deleted && TakenBy(a.Target, view, earlier) is { } mod)
-                yield return Row(was.Rows[(a.Target, a.Action)], UseOf(a), new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: mod), earlier) with { Cell = cell, PreviousState = Previous, Assessment = AccessAssessment.Unassessed };
+            if (view.AtLoad(a.Target) is { } left and (AccessAtLoad.Off or AccessAtLoad.Deleted) && TakenBy(a.Target, view, earlier) is { } mod)
+                yield return Row(was.Rows[(a.Target, a.Action)], UseOf(a), new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: mod) { LeftAs = left }, earlier) with { Cell = cell, PreviousState = Previous, Assessment = AccessAssessment.Unassessed };
     }
 
     AccessPreviousState Previous => AccessPreviousState.Parse(_earlier)!;
     NpcRoomNow Before(IAccessArmView earlier, string cell) => _before.TryGetValue(cell, out var r) ? r : _before[cell] = new(earlier, cell);
     static string Num(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
-    /// <summary>The plugin whose change takes an object away: that of the object itself, else that of the nearest object it is switched with. Null: no change of a record explains it, and then no mod is named.</summary>
+    /// <summary>The plugin whose change takes an object away: the last one that changed the state of the record <see cref="EnableState.CauseOf"/> finds, never one that only repeats it. Null: no record explains it, and then no mod is named.</summary>
     static string? TakenBy(FormKey target, IAccessArmView now, IAccessArmView earlier) =>
-        now.SwitchesOf(target).Prepend(target).Select(k => now.WinnerPlugin(k) is { } by && !string.Equals(by, earlier.WinnerPlugin(k), StringComparison.OrdinalIgnoreCase) ? by : null).FirstOrDefault(x => x is not null);
+        EnableState.CauseOf(target, earlier.EnableOf, now.EnableOf, k => now.EnableChangedBy(k) is not null) is { } cause ? now.EnableChangedBy(cause) ?? now.WinnerPlugin(cause) : null;
 
     /// <summary>The use without a comparison: its names and what the records say of it.</summary>
     static AccessUseResult Row(AccessCandidateUse c, AccessUse use, AccessOutcome outcome, IAccessArmView view)

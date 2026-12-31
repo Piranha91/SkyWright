@@ -37,7 +37,7 @@ public sealed partial class AccessOrderRead
         _undo = undo;
         // read as the walk has them; what the named records change in them is asked of Of(record)
         _cellEdid = walk._cellEdid; _nav = walk._nav; _navLater = walk._navLater; _navGate = walk._navGate;
-        _bases = walk._bases; _otherBases = walk._otherBases; _locks = walk._locks; _enable = walk._enable; _last = walk._last;
+        _bases = walk._bases; _otherBases = walk._otherBases; _locks = walk._locks; _enable = walk._enable; _switchedBy = walk._switchedBy; _last = walk._last;
         _npcPackages = walk._npcPackages; _packages = walk._packages; _aliases = walk._aliases; _doorLast = walk._doorLast;
         _npcTraits = walk._npcTraits; _races = walk._races; _owners = walk._owners; _factions = walk._factions; _factionVersions = walk._factionVersions; _questVersions = walk._questVersions;
         _raceKeywords = walk._raceKeywords; _raceBodies = walk._raceBodies; _leveledNpcs = walk._leveledNpcs; _extLand = walk._extLand; _lockLevelNames = walk._lockLevelNames;

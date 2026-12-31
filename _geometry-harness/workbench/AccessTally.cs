@@ -48,7 +48,7 @@ internal static class AccessTally
     static AccessCounts Of(AccessView v, AccessWarningRow w, Func<AccessUse, string?, bool>? inside)
     {
         var r = Counted(v) ?? throw new InvalidOperationException("This access result has no count; open one that was read whole.");
-        return AccessCounting.Of(r with { Warnings = r.Warnings.Where(f => f.FindingId == w.FindingId).ToList(), Rows = [], NotLost = [] }, inside)!;
+        return AccessCounting.Of(r with { Warnings = r.Warnings.Where(f => f.FindingId == w.FindingId).ToList(), Rows = [], NotLost = [], CurrentWarnings = [] }, inside)!;
     }
 
     /// <summary>The warnings with at least one interaction in the room <paramref name="cell"/> (null: any room) and of the check

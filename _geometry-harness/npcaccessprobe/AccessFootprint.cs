@@ -37,13 +37,12 @@ public sealed class AccessFootprint
         var d = new AccessArmDifferences(prev.Side(AccessArms.WithoutSelection), comb.Side(AccessArms.Combined), disk);
         var screen = new AccessRoomScreen(d, calibration, rule);
         var rooms = AccessEvaluatedRooms.Of(d, depth, screen: screen);
-        source.StateChange = cell => d.StateChange(FormKey.Factory(cell));
         var clock = Stopwatch.StartNew();
         var uses = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
         foreach (var cell in rooms.Npc.Keys)
         {
             var key = FormKey.Factory(cell);
-            uses[cell] = comb.Read.Population(comb.Read.ViewOf(key, comb.Read.Combined, only: _ => true), d.Candidate.Named, d.StateChange(key)).Uses
+            uses[cell] = comb.Read.Population(comb.Read.ViewOf(key, comb.Read.Combined, only: _ => true), d.Candidate.Named, _ => null).Uses
                              .GroupBy(u => $"{u.Use.Kind}/{u.Evidence}").ToDictionary(g => g.Key, g => g.Count());
         }
         double listed = clock.Elapsed.TotalSeconds;
@@ -55,7 +54,7 @@ public sealed class AccessFootprint
         foreach (var c in again)
         {
             judged.Add(c);
-            if (!uses.ContainsKey(c)) uses[c] = comb.Read.Population(comb.Read.ViewOf(FormKey.Factory(c), comb.Read.Combined, only: _ => true), d.Candidate.Named, d.StateChange(FormKey.Factory(c))).Uses.GroupBy(u => $"{u.Use.Kind}/{u.Evidence}").ToDictionary(g => g.Key, g => g.Count());
+            if (!uses.ContainsKey(c)) uses[c] = comb.Read.Population(comb.Read.ViewOf(FormKey.Factory(c), comb.Read.Combined, only: _ => true), d.Candidate.Named, _ => null).Uses.GroupBy(u => $"{u.Use.Kind}/{u.Evidence}").ToDictionary(g => g.Key, g => g.Count());
         }
         if (again.Count > 0) log($"   {again.Count:N0} rooms are judged only because the earlier scan warned of them");
         source.Judge = judged;

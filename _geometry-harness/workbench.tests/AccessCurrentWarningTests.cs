@@ -24,6 +24,10 @@ public class AccessCurrentWarningTests
         var line = Assert.Single(lines, l => l.Kind == AccessLineKind.Current); Assert.Equal(target, line.Target);
         Assert.Contains(lines, l => l.Text == AccessWords.CurrentCount(1));
         Assert.DoesNotContain(".esp", line.Text.Replace("Chairs.esp", ""), StringComparison.OrdinalIgnoreCase);
+        // no loss beside a warning: the count says both, in the whole view and in a filtered one, and never that no warning lists an interaction by NPCs
+        Assert.Contains(lines, l => l.Text.StartsWith("0 NPC interactions are confirmed as lost to these mods, beside 1 listed as a warning; ", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Text.Contains("No warning lists an interaction", StringComparison.Ordinal));
+        Assert.StartsWith("0 NPC interactions are confirmed", AccessTally.LineWords(view, AccessCheckKind.NpcAccess));
         // a filter on the player leaves it out
         Assert.DoesNotContain(AccessLines.Of(view, new HashSet<string>(), null, new(null, AccessKinds.PlayerCheckId)), l => l.Kind == AccessLineKind.Current);
     }

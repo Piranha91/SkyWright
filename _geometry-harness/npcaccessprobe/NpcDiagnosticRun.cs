@@ -40,7 +40,7 @@ public static class NpcDiagnosticRun
         var facts = new NpcObjectFacts(view.AtLoad, view.Read.IsPlaceMarker);
         foreach (var cell in rooms)
         {
-            var (a, o) = NpcInteractions.Of(cell, view.UsesNow(cell), facts);
+            var (a, o) = NpcInteractions.Of(cell, view.UsesOf(cell), facts);
             asked.AddRange(a); left.AddRange(o);
         }
         Log($"   interactions listed at {clock.Elapsed.TotalSeconds:0.0} s");
@@ -60,7 +60,7 @@ public static class NpcDiagnosticRun
         // the rooms are read one after another, then judged side by side; the two are timed apart
         var read = Stopwatch.StartNew();
         var inputs = rooms.Select(c => new NpcRoomInput(view.Scene(c), view.SceneFailures.GetValueOrDefault(c), view.Arrivals(c),
-            [.. view.UsesNow(c).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess && AccessActors.IsToken(u.Use.ActorOrClass)).SelectMany(u => u.Actors ?? []).Where(x => x is { Tie: AccessActorTie.Placed, StartsDead: false, NotAPerson: null, Faction: false }).Select(x => x.Actor).Distinct()], view.PlayableHeights)).ToList();
+            [.. view.UsesOf(c).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess && AccessActors.IsToken(u.Use.ActorOrClass)).SelectMany(u => u.Actors ?? []).Where(x => x is { Tie: AccessActorTie.Placed, StartsDead: false, NotAPerson: null, Faction: false }).Select(x => x.Actor).Distinct()], view.PlayableHeights)).ToList();
         double readSeconds = read.Elapsed.TotalSeconds;
         var linked = Stopwatch.StartNew(); for (int i = 0; i < rooms.Count; i++) inputs[i] = inputs[i] with { LinksIn = view.LinksInto(rooms[i]) };
         Log(I($"   links into the rooms from other navmesh: {inputs.Sum(x => x.LinksIn!.Links.Count)}, looked for in {inputs.Max(x => x.LinksIn!.Read.Count)} navmeshes of interior rooms in {linked.Elapsed.TotalSeconds:0.0} s; the outdoors' navmeshes are not kept in this reading"));

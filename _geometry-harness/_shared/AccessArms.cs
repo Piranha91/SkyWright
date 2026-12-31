@@ -188,24 +188,15 @@ public static class AccessArmCompare
             ? "named " + string.Join("; ", l.Select(n => $"{n.Actor}|{n.Package?.ToString() ?? n.Origin}|{(n.ActorInterior ? n.ActorCell?.ToString() : n.ActorCell is null ? "not placed" : "outside")}").Order(StringComparer.Ordinal))
             : null;
 
-    /// <summary>When a reference's presence differs between two arms, the record that makes the difference: the reference
-    /// itself when its own record differs (or only one arm places it), else the first record up its enable chain in the
-    /// candidate arm that differs, so an unchanged child is charged to the plugin that changed its parent, never to its own.
-    /// Returns that record and the candidate arm's plugin index holding its winning version (-1: none places it there); null
-    /// when no record on the chain differs (the difference is not in the records read).</summary>
+    /// <summary>When a reference's presence differs between two arms, the record that makes the difference: by the
+    /// engine's rule (<see cref="EnableState.CauseOf"/>), so an unchanged child is charged to the plugin that changed its parent,
+    /// never to its own or to one that only moves or repeats it. Returns that record and the candidate arm's plugin index that
+    /// last changed its state, else the one with its winning version (-1: none places it there); null when no record on the
+    /// chain says anything else of the state (the difference is not in the records read).</summary>
     public static (FormKey Record, int Plugin)? PresenceCause(AccessOrderRead previous, AccessOrderRead candidate, FormKey reference)
     {
-        var k = reference;
-        var seen = new HashSet<FormKey>();
-        while (seen.Add(k))
-        {
-            var a = previous.RefOf(k); var b = candidate.RefOf(k);
-            if (a is null || b is null) return (k, b?.P ?? candidate.LastOf(k)?.P ?? -1);
-            if (RefToken(a.Value.R, null) != RefToken(b.Value.R, null)) return (k, b.Value.P);
-            if (b.Value.R.EnableParent is not { } parent) return null;
-            k = parent;
-        }
-        return null;
+        return EnableState.CauseOf(reference, previous.EnableOf, candidate.EnableOf, k => candidate.EnableChangedBy(k) is not null) is { } cause
+            ? (cause, candidate.EnableChangedBy(cause) ?? candidate.LastOf(cause)?.P ?? -1) : null;
     }
 
     /// <summary>How far a placed reference reaches from its origin (u): a primitive's stated bounds, else the model's collision

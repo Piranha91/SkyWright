@@ -7,13 +7,13 @@ namespace SkyWright.Engine;
 // (AccessOutcome) and its repairs, and neither is ever read from here.
 
 /// <summary>An object on the way. <paramref name="Alone"/>: the way is there once this one object is taken away. Otherwise it is only the first thing met.</summary>
-public sealed record NpcObstacleNow(string Reference, string Name, string? Plugin, NpcContactWhy Contact, bool Alone);
+public sealed record NpcObstacleNow([property: JsonRequired] string Reference, [property: JsonRequired] string Name, string? Plugin, [property: JsonRequired] NpcContactWhy Contact, [property: JsonRequired] bool Alone);
 
 /// <summary>How a way stands with some changes undone.</summary>
-public sealed record NpcUndoneNow(IReadOnlyList<RepairUnit> Units, NpcAccessState State, NpcAccessReason Reason);
+public sealed record NpcUndoneNow([property: JsonRequired] IReadOnlyList<RepairUnit> Units, [property: JsonRequired] NpcAccessState State, [property: JsonRequired] NpcAccessReason Reason);
 
-/// <summary>One use's state in the finished setup.</summary>
-public sealed record NpcAccessNow(NpcAccessState State, NpcAccessReason Reason, string Words)
+/// <summary>One use's state in the finished setup. A saved one that leaves out its state, reason or words is damaged and is not read: a state left out would otherwise read as the first of its list, a clear way.</summary>
+public sealed record NpcAccessNow([property: JsonRequired] NpcAccessState State, [property: JsonRequired] NpcAccessReason Reason, [property: JsonRequired] string Words)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public NpcObstacleNow? Obstacle { get; init; }
     /// <summary>Where the walk that gave the answer sets out: the kind of start and its reference.</summary>

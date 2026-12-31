@@ -101,5 +101,112 @@ public class NpcAccessScanTests
         // the same unknown reason in a file of this version is damage
         Assert.Equal(AccessProgramState.Failed, Assert.Single(AccessJoinStep.Make(File(NpcResultOf(text)) with { ResultText = text.Replace("\"NpcNoStart\"", "\"NpcWallUnmeasured\"") }, NoPlayer, [], AccessWordsTests.Names).Receipts, r => r.Kind == AccessCheckKind.NpcAccess).State);
     }
+    /// <summary>A saved answer that leaves out its state or its reason is damage and no clear way: it clears nothing, and the file with it is not opened.</summary>
+    [Theory]
+    [InlineData("state")] [InlineData("reason")] [InlineData("state", "reason")]
+    public void An_answer_saved_without_its_state_or_reason_clears_no_warning(params string[] left)
+    {
+        using var s = new Scene("Sc7"); var (hall, chair, box) = BoxInTheWay(s); var mod = Harmless(s, hall, "Mod"); var fix = s.F.Plugin("Fix"); fix.Remove(box);
+        string join = Saved(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod]))), target = chair.Key.ToString();
+        string whole = AccessJson.Write(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod, fix]) with { FixPlugins = [fix.FileName] }));
+        AccessCheckFile Later(string text) => new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ResultText = text };
+        AccessCurrentRecheck? Answer(string text) => AccessJoinStep.Recheck(join, Later(text), NoPlayer, names: AccessWordsTests.Names, fixPlugins: [fix.FileName]).Saved is { } saved
+            ? Assert.Single(AccessJoinFile.ReadRecheck(AccessJoinFile.WriteRecheck(saved))!.Recheck.Current) : null;
+        Assert.True(Answer(whole)!.Cleared);                                    // control: the whole answer clears it
+        var data = JsonNode.Parse(whole)!; var now = data["uses"]!.AsArray().Single(u => u!["use"]!["target"]!.GetValue<string>() == target)!["now"]!.AsObject();
+        foreach (var field in left) Assert.True(now.Remove(field));
+        string damaged = data.ToJsonString();
+        Assert.Throws<System.Text.Json.JsonException>(() => AccessJson.Read<AccessCheckResult>(damaged));
+        Assert.NotEqual(true, Answer(damaged)?.Cleared);
+        var receipt = Assert.Single(AccessJoinStep.Make(Later(damaged), NoPlayer, [], AccessWordsTests.Names).Receipts, r => r.Kind == AccessCheckKind.NpcAccess);
+        Assert.Equal(AccessProgramState.Failed, receipt.State);
+    }
+
+    /// <summary>The chair hangs on a switch, and one selected mod turns the switch off. That mod is named, whichever others carry the chair or the switch forward, move the chair or set the flag a switched object does not use.</summary>
+    [Theory]
+    [InlineData("alone")] [InlineData("chair forwarded")] [InlineData("chair moved")] [InlineData("chair's own flag set")] [InlineData("switch forwarded later")]
+    [InlineData("hung by an earlier plugin")] [InlineData("hung by an earlier plugin, chair forwarded")]
+    public void A_target_switched_off_through_its_switch_names_the_mod_that_turned_the_switch_off(string others)
+    {
+        using var s = new Scene("Sc8"); var (hall, chair, _) = BoxInTheWay(s); var lever = s.F.Master.Solid(hall, new Vector3(935, 60, 0), new Vector3(12, 12, 12));
+        static Mutagen.Bethesda.Skyrim.PlacedObject In(FixturePlugin p, FixtureRoom room, FixtureRef r) => p.Cell(room).Temporary.OfType<Mutagen.Bethesda.Skyrim.PlacedObject>().Single(o => o.FormKey == r.Key);
+        var setup = s.F.Plugin("Setup"); s.NotSelected.Add(setup); Harmlessly(setup);
+        if (others.StartsWith("hung", StringComparison.Ordinal)) setup.Disable(chair, lever);
+        else { var own = In(s.F.Master, hall, chair); own.EnableParent = new(); own.EnableParent.Reference.SetTo(lever.Key); }
+        var forward = s.F.Plugin("Forward"); Harmlessly(forward);
+        if (others.EndsWith("chair forwarded", StringComparison.Ordinal) || others == "chair's own flag set") forward.Disable(chair, lever);
+        if (others == "chair's own flag set") In(forward, hall, chair).SkyrimMajorRecordFlags |= Mutagen.Bethesda.Skyrim.SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+        if (others == "chair moved") forward.Disable(chair with { Position = chair.Position + new Vector3(8, 0, 0) }, lever);
+        var off = s.F.Plugin("SwitchOff"); off.Disable(lever); var later = s.F.Plugin("Later"); Harmlessly(later);
+        if (others == "switch forwarded later") later.Disable(lever);
+        var u = Of(NpcAccessCheck.Run(AccessRealScenesTests.RealInput(s, [s.F.Master, setup, forward, off, later])), chair);
+        Assert.Equal((AccessOutcomeKind.StateChanged, off.FileName), (u.Outcome.Kind, u.Outcome.Mod));
+        // control: with the switch left on the chair is there, and nothing is said of a mod
+        var still = Of(NpcAccessCheck.Run(AccessRealScenesTests.RealInput(s, [s.F.Master, setup, forward])), chair);
+        Assert.Equal((AccessOutcomeKind.NoLoss, (string?)null, NpcAccessState.PotentiallyProblematic), (still.Outcome.Kind, still.Outcome.Mod, still.Now!.State));
+        void Harmlessly(FixturePlugin p) => p.Solid(hall, new Vector3(960, 60, 0), new Vector3(16, 16, 16));
+    }
+
+    /// <summary>A mod that hangs the chair on a switch that is off takes it away itself, whoever placed the switch.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void A_target_hung_on_a_switch_that_is_off_names_the_mod_that_hung_it_there(bool ownSwitch)
+    {
+        using var s = new Scene("Sc9"); var (hall, chair, _) = BoxInTheWay(s); var hang = s.F.Plugin("Hang"); var from = ownSwitch ? hang : s.F.Master;
+        var lever = from.Solid(hall, new Vector3(935, 60, 0), new Vector3(12, 12, 12));
+        from.Cell(hall).Temporary.OfType<Mutagen.Bethesda.Skyrim.PlacedObject>().Single(o => o.FormKey == lever.Key).SkyrimMajorRecordFlags |= Mutagen.Bethesda.Skyrim.SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+        hang.Disable(chair, lever); var later = s.F.Plugin("Later", s.F.Master, hang); later.Disable(chair, lever);
+        var u = Of(NpcAccessCheck.Run(AccessRealScenesTests.RealInput(s, [s.F.Master, hang, later])), chair);
+        Assert.Equal((AccessOutcomeKind.StateChanged, hang.FileName), (u.Outcome.Kind, u.Outcome.Mod));
+    }
+
+    /// <summary>One mod brings a switch and hangs the chair on it, another turns that switch off: the second is named, though the earlier setup has no such switch.</summary>
+    [Fact]
+    public void A_target_hung_on_a_new_switch_names_the_mod_that_turned_that_switch_off()
+    {
+        using var s = new Scene("Sc14"); var (hall, chair, _) = BoxInTheWay(s); var hang = s.F.Plugin("Hang");
+        var lever = hang.Solid(hall, new Vector3(935, 60, 0), new Vector3(12, 12, 12)); hang.Disable(chair, lever);
+        var off = s.F.Plugin("SwitchOff", s.F.Master, hang); off.Disable(lever); var later = s.F.Plugin("Later", s.F.Master, hang); later.Disable(chair, lever);
+        var u = Of(NpcAccessCheck.Run(AccessRealScenesTests.RealInput(s, [s.F.Master, hang, off, later])), chair);
+        Assert.Equal((AccessOutcomeKind.StateChanged, off.FileName), (u.Outcome.Kind, u.Outcome.Mod));
+    }
+
+    /// <summary>A chair a selected mod switches on in a judged room is judged as it now stands, with the same answer as one that was always on, and is no loss.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void A_target_a_mod_switches_on_is_judged_and_warned_of(bool wasOff)
+    {
+        using var s = new Scene("Sc10"); var (hall, chair, _) = BoxInTheWay(s); var lever = s.F.Master.Solid(hall, new Vector3(120, 42, 0), new Vector3(12, 12, 12));
+        var setup = s.F.Plugin("Setup"); s.NotSelected.Add(setup); setup.Solid(hall, new Vector3(960, 60, 0), new Vector3(16, 16, 16)); if (wasOff) setup.Disable(chair);
+        var on = s.F.Plugin("On"); on.Disable(chair, lever);
+        var input = AccessRealScenesTests.RealInput(s, [s.F.Master, setup, on]); ((HarnessShared.AccessRealScenes)input.Scenes!).Judge = new HashSet<string> { hall.Cell.ToString() };
+        var r = NpcAccessCheck.Run(input); var u = Of(r, chair);
+        Assert.Equal((AccessOutcomeKind.NoLoss, NpcAccessState.PotentiallyProblematic), (u.Outcome.Kind, u.Now!.State));
+        var j = AccessJoinFile.Read(Saved(r)).Saved!.Join;
+        Assert.Single(j.CurrentWarnings, x => x.Result.Use.Target == chair.Key.ToString()); Assert.Equal(0, j.Totals.LostUses);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void A_deleted_target_and_one_switched_off_are_told_apart_after_reopening(bool deleted)
+    {
+        using var s = new Scene(deleted ? "Sc11" : "Sc12"); var (_, chair, _) = BoxInTheWay(s); var mod = s.F.Plugin("Mod");
+        if (deleted) mod.Remove(chair); else mod.Disable(chair);
+        var read = AccessJoinFile.Read(Saved(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod])))); Assert.Null(read.Refusal);
+        string said = Assert.Single(read.Saved!.Join.NotLostWords).Words;
+        Assert.Contains(deleted ? " deletes " : " switches ", said); Assert.EndsWith(deleted ? ", so this is not a blocked approach." : " off, so this is not a blocked approach.", said);
+        Assert.DoesNotContain("or changes what switches it on", said); Assert.DoesNotContain(deleted ? "switches" : "deletes", said);
+    }
+
+    /// <summary>With no loss and a risk the view counts both, and nowhere says that no warning lists an interaction.</summary>
+    [Fact]
+    public void A_risk_beside_no_loss_is_counted_as_no_confirmed_loss_and_one_warning()
+    {
+        using var s = new Scene("Sc13"); var (hall, _, _) = BoxInTheWay(s);
+        var j = AccessJoinFile.Read(Saved(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, Harmless(s, hall, "Mod")])))).Saved!.Join;
+        Assert.StartsWith("0 NPC interactions are confirmed as lost to these mods, beside 1 listed as a warning; ", j.Words!.Warnings);
+        Assert.StartsWith("No warning lists an interaction by NPCs", AccessWords.Counts(AccessCounting.Of(j, (_, _) => false)!));      // a filter that keeps neither
+    }
+
     static AccessCheckResult NpcResultOf(string text) => AccessJson.Read<AccessCheckResult>(text)!;
 }

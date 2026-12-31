@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Core;
 
@@ -370,7 +371,7 @@ public sealed record AccessCondition(AccessConditionKind Kind, string Subject, A
 /// that held in the baseline and fails now; for accessible, the last step measured inside its witnessed domain; for not
 /// assessed, the step where the verdict stops. <paramref name="Mod"/> names the mod for <c>StateChanged</c>,
 /// <c>AlreadyOutOfReachWithoutOtherMod</c>, <c>OutOfReachWithItsMastersAlone</c> and <c>ClosedByEachAlone</c>.</summary>
-public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotAssessedReason? Reason = null, string? Mod = null,
+public sealed record AccessOutcome([property: JsonRequired] AccessOutcomeKind Kind, [property: JsonRequired] AccessStep Step, NotAssessedReason? Reason = null, string? Mod = null,
                                    string? Note = null)
 {
     /// <summary>Every condition the outcome holds under, each by its stable subject (an assumed outside start and a
@@ -387,6 +388,9 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// <summary>The second mod of <c>AlreadyOutOfReachWithoutOtherMod</c> (the other mod) and of <c>ClosedByEachAlone</c>
     /// (B of "each of A and B").</summary>
     public string? OtherMod { get; init; }
+
+    /// <summary>For <c>StateChanged</c>: whether the object is deleted or switched off when its room loads. Null: a result that does not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AccessAtLoad? LeftAs { get; init; }
 
     /// <summary>The sentence of the outcomes of plan 10R.5 (b) to (d) for the named target, or null for any other kind. These
     /// are settled results, said in one sentence each; for a loss, only what is not known of another mod's part in it.</summary>
@@ -413,6 +417,7 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
             ? $"a {Kind} outcome needs a second mod other than {Mod}"
         : Kind is not (AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod or AccessOutcomeKind.ClosedByEachAlone) && OtherMod is not null
             ? $"a {Kind} outcome names no second mod"
+        : LeftAs is { } left && (Kind != AccessOutcomeKind.StateChanged || left is not (AccessAtLoad.Off or AccessAtLoad.Deleted)) ? $"a {Kind} outcome says an object is left {left}"
         : Conditions.GroupBy(c => c.SubjectKey).FirstOrDefault(g => g.Count() > 1) is { } twice ? $"the condition {twice.Key} is stated twice"
         : Conditions.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.Subject)) is not null ? "a condition names no subject"
         : Kind != AccessOutcomeKind.NotAssessed && AlsoWithheldBy.Count > 0
@@ -867,8 +872,11 @@ public interface IAccessArmView
     /// <summary>The links that lead into a room from navmesh outside it. Null: the view did not look.</summary>
     NpcLinksIn? LinksInto(string cell) => null;
 
-    /// <summary>The objects a reference is switched on and off with, the nearest first (its chain of enable parents, as far as it could be read). Empty: none, or the view does not know.</summary>
-    IReadOnlyList<FormKey> SwitchesOf(FormKey reference) => [];
+    /// <summary>What a reference's last version says of its state when its room loads. Null: no plugin places it, one deletes it, or the view does not know.</summary>
+    EnableFacts? EnableOf(FormKey reference) => null;
+
+    /// <summary>The last plugin whose version of a reference says something else of its state than the version before it, a deletion included. Null: every version says the same, or the view does not know.</summary>
+    string? EnableChangedBy(FormKey reference) => null;
 
     /// <summary>Whether a reference marks a place to stand.</summary>
     bool IsPlaceMarker(FormKey reference) => false;

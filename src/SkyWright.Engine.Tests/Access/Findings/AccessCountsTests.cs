@@ -20,6 +20,25 @@ public class AccessCountsTests
     static AccessJoinResult Joined(params OtherCheckRow[] rows) => AccessJoin.Join(Of(NpcSide()), Of(PlayerSide()), rows);
     static AccessReceipt Of(ResultBuilder b) => Receipt(b.Build()) with { Arms = Config().Arms };
 
+    /// <summary>With ways blocked or risky now and no warning of a loss, the sentence says so and says nothing of a loss that is there.</summary>
+    [Theory]
+    [InlineData(0, null, 0, "No warning lists an interaction by NPCs; the player check did not run.")]
+    [InlineData(1, null, 0, "0 NPC interactions are confirmed as lost to these mods, beside 1 listed as a warning; the player check did not run.")]
+    [InlineData(2, null, 0, "0 NPC interactions are confirmed as lost to these mods, beside 2 listed as warnings; the player check did not run.")]
+    [InlineData(2, 0, 0, "0 NPC interactions are confirmed as lost to these mods, beside 2 listed as warnings, and no warning lists an interaction by the player.")]
+    [InlineData(1, null, 1, "No lost interaction could be traced to one change, beside 1 NPC interaction listed as a warning; the player check did not run. 1 more is blocked with no single change found for it.")]
+    public void A_view_without_a_warning_of_a_loss_says_how_many_ways_are_a_problem_now(int current, int? player, int notAttributed, string said) =>
+        Assert.Equal(said, AccessWords.Counts(new AccessCounts(0, 0, player, 0, 0, 0, 0, player, 0, notAttributed, 0, 0) { Current = current, NoNumber = player is null ? "the player check did not run" : "" }));
+
+    [Fact]
+    public void Only_a_changed_state_says_how_an_object_was_left()
+    {
+        AccessOutcome Gone(AccessAtLoad left) => new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Walls.esp") { LeftAs = left };
+        Assert.Null(Gone(AccessAtLoad.Deleted).Problem()); Assert.Null(Gone(AccessAtLoad.Off).Problem());
+        Assert.NotNull(Gone(AccessAtLoad.On).Problem()); Assert.NotNull(Gone(AccessAtLoad.NotDecided).Problem());
+        Assert.NotNull(new AccessOutcome(AccessOutcomeKind.NoLoss, AccessStep.Start) { LeftAs = AccessAtLoad.Off }.Problem());
+    }
+
     [Fact]
     public void A_whole_view_counts_each_interaction_once_and_the_warnings_both_checks_share()
     {

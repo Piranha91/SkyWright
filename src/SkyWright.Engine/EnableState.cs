@@ -5,7 +5,12 @@ namespace SkyWright.Engine;
 
 /// <summary>What one placed reference contributes to the runtime enable chain: its own initially-disabled flag
 /// (<see cref="PlacedRef.InitiallyDisabled"/>) and its XESP enable parent, if any, with the opposite-of-parent flag.</summary>
-public readonly record struct EnableFacts(bool InitiallyDisabled, FormKey? Parent, bool Opposite);
+public readonly record struct EnableFacts(bool InitiallyDisabled, FormKey? Parent, bool Opposite)
+{
+    /// <summary>Whether two versions of a reference say the same of its state: with an enable parent the own flag is not compared, for the game ignores it. Null: gone.</summary>
+    public static bool Same(EnableFacts? a, EnableFacts? b) => a is not { } x || b is not { } y ? a is null && b is null
+        : x.Parent == y.Parent && (x.Parent is null ? x.InitiallyDisabled == y.InitiallyDisabled : x.Opposite == y.Opposite);
+}
 
 /// <summary>A reference's runtime enable state as the chain resolves it. <paramref name="ViaParent"/>: the state came
 /// from an XESP parent, not the ref's own flag (with a parent the flag is CK bookkeeping). <paramref name="Resolved"/>:
@@ -35,6 +40,26 @@ public static class EnableState
     /// <param name="memo">per-arm cache; pass the same dictionary for every call over one arm.</param>
     public static EnableResolution Resolve(FormKey key, Func<FormKey, EnableFacts?> facts, Dictionary<FormKey, EnableResolution>? memo = null)
         => ResolveInner(key, facts, memo, null);
+
+    /// <summary>The reference whose record makes <paramref name="key"/>'s state differ between two setups: its own when it is gone or added, when its own flag decides, or when what it now hangs on was already so
+    /// before; else the switch it hangs on, and so on up the chain. A record that only repeats what was there is never the cause. Null: no record of the chain says anything else.</summary>
+    /// <param name="changed">Whether a plugin of the later setup changed what the first version of a reference said of its state: asked of a switch the earlier setup does not have.</param>
+    public static FormKey? CauseOf(FormKey key, Func<FormKey, EnableFacts?> before, Func<FormKey, EnableFacts?> now, Func<FormKey, bool> changed)
+    {
+        var seen = new HashSet<FormKey>();
+        for (var k = key; k.ID != PlayerRefId && seen.Add(k);)
+        {
+            var was = before(k);
+            if (now(k) is not { } own) return was is null ? null : k;
+            if (was is null && (k == key || changed(k))) return k;
+            if (own.Parent is not { } parent) return EnableFacts.Same(was, own) ? null : k;
+            // hung otherwise than before: that alone is the cause when the switch, as it stood before, already gives today's state. A new switch no plugin changed has stood so from its first version
+            if (!EnableFacts.Same(was, own) && (now(parent) is null || before(parent) is not null || !changed(parent))
+                && (Resolve(parent, x => before(x) ?? now(x)).Enabled ^ own.Opposite) == Resolve(k, now).Enabled) return k;
+            k = parent;
+        }
+        return null;
+    }
 
     static EnableResolution ResolveInner(FormKey key, Func<FormKey, EnableFacts?> facts, Dictionary<FormKey, EnableResolution>? memo, HashSet<FormKey>? seen)
     {

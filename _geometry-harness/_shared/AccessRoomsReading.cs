@@ -31,6 +31,8 @@ public static class AccessRoomsReading
         // what hangs on a reference of the room, wherever it stands: whether the reference can be undone rests on it
         foreach (var r in v.Refs) if (read.HangingOn(r.Ref.FormKey) is { Count: > 0 } hang) lines.Add($"switch {r.Ref.FormKey} of {string.Join(" ", hang)}");
         foreach (var was in read.EarlierSwitches(key)) lines.Add("earlier switch of " + was);
+        // the mod named for an object that is gone is the one that changed its state, which need not hold the last version
+        foreach (var state in read.StatesChanged(key)) lines.Add("state of " + state);
         foreach (var n in v.Navmeshes) lines.Add($"navmesh {n.Geometry.FormKey} {n.Plugin} {AccessOrderRead.NavToken(n.Geometry)}");
         // beside the token, which rounds the corners and leaves the doors out: what the check compares a navmesh by (AccessNavmeshState) reads the stored corners and the triangle each door belongs to
         foreach (var n in v.Navmeshes) lines.Add($"navmesh {n.Geometry.FormKey}{AccessOrderRead.NavExact(n.Geometry)}");

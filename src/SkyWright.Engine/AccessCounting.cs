@@ -15,6 +15,9 @@ public sealed record AccessCounts(int Warnings, int? WithNpc, int? WithPlayer, i
 
     /// <summary>How many of <see cref="Npc"/> are walks to a load door, counted apart from the objects behind it.</summary>
     public int? NpcLoadDoors { get; init; }
+
+    /// <summary>NPC interactions that are blocked or risky now and are no loss: listed as warnings of their own, and in none of the numbers above.</summary>
+    public int Current { get; init; }
 }
 
 /// <summary>The only code that counts access warnings and interactions: the join's totals, the app's whole view and its
@@ -33,7 +36,7 @@ public static class AccessCounting
             npc ? t.Npc : null, player ? t.Player : null, t.Several,
             Distinct(view.Rows.Where(r => r.FindingId is null && inside(r.Use, r.Cell)).Select(r => r.Use)),
             Distinct(view.NotLost.Where(u => inside(u.Use, u.Cell)).Select(u => u.Use)), t.Outside)
-        { NpcLoadDoors = npc ? t.Doors : null, NoNumber = string.Join(" and ", view.WithoutNumber) };
+        { NpcLoadDoors = npc ? t.Doors : null, Current = Distinct(view.CurrentWarnings.Select(w => w.Result).Where(u => inside(u.Use, u.Cell)).Select(u => u.Use)), NoNumber = string.Join(" and ", view.WithoutNumber) };
     }
 
     internal static int Distinct(IEnumerable<AccessUse> uses) => uses.Select(AccessIdentity.Use).Distinct(AccessIdentity.Same).Count();

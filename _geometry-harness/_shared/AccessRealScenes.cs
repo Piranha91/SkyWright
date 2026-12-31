@@ -72,10 +72,6 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     /// setups are opened: which rooms an evaluation puts in question is read from the two setups themselves.</summary>
     public IReadOnlySet<string>? Judge { get; set; }
 
-    /// <summary>For a room of the combined setup, the plugin that changed whether an object is there when the room loads (null: each
-    /// use is held against the plugin that first placed it). Set with <see cref="Judge"/> from the two setups compared.</summary>
-    public Func<string, Func<AccessOrderRead.ViewRef, string?>>? StateChange { get; set; }
-
     /// <summary>The previous and the combined setup as opened, for comparing them.</summary>
     public (AccessOpenedArm Previous, AccessOpenedArm Combined) Pair()
     {
@@ -271,7 +267,6 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
         var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, layers, _markers, Judge, JudgeOrder)
         {
             JudgeNow = () => Judge,
-            StateChange = arm == AccessArms.Combined ? cell => StateChange?.Invoke(cell) : null,
             Progress = !quiet && Progress is { } p ? line => p($"   [{arm}] {line}") : null,
             ModelDigest = a.ModelDigest ?? (model => a.Shape(model) is var r ? AccessModelIdentity.Of(r.Provider, r.ContentSha256, r.UnreadWhy) : ""),
         };
@@ -365,8 +360,6 @@ public sealed class AccessReadArmView : IAccessArmView
 
     /// <summary>The judged rooms as the source holds them now (null: those the view was made with).</summary>
     public Func<IReadOnlySet<string>?>? JudgeNow { get; init; }
-    /// <summary>The source's rule for a use whose presence a mod changed, per room (AccessRealScenes.StateChange).</summary>
-    public Func<string, Func<AccessOrderRead.ViewRef, string?>?>? StateChange { get; init; }
 
     AccessOrderRead.View View(FormKey cell) => _views.TryGetValue(cell, out var v) ? v : _views[cell] = _read.ViewOf(cell, _set);
 
@@ -417,13 +410,9 @@ public sealed class AccessReadArmView : IAccessArmView
         return uses;
     }
 
-    public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) => UsesOf(cell, StateChange?.Invoke(cell));
-
-    /// <summary>Every use the room has as it now is, those of objects a mod switched on among them.</summary>
-    public IReadOnlyList<AccessCandidateUse> UsesNow(string cell) => UsesOf(cell, _ => null);
-
-    IReadOnlyList<AccessCandidateUse> UsesOf(string cell, Func<AccessOrderRead.ViewRef, string?>? stateChange) =>
-        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), stateChange,
+    /// <summary>Every use the room has in this setup, whichever mods switched its object on or hung it on a switch: which uses came or went is found by comparing two setups, so neither leaves any out.</summary>
+    public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) =>
+        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), _ => null,
             file => _shape(file) is { UnreadWhy: null } read ? read.Facts : null).Uses;
 
     public AccessPlayableHeights? PlayableHeights => (_heights ??= new(() => _read.PlayableHeights(_set))).Value;
@@ -489,12 +478,8 @@ public sealed class AccessReadArmView : IAccessArmView
 
     public AccessAtLoad? AtLoad(FormKey reference) => _read.AtLoad(reference);
     public bool IsPlaceMarker(FormKey reference) => _read.IsPlaceMarker(reference);
-    public IReadOnlyList<FormKey> SwitchesOf(FormKey reference)
-    {
-        var chain = new List<FormKey>();
-        for (var k = _read.EnableParentOf(reference); k is { } at && at != reference && !chain.Contains(at); k = _read.EnableParentOf(at)) chain.Add(at);
-        return chain;
-    }
+    public EnableFacts? EnableOf(FormKey reference) => _read.EnableOf(reference);
+    public string? EnableChangedBy(FormKey reference) => _read.EnableChangedBy(reference) is { } p ? _read.Names[p] : null;
 
     public AccessUnreadSwitch? SwitchUnread(FormKey reference) => _read.SwitchUnread(reference);
 
