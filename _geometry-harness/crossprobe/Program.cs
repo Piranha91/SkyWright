@@ -507,9 +507,10 @@ Console.WriteLine("   navmesh triangle: (0,0,0) (200,0,0) (0,200,0)   actor heig
     var wall = Cut(corridor, new Vector3(0, -20, 0), new Vector3(16, 148, 200));
     Check("cut: full-width wall -> cut, passage 0", wall.Line is { Cut: true, Passage: 0f }, ShowLine(wall));
 
-    // A block from the left edge to Y 60: cut (the capsule reaches 53), and 64 u open on the right — the coin.
+    // A block from the left edge to Y 60: cut (the capsule reaches 53), and 71 u open on the right (Y 60 to 131), the coin.
     var coin = Cut(corridor, new Vector3(0, 3, 0), new Vector3(64, 60, 84));
-    Check("cut: block leaving 64 u on the right -> cut, passage 64 on the right, 0 on the left", coin.Line is { Cut: true } l3 && MathF.Abs(l3.Passage - 64f) < 0.5f && l3.PassageRight < 1f && MathF.Abs(l3.PassageLeft - 64f) < 0.5f || coin.Line is { Cut: true } l4 && MathF.Abs(l4.Passage - 64f) < 0.5f && l4.PassageLeft < 1f && MathF.Abs(l4.PassageRight - 64f) < 0.5f, ShowLine(coin));
+    Check("cut: block leaving 71 u on one side -> cut, passage 71 on that side, 0 on the other", coin.Line is { Cut: true } l3 && MathF.Abs(l3.Passage - 71f) < 0.5f
+          && MathF.Min(l3.PassageLeft, l3.PassageRight) < 1f && MathF.Abs(MathF.Max(l3.PassageLeft, l3.PassageRight) - 71f) < 1.5f, ShowLine(coin));
 
     // The overhead ladder, as Part C ran it: a beam across the corridor with its underside at 100, 120, 140 u.
     var beam100 = Cut(corridor, new Vector3(0, -20, 100), new Vector3(22, 148, 122));
@@ -539,11 +540,10 @@ Console.WriteLine("   navmesh triangle: (0,0,0) (200,0,0) (0,200,0)   actor heig
     // the window's reach — 27 of its 34 arms had no line until junctions were measured pairwise.)
     var junction = NavmeshIndex.Build(new[] { Strip(3, -600, 600, 3, 131, 0), Strip(4, 3, 131, -600, 600, 0) }, out _);
     var jn = Cut(junction, new Vector3(35, 35, 0), new Vector3(99, 99, 84));
-    // The passage beside a block AT a crossing is the 32 u lane along the arm (two cells, each next to the block or the
-    // edge); the cross-section THROUGH the crossing reads 45 on each side (the free cell there has ground diagonally
-    // into the other arm), which is why the per-side figure is a diagnostic and the bottleneck is the number.
-    Check("cut: block at a crossing -> JunctionLine, 4 ends, 2 pairs connected, both cut, passage 32 (the side lanes read 45)",
-          jn.Touched > 0 && jn.Line is { Status: LineStatus.JunctionLine, Ends: 4, Pairs: 2, PairsCut: 2, Cut: true } lj && MathF.Abs(lj.Passage - 32f) < 0.5f && MathF.Abs(lj.PassageLeft - 45.25f) < 0.5f, ShowLine(jn));
+    // Round a block AT a crossing the tightest place is corner to corner: the ground's corner at (3, 3) to the block's at
+    // (35, 35), 45 u. (The 16 u raster read 32 until 2026-12-31.)
+    Check("cut: block at a crossing -> JunctionLine, 4 ends, 2 pairs connected, both cut, passage 45 (corner to corner), under by at most 3",
+          jn.Touched > 0 && jn.Line is { Status: LineStatus.JunctionLine, Ends: 4, Pairs: 2, PairsCut: 2, Cut: true } lj && lj.Passage is > 42.25f and < 45.5f, ShowLine(jn));
     // ...and a block on the EAST arm only: the W–E line is cut, the N–S line is not; the worst (cut) is reported.
     var jnEast = Cut(junction, new Vector3(200, 35, 0), new Vector3(264, 99, 84));
     Check("cut: block on one arm of a crossing -> JunctionLine, 1 of 2 pairs cut, reported cut",

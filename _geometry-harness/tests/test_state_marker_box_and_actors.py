@@ -10,7 +10,7 @@ primitive table naming the fixture's CollisionMarker-shaped base: solid with no 
 The table's identity:
     1734  the "changed references with a box" line's note names the table (its sha256) when one is given, and says no table
           was given otherwise.
-    1735  the emit's measurement policy carries the table: state-contact-route-v15|...|primitive-table=<sha256> or =none,
+    1735  the emit's measurement policy carries the table: state-contact-route-v16|...|primitive-table=<sha256> or =none,
           and the two differ in nothing else.
     1736  conflictdiff refuses an emit measured with the table against one measured without it, both ways round.
 Collision-marker boxes (station Q measured Box primitives with no layer to stop the player):
@@ -186,8 +186,8 @@ def main() -> int:
             # The policy names the whole table hash since the reach check began to share the table (v15); twelve
             # characters of it would let two tables with the same prefix compare silently.
             full = hashlib.sha256(L.table.read_bytes()).hexdigest()
-            assert a.startswith("state-contact-route-v15|") and a.endswith(f"|primitive-table={full}"), a
-            assert b.startswith("state-contact-route-v15|") and b.endswith("|primitive-table=none"), b
+            assert a.startswith("state-contact-route-v16|") and a.endswith(f"|primitive-table={full}"), a
+            assert b.startswith("state-contact-route-v16|") and b.endswith("|primitive-table=none"), b
             assert a.rsplit("|primitive-table=", 1)[0] == b.rsplit("|primitive-table=", 1)[0], (a, b)
 
         def c1736():

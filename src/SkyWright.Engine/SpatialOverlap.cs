@@ -434,6 +434,8 @@ public sealed class MeshColumnIndex
 
     public int TriangleCount => _i.Length / 3;
     internal int BucketCount => _grid.Count + _coarse.Sum(level => level.Grid.Count);
+    /// <summary>The box the triangles fill (min above max when there are none).</summary>
+    public (Vector3 Min, Vector3 Max) Bounds { get; private set; } = (new(float.MaxValue), new(float.MinValue));
 
     MeshColumnIndex(Vector3[] v, int[] i, float cell, string?[]? materials) { _v = v; _i = i; _cell = cell; _materials = materials; }
 
@@ -446,6 +448,7 @@ public sealed class MeshColumnIndex
         for (int t = 0; t < indices.Length / 3; t++)
         {
             var a = verts[indices[t * 3]]; var b = verts[indices[t * 3 + 1]]; var c = verts[indices[t * 3 + 2]];
+            idx.Bounds = (Vector3.Min(idx.Bounds.Min, Vector3.Min(a, Vector3.Min(b, c))), Vector3.Max(idx.Bounds.Max, Vector3.Max(a, Vector3.Max(b, c))));
             int x0 = (int)MathF.Floor(MathF.Min(a.X, MathF.Min(b.X, c.X)) / cellSize);
             int x1 = (int)MathF.Floor(MathF.Max(a.X, MathF.Max(b.X, c.X)) / cellSize);
             int y0 = (int)MathF.Floor(MathF.Min(a.Y, MathF.Min(b.Y, c.Y)) / cellSize);
@@ -673,6 +676,39 @@ public sealed class MeshColumnIndex
             }
         allMaterialsMatch = hit && allMatch;
         return hit;
+    }
+
+    /// <summary>The distance IN PLAN from (<paramref name="cx"/>, <paramref name="cy"/>) to the nearest part of the mesh inside
+    /// the height slab [<paramref name="zLo"/>, <paramref name="zHi"/>], or <paramref name="reach"/> when nothing is nearer: the
+    /// figure behind <see cref="IntersectsDiscInSlab(float, float, float, float, float)"/>, on the same clipped triangles.</summary>
+    public float PlanDistanceInSlab(float cx, float cy, float reach, float zLo, float zHi)
+    {
+        if (zHi <= zLo || reach <= 0f) return MathF.Max(reach, 0f);
+        int gx0 = (int)MathF.Floor((cx - reach) / _cell), gx1 = (int)MathF.Floor((cx + reach) / _cell);
+        int gy0 = (int)MathF.Floor((cy - reach) / _cell), gy1 = (int)MathF.Floor((cy + reach) / _cell);
+        _mark ??= new int[TriangleCount];
+        if (++_epoch == int.MaxValue) { Array.Clear(_mark); _epoch = 1; }
+        float best = reach;
+        Span<Vector3> poly = stackalloc Vector3[8];
+        Span<Vector3> tmp = stackalloc Vector3[8];
+        for (int gx = gx0; gx <= gx1; gx++)
+            for (int gy = gy0; gy <= gy1; gy++)
+                foreach (var t in At(gx, gy))
+                {
+                    if (_mark[t] == _epoch) continue;
+                    _mark[t] = _epoch;
+                    var qa = _v[_i[t * 3]]; var qb = _v[_i[t * 3 + 1]]; var qc = _v[_i[t * 3 + 2]];
+                    if (MathF.Min(qa.Z, MathF.Min(qb.Z, qc.Z)) > zHi || MathF.Max(qa.Z, MathF.Max(qb.Z, qc.Z)) < zLo) continue;
+                    if (MathF.Min(qa.X, MathF.Min(qb.X, qc.X)) > cx + best || MathF.Max(qa.X, MathF.Max(qb.X, qc.X)) < cx - best) continue;
+                    if (MathF.Min(qa.Y, MathF.Min(qb.Y, qc.Y)) > cy + best || MathF.Max(qa.Y, MathF.Max(qb.Y, qc.Y)) < cy - best) continue;
+                    poly[0] = qa; poly[1] = qb; poly[2] = qc;
+                    int n = ClipHalfSpace(poly, 3, tmp, zLo, keepAbove: true);
+                    if (n == 0) continue;
+                    n = ClipHalfSpace(poly, n, tmp, zHi, keepAbove: false);
+                    if (n == 0) continue;
+                    best = MathF.Min(best, MathF.Sqrt(PlanDistanceSquared(poly, n, cx, cy)));
+                }
+        return best;
     }
 
     /// <summary>The lowest height at which the mesh presents material within <paramref name="radius"/> IN PLAN of

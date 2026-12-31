@@ -26,8 +26,8 @@ static class RouteGate
 
     /// <summary>R127: the gate's rule as one name, carried by blockprobe's route-cut rows so two emits made under different
     /// rules do not read as comparable. Bump it whenever a change to this gate changes an answer (R110 to R112, R124 and
-    /// V1-1 did).</summary>
-    public const string MeasurementPolicy = "route-gate/v1-1";
+    /// V1-1 did; v2, 2026-12-31: the passage measured on the geometry).</summary>
+    public const string MeasurementPolicy = "route-gate/v2";
 
     /// <summary>The note a verdict measured both ways carries (R41's fallback, amended).</summary>
     public const string BothWaysNote = " (measured with the over-cut ground taken away and kept whole: the same answer)";

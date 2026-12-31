@@ -101,7 +101,8 @@ const string ActorLine = "changed placed actors";
 // v11: arrival and departure both account for possible marker and unreadable mesh supports.
 // v12: explicit read failures and collision-body motion on both sides of a switch.
 // v15 uses the loose item’s collision radius over a measured marker top, on both sides of a change.
-string StatePolicyBase = "state-contact-route-v15|state-surfaces-v3|" + OverlapIndex.SurfaceCandidateIdentity(StateEvaluator.SurfaceTolerance);
+// v16: the passage beside a route obstacle is measured on the geometry, and headroom and loose items follow route-gate/v2.
+string StatePolicyBase = "state-contact-route-v16|state-surfaces-v3|" + OverlapIndex.SurfaceCandidateIdentity(StateEvaluator.SurfaceTolerance);
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;

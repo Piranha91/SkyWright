@@ -80,9 +80,9 @@ public enum LineStatus
 /// <param name="Passage">The widest lane an actor can take PAST the object between the line's two ends with the object in
 /// place: the largest lane at which the ends stay connected through free ground whose nearest non-ground is at least
 /// half that lane away — the bottleneck of the best way round, not the width beside the object (a city gate piece with
-/// open ground beside it read that ground as its passage when it was the width beside). Lane values are the raster's own, 2 × step × √d²;
-/// 0 when the object severs the ends' ground inside the window; <paramref name="PassageCap"/> means the lane out-ran the
-/// distance scan (wider than that, not measured). NaN when the line is not cut.</param>
+/// open ground beside it read that ground as its passage when it was the width beside). Measured on the object's faces and
+/// the ground's own edges (<see cref="RouteClearance"/>), so turning the scene keeps it; 0 when the object leaves no way
+/// past inside the window; <paramref name="PassageCap"/> means it is at least that wide. NaN when the line is not cut.</param>
 /// <param name="CutRise">How far the object's world box rises above the floor at the cut — the max over the cut samples of
 /// (box top − the floor under the sample: the physical floor when the caller gave <c>floorAt</c>, else the navmesh). What
 /// a walker has to get over: when it lies inside the step band (<c>ActorBand.PhysicalStep</c>,
@@ -404,8 +404,11 @@ public static class RouteConnectivity
         foreach (var (sLo, sHi) in storeys)
         {
             float mid = (sLo + sHi) * 0.5f;
+            RouteClearance? lanes = null;   // built when a line of this storey is cut
+            RouteClearance Lanes() => lanes ??= new RouteClearance(navs, obj,
+                new Aabb(new Vec3(minX, minY, sLo), new Vec3(minX + nx * step, minY + ny * step, sHi), false), sLo, sHi, mid, deletedFlag, clearance, height, floorAt, step * 0.25f);
             var facts = MeasureStorey(obj, candidates, nx, ny, minX, minY, step, clearance, height, objectBox.Max.Z, ladder, sLo, sHi, mid,
-                                      capsuleRadius, GraphOf, lineOverride, keepRaster, maxEnds, floorAt, isStairsMaterial);
+                                      capsuleRadius, GraphOf, Lanes, lineOverride, keepRaster, maxEnds, floorAt, isStairsMaterial);
             facts = facts with { Storeys = storeys.Count, StoreyZ = mid };
             if (worst is null || Outranks(facts, worst)) worst = facts;
         }
@@ -434,7 +437,7 @@ public static class RouteConnectivity
 
     static RouteFacts MeasureStorey(MeshColumnIndex obj, List<float>[] candidates, int nx, int ny, float minX, float minY,
                                     float step, float clearance, float height, float objectTop, float[] ladder, float sLo, float sHi, float mid,
-                                    float capsuleRadius, Func<IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf,
+                                    float capsuleRadius, Func<IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf, Func<RouteClearance> lanesOf,
                                     Vector2[]? lineOverride, bool keepRaster, int maxEnds, Func<float, float, float, float>? floorAt, Func<string?, bool>? isStairsMaterial)
     {
         var state = new byte[nx * ny];
@@ -508,8 +511,8 @@ public static class RouteConnectivity
         var runs = new List<List<int>>(); var ends = new List<Vector2>();
         var line = touched == 0
             ? RouteLine.None(LineStatus.NotAsked, "the object touches no walkable ground on this storey", 0, capsuleRadius)
-            : MeasureLine(obj, state, floorZ, physZ, labelsWithout0, freeMask, distFree, rcMax, nx, ny, minX, minY, step, clearance, height, objectTop,
-                          capsuleRadius, graphOf, lineOverride, maxEnds, runs, ends, isStairsMaterial);
+            : MeasureLine(obj, state, floorZ, physZ, labelsWithout0, nx, ny, minX, minY, step, clearance, height, objectTop,
+                          capsuleRadius, graphOf, lanesOf, lineOverride, maxEnds, runs, ends, isStairsMaterial);
 
         int free = 0; foreach (var f in freeMask) if (f) free++;
         var raster = keepRaster ? new RouteRaster(nx, ny, minX, minY, step, state, runs, ends, line.Points) : null;
@@ -523,19 +526,11 @@ public static class RouteConnectivity
     /// <summary>The path line(s): the ends of the object's ground on the window boundary, pathfound over the record's
     /// links without the object and pulled taut (every pair at a junction; or the caller's line); the capsule sweep
     /// along each inside the band; the worst reported, with the passage beside the object where it is cut.</summary>
-    static RouteLine MeasureLine(MeshColumnIndex obj, byte[] state, float[] floorZ, float[] physZ, int[] labels, bool[] freeMask,
-                                 int[] distFree, int rcMax, int nx, int ny, float minX, float minY, float step,
+    static RouteLine MeasureLine(MeshColumnIndex obj, byte[] state, float[] floorZ, float[] physZ, int[] labels, int nx, int ny, float minX, float minY, float step,
                                  float clearance, float height, float objectTop, float r,
-                                 Func<IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf,
+                                 Func<IReadOnlyDictionary<NavGraph.TriRef, NavGraph.Node>> graphOf, Func<RouteClearance> lanesOf,
                                  Vector2[]? lineOverride, int maxEnds, List<List<int>> runsOut, List<Vector2> endsOut, Func<string?, bool>? isStairsMaterial)
     {
-        int far = (rcMax + 1) * (rcMax + 1);
-        float cap = 2f * (rcMax + 1) * step;
-        // The lane values the raster can produce, ascending: 2 × step × √d² for every squared cell distance the free
-        // ground actually shows, the cap last. A labelling per value is the price of the bottleneck.
-        var d2Values = new SortedSet<int>();
-        for (int k = 0; k < freeMask.Length; k++) if (freeMask[k] && distFree[k] > 0) d2Values.Add(Math.Min(distFree[k], far));
-
         var candidates = new List<(Vector2[] Points, string? LedgeNote)>();
         LineStatus status; string why = ""; int ends;
         if (lineOverride is { Length: >= 2 })
@@ -597,7 +592,6 @@ public static class RouteConnectivity
         }
 
         // (d) sweep every candidate line; keep the worst — cut with the narrowest passage, else any uncut one.
-        var freeLabels = Label(freeMask, nx, ny);
         Vector2[]? bestPts = null; string? bestNote = null; Sweep best = default; int pairsCut = 0;
         foreach (var (pts, note) in candidates)
         {
@@ -607,13 +601,12 @@ public static class RouteConnectivity
             if (better) { bestPts = pts; bestNote = note; best = sw; }
         }
         return new RouteLine(status, why, ends, candidates.Count, pairsCut, bestPts!, best.Cut, best.CutFrom, best.CutTo, best.Length,
-                             best.Passage, best.Left, best.Right, cap, best.CutRise, best.CutFloat, r, best.CutOnStairs) { LedgeNote = best.Cut ? bestNote : null };
+                             best.Passage, best.Left, best.Right, RouteClearance.WidestPassage, best.CutRise, best.CutFloat, r, best.CutOnStairs) { LedgeNote = best.Cut ? bestNote : null };
 
         // The sweep: a disc of the capsule radius every few units along the line, inside the band over the floor the
         // raster read under that point. Samples off the raster or off the ground are skipped — the object's own cells
-        // are inside the window by construction, so a cut cannot hide there. Then the passage: across the corridor at
-        // every cut sample, the widest free lane on either side of the line; the narrowest such section over the cut
-        // stretch is the passage. The distance transform is asked per cell, only for the cells the sections visit.
+        // are inside the window by construction, so a cut cannot hide there. Then the passage: the widest way from the
+        // line before the cut to the line after it (RouteClearance).
         Sweep SweepLine(Vector2[] pts)
         {
             const float sampleStep = 4f;
@@ -658,80 +651,20 @@ public static class RouteConnectivity
             }
             if (!cut) return new Sweep(false, float.NaN, float.NaN, length, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN);
 
-            // The passage: the bottleneck of the best way round. At lane L the passable ground is the free cells whose
-            // nearest non-ground is at least L/2 away (≥, so a lane exactly L wide passes — the erosion ladder's strict
-            // test is the other convention, and the two must not be confused); the passage is the largest L at which
-            // the line's two ends — the first and last such cells along the line — share a component. Not connected
-            // even on the raw free ground means the object severs the ends' ground inside the window: 0, whatever lies
-            // beside it. A lane that is still connected at the scan's cap reads as the cap. A line whose ends are off
-            // the raster (a supplied line) is measured from its first and last on-raster cells.
-            float passage = 0f; int through = 0; bool severed = true;
-            foreach (int t2 in new[] { 0 }.Concat(d2Values))
-            {
-                var m = t2 == 0 ? freeMask : Threshold(distFree, t2);
-                var lab = Label(m, nx, ny);
-                int la = FirstLabelAlong(m, lab, pts, forward: true), lb = FirstLabelAlong(m, lab, pts, forward: false);
-                if (la == 0 || lb == 0 || la != lb) break;
-                severed = false;
-                if (t2 == 0) through = la;
-                else passage = t2 >= far ? cap : 2f * step * MathF.Sqrt(t2);
-            }
-            if (severed) return new Sweep(true, cutFrom, cutTo, length, 0f, 0f, 0f, cutRise, cutFloat, cutOnStairs);
-
-            // Per side, the widest lane on the cross-sections through the object, over ground connected to the ends —
-            // the diagnostic beside the number.
-            float left = float.NaN, right = float.NaN, atObject = float.PositiveInfinity;
+            var lanes = lanesOf();
+            float passage = lanes.Passage(pts, cutFrom, cutTo);
+            // Per side, the widest lane on the cross-sections through the object, at the narrowest one: the diagnostic beside
+            // the number.
+            float left = 0f, right = 0f, atObject = float.PositiveInfinity;
             int stride = Math.Max(1, (int)MathF.Round(step / sampleStep));
-            for (int s = 0; s < cutSamples.Count; s += stride)
+            for (int s = 0; passage > 0f && s < cutSamples.Count; s += stride)
             {
                 var (pt, dir) = cutSamples[s];
                 var perp = new Vector2(dir.Y, -dir.X);                  // to the RIGHT of travel
-                float bestR = 0f, bestL = 0f;
-                for (float t = 0f; ; t += step)
-                {
-                    int k = CellAt(pt + perp * t, minX, minY, step, nx, ny);
-                    if (k < 0) break;
-                    if (freeMask[k] && freeLabels[k] == through) bestR = MathF.Max(bestR, Lane(k));
-                }
-                for (float t = step; ; t += step)
-                {
-                    int k = CellAt(pt - perp * t, minX, minY, step, nx, ny);
-                    if (k < 0) break;
-                    if (freeMask[k] && freeLabels[k] == through) bestL = MathF.Max(bestL, Lane(k));
-                }
-                float lane = MathF.Max(bestL, bestR);
-                if (lane < atObject) { atObject = lane; left = bestL; right = bestR; }
+                float r1 = lanes.LaneBeside(pt, perp), l1 = lanes.LaneBeside(pt, -perp);
+                if (MathF.Max(l1, r1) < atObject) { atObject = MathF.Max(l1, r1); left = l1; right = r1; }
             }
-            if (float.IsPositiveInfinity(atObject)) { left = right = 0f; }
             return new Sweep(true, cutFrom, cutTo, length, passage, left, right, cutRise, cutFloat, cutOnStairs);
-        }
-
-        // The label of the first cell of `mask` met walking the line from its start (forward) or its end (backward);
-        // 0 when the line meets none before leaving the raster.
-        int FirstLabelAlong(bool[] mask, int[] lab, Vector2[] line, bool forward)
-        {
-            int n = line.Length;
-            for (int s = 0; s + 1 < n; s++)
-            {
-                var p = forward ? line[s] : line[n - 1 - s]; var q = forward ? line[s + 1] : line[n - 2 - s];
-                var d = q - p; float len = d.Length();
-                if (len < 1e-3f) continue;
-                var dir = d / len;
-                for (float t = 0f; t <= len; t += step * 0.5f)
-                {
-                    int k = CellAt(p + dir * t, minX, minY, step, nx, ny);
-                    if (k >= 0 && mask[k]) return lab[k];
-                }
-            }
-            return 0;
-        }
-
-        // The free cells whose squared cell distance to non-ground is at least t2 — the ≥ convention (see above).
-        bool[] Threshold(int[] d2, int t2)
-        {
-            var m = new bool[d2.Length];
-            for (int k = 0; k < d2.Length; k++) m[k] = d2[k] >= t2;
-            return m;
         }
 
         (float X, float Y, float Z) RunMiddle(List<int> run)
@@ -741,8 +674,6 @@ public static class RouteConnectivity
                     minY + ((ka / nx) + (kb / nx) + 1f) * 0.5f * step,
                     (floorZ[ka] + floorZ[kb]) * 0.5f);
         }
-
-        float Lane(int k) => distFree[k] >= far ? cap : 2f * MathF.Sqrt(distFree[k]) * step;
     }
 
     static int CellAt(Vector2 p, float minX, float minY, float step, int nx, int ny)
