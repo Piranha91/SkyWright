@@ -260,11 +260,11 @@ public static class AccessRecheck
         // the object itself changed: no change is credited with clearing the way
         if (Changed(row, now, words) is { } changed)
             return new(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, changed) { LastFailingStep = row.Outcome.Step };
+        string? looked = look.Unknown ?? (look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.") ?? look.NotShown;
         // an NPC's way is open again only where the later scan judged it clear: a way that is risky, or whose state is not there to read, shows no repair
         if (row.Use.Kind == AccessCheckKind.NpcAccess && !NpcAccessNow.ProvesClear(now.Now) && (o.Kind == AccessOutcomeKind.Accessible || now.Now?.State == NpcAccessState.PotentiallyProblematic))
             return new(look.Gone is not null ? CauseStatus.Cleared : CauseStatus.NotMeasured, UseStatus.NotMeasured, now.Now?.State == NpcAccessState.PotentiallyProblematic ? $"It is not blocked any more, and may still be a problem: {now.Now.Words}" : StateUnread)
-            { CauseWhy = look.Gone, Navmesh = look.Gone is null ? null : look.Navmesh, LastFailingStep = row.Outcome.Step };
-        string? looked = look.Unknown ?? (look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.") ?? look.NotShown;
+            { CauseWhy = look.Gone ?? looked, Navmesh = look.Gone is null ? null : look.Navmesh, LastFailingStep = row.Outcome.Step };
         // an object that may stand there is not in the way that was measured, so that way shows nothing of it
         if (o.Kind == AccessOutcomeKind.Accessible)
             return (look.Unknown ?? look.Beside) is { } there ? new(CauseStatus.NotMeasured, UseStatus.NotMeasured, OpenNotKnown) { CauseWhy = there, LastFailingStep = row.Outcome.Step } : new(CauseStatus.Cleared, UseStatus.WorksAgain);

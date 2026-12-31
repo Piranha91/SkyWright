@@ -37,6 +37,22 @@ public class AccessCase3OneWallTests
         return (s, chair, plugin, wall);
     }
 
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_player_half(Cal cal) =>
+        One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half.Both, cal);
+
+    static void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half half, Cal cal)
+    {
+        var (s, _, plugin, _) = Build(sideEntry: false);
+        using var _s = s;
+        var run = s.Run(half, cal, [s.F.Master, plugin]);
+        s.Check(new Expect().Warnings(1)
+                 .Finding($"finding OneUnit [wall by {plugin.FileName}] npc 1 player 1")
+                 .Npc(1, (1, Lost(Step.OnTheWay)))
+                 .Player(1, (1, Lost(Step.AimLine)))
+                 .Totals(1, 2, 1, 1), run);
+    }
 }
 
 public class AccessCase4BarrierTests
@@ -75,6 +91,26 @@ public class AccessCase4BarrierTests
         return (s, chair, plugin, screen, step);
     }
 
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    [InlineData(Cal.BeforePlayerLab)]
+    public void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_player_half(Cal cal) =>
+        A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_in(Half.Both, cal);
+
+    static void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_in(Half half, Cal cal)
+    {
+        var (s, chair, plugin, screen, _) = Build();
+        using var _s = s;
+        var run = s.Run(half, cal, [s.F.Master, plugin]);
+        if (cal == Cal.Test)
+            s.Check(new Expect().Warnings(1)
+                     .Finding($"finding OneUnit [screen by {plugin.FileName}] npc 0 player 1")
+                     .Player(1, (1, Lost(Step.AimLine))), run, Show.Warnings | Show.PlayerUses);
+        else
+            s.Check(new Expect().Warnings(0)
+                     .Player(1, (1, NA(Step.AimLine, PlayerNotAssessedCode.PickLineStopUnmeasured, ("object", s.Name(screen)), ("mod", plugin.FileName), ("target", s.Name(chair))))),
+                    run, Show.Warnings | Show.PlayerUses);
+    }
 }
 
 public class AccessCase5LedgeJumpTests
@@ -134,4 +170,35 @@ public class AccessCase5LedgeJumpTests
                  .Totals(0, 0, 0, 0), run, Show.Warnings | Show.PlayerUses | Show.Totals);
     }
 
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_player_half() =>
+        With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_in(Half.Both);
+
+    static void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_in(Half half)
+    {
+        var (s, chair, plugin, _) = Build();
+        using var _s = s;
+        var run = s.Run(half, Cal.Test, [s.F.Master, plugin], Scene.NotIdentified);
+        // NPCs: the only navmesh lies flat 130 units under the chair, which shows neither that one gets to it nor that none ever did
+        s.Check(new Expect().Warnings(0)
+                 .Player(1, (1, NA(Step.StanceReached, PlayerNotAssessedCode.SetupNotIdentified, ("target", s.Name(chair)), ("mods", "none")) +
+                                "; Lost at StanceReached (if MovementSetup ordinary: NotIdentified)" +
+                                "; Accessible at Completion (if MovementSetup C1: NotIdentified)"))
+                 .Totals(0, 0, 0, 0), run, Show.Warnings | Show.PlayerUses | Show.BySetup | Show.Totals);
+    }
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_player_half() =>
+        With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_in(Half.Both);
+
+    static void With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_in(Half half)
+    {
+        var (s, chair, plugin, hall) = Build();
+        using var _s = s;
+        var run = s.Run(half, Cal.BeforePlayerLab, [s.F.Master, plugin], Scene.Ordinary);
+        // NPCs: the same chair 130 units over the same flat navmesh: what stands on that navmesh says nothing of the way to the chair
+        s.Check(new Expect().Warnings(0)
+                 .Player(1, (1, NA(Step.StanceReached, PlayerNotAssessedCode.JumpLimitsUnmeasured, ("place", hall.EditorId), ("target", s.Name(chair)), ("height", "130")))),
+                run, Show.Warnings | Show.PlayerUses);
+    }
 }

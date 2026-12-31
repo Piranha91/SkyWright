@@ -2,6 +2,7 @@ using System.Numerics;
 using SkyWright.Engine;
 using SkyWright.TestKit;
 using Xunit;
+using SkyWright.Engine.Tests.Access.Findings;
 using static SkyWright.Engine.Tests.Access.Acceptance.Say;
 using Step = SkyWright.Engine.AccessStep;
 using Code = SkyWright.Engine.NotAssessedCode;
@@ -80,6 +81,19 @@ public class AccessAimSlitTests
         return (s, hall, chest, p);
     }
 
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(0f)] [InlineData(7f)]
+    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_player_half(float offset) =>
+        Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half.Both, offset);
+
+    static void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half half, float offset)
+    {
+        var (s, _, chest, p) = BuildDogLeg(offset);
+        using var _s = s;
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.AimLine, PlayerNotAssessedCode.SmallerOpeningsUnresolved, ("target", s.Name(chest)), ("width", "4")))),
+                run, Show.Warnings | Show.PlayerUses);
+    }
 }
 
 public class AccessContinuousMotionTests
@@ -154,6 +168,18 @@ public class AccessContinuousMotionTests
         return (s, hall, chair, p);
     }
 
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_player_half() =>
+        Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half.Both);
+
+    static void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half half)
+    {
+        var (s, hall, chest, p, _) = BuildSlot(lowCeiling: true);
+        using var _s = s;
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.StanceReached, PlayerNotAssessedCode.PlayerGapWalkUnmeasured, ("width", "12"), ("place", hall.EditorId), ("target", s.Name(chest))))),
+                run, Show.Warnings | Show.PlayerUses | Show.Moves);
+    }
 }
 
 public class AccessRootTests
@@ -260,26 +286,22 @@ public class AccessAttributionTests
     }
 
     [Fact]
-    public void One_navmesh_record_with_two_unconnected_edits_to_two_doors_is_one_warning_per_break()
+    public void One_navmesh_record_with_two_unconnected_edits_is_one_warning_per_break()
     {
-        // 9.4. The hall has interior load doors to a Cellar (east wall, y 128) and an Attic (east wall, y 384). A guest in the
-        // hall has packages naming a chair in each. A later plugin's hall navmesh deletes the triangles in front of each door
-        // (two edits with no edge in common). Plan 13.183: each proved break is a warning of its own naming the same record; each
-        // holds the load door it cuts off and the chair behind it (13.170 (4)). Values: impl/S3b/HANDBACK-6.md. The doors' step (13.218): each
-        // door keeps its own triangle (CutNav), so there is ground to use it from and it is the way to that ground that is cut.
-        var (s, _, chairs, _, p) = BuildTwoDoorEdits();
-        using var _s = s;
+        // 9.4. Two chairs by the chair hall's north wall. A later plugin's hall navmesh leaves out the ground by each (two edits with no edge in
+        // common). Plan 13.183: each proved break is a warning of its own naming the same record.
+        using var s = new Scene("As5n");
+        var hall = s.BuildChairHall();
         var m = s.F.Master;
-        s.Focus(chairs);
+        var west = s.L(m.Place(hall, s.F.Chair(), new Vector3(448, 900, 0), MathF.PI), "west chair");
+        var east = s.L(m.Place(hall, s.F.Chair(), new Vector3(1400, 900, 0), MathF.PI), "east chair");
+        s.Focus(west, east);
+        var p = s.F.Plugin("Edit");
+        p.Navmesh(hall, s.HallNavWithDoor((x, y) => y > 448 && (x > 64 && x < 832 || x > 1024)));
         var run = s.Run(Cal.Test, [m, p]);
-        s.Check(new Expect().Warnings(2)
-                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|open|attic door|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall" +
-                          $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall")
-                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|open|cellar door|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall" +
-                          $"\n  impact NPC-ACCESS|sit|cellar chair|guest|cellar task: {Lost(Step.Start)}; repaired by navmesh Hall")
-                 .Totals(2, 4, 4, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+        string Of(string chair) => $"finding OneUnit [navmesh Hall by {p.FileName}] npc 1 player 0" +
+                                   $"\n  impact NPC-ACCESS|sit|{chair}|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by navmesh Hall";
+        s.Check(new Expect().Warnings(2).Finding(Of("east chair")).Finding(Of("west chair")).Totals(2, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 }
 
@@ -339,8 +361,11 @@ public class AccessJoinStateTests
         s.Chairs(hall, 1, 960, 960, 440);
         var p = s.F.Plugin("Wall");
         s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
-        var input = s.Input(Cal.Test, [s.F.Master, p]);
-        return (Scene.Receipt(NpcAccessCheck.Run(input)), Scene.Receipt(PlayerAccessCheck.Run(input)));
+        var npc = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p]));
+        // the player check is not written yet: its result is made up, with a loss to the same wall
+        var player = ResultBuilder.Players().Lost(ResultBuilder.Player("000B01"), ResultBuilder.R(ResultBuilder.Ref("000C01", p.FileName))).Build() with { Configuration = npc.Configuration };
+        player = player with { Measurements = [.. player.Measurements.Select(m => m with { ConfigurationKey = npc.Configuration!.Key })] };
+        return (Scene.Receipt(npc), Scene.Receipt(player));
     }
 
     static string Summary(AccessJoinResult join) =>

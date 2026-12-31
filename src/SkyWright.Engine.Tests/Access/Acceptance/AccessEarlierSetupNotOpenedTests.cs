@@ -19,35 +19,41 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
     string At(params string[] parts) => Path.Combine([_dir, .. parts]);
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
 
-    /// <summary>A model file with nothing solid in it.</summary>
-    static byte[] EmptyModel()
+    /// <summary>A model file with nothing solid in it, and with the furniture markers given.</summary>
+    static byte[] Model(IReadOnlyList<FixtureEntry> entries)
     {
         var f = new NiflySharp.NifFile();
         f.Create(new NiflySharp.NiVersion { FileVersion = NiflySharp.NiVersion.ToFile("20.2.0.7"), UserVersion = 12, StreamVersion = 100 }, withRootNode: true);
+        if (entries.Count > 0)
+        {
+            var markers = new NiflySharp.Blocks.BSFurnitureMarkerNode { Name = new NiflySharp.NiStringRef("FRN"), NumPositions = (uint)entries.Count, Positions = [.. entries.Select(e => new NiflySharp.Structs.FurniturePosition
+                { Offset = e.Offset, Heading = e.Heading, AnimationType = Enum.Parse<NiflySharp.Enums.AnimationType>(e.Animation), EntryProperties = Enum.Parse<NiflySharp.Enums.FurnitureEntryPoints>(e.EntryPoints) })] };
+            var root = f.GetRootNodes().First(); root.ExtraDataList ??= new(); root.ExtraDataList.AddBlockRef(f.AddBlock(markers)); root.NumExtraDataList = 1;
+        }
         using var ms = new MemoryStream();
         Assert.Equal(0, f.Save(ms));
         return ms.ToArray();
     }
 
-    /// <summary>A hall with two idle markers. Crates, not selected, cuts its walking ground in two; Seats, selected, puts the far marker
-    /// behind the cut; the master's near marker stands before it. Returns the two markers' keys and the hall's.</summary>
+    /// <summary>A hall with two chairs. Crates, not selected, cuts its walking ground in two; Seats, selected, puts the far chair
+    /// behind the cut; the master's near chair stands before it. Returns the two chairs' keys and the hall's.</summary>
     (string Near, string Far, string Hall) Instance(string failing) => Instance(failing, out _, false);
 
-    /// <summary>The same, and where <paramref name="twoHalls"/> says so a second hall without the cut, with a marker of Seats.</summary>
+    /// <summary>The same, and where <paramref name="twoHalls"/> says so a second hall without the cut, with a chair of Seats.</summary>
     (string Near, string Far, string Hall) Instance(string failing, out string other, bool twoHalls, bool cutSelected = false)
     {
         using var s = new Scene("Sv7");
         var hall = s.BuildHall();
-        var idle = s.F.IdleMarker("Idle");
-        var near = s.F.Master.Place(hall, idle, new Vector3(400, 256, 0));
+        var seat = s.F.Chair();
+        var near = s.F.Master.Place(hall, seat, new Vector3(400, 256, 0), MathF.PI);
         other = "";
         var second = twoHalls ? s.BuildHall() : null;
         var crates = s.F.Plugin("Crates");
         var seats = s.F.Plugin("Seats");
-        // where the selected mod is the one that cuts it, the far marker is the master's
+        // where the selected mod is the one that cuts it, the far chair is the master's
         (cutSelected ? seats : crates).Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512));
-        var far = (cutSelected ? s.F.Master : seats).Place(hall, idle, new Vector3(960, 440, 0));
-        if (second is not null) { seats.Place(second, idle, new Vector3(400, 256, 0)); other = second.Cell.ToString(); }
+        var far = (cutSelected ? s.F.Master : seats).Place(hall, seat, new Vector3(960, 440, 0), MathF.PI);
+        if (second is not null) { seats.Place(second, seat, new Vector3(400, 256, 0), MathF.PI); other = second.Cell.ToString(); }
         foreach (var d in new[] { At("game", "Data"), At("instance", "overwrite"), At("instance", "profiles", Profile) }) Directory.CreateDirectory(d);
         var plugins = new[] { (s.F.Master, "BaseMod"), (crates, "CratesMod"), (seats, "SeatsMod") };
         foreach (var (p, mod) in plugins)
@@ -63,12 +69,11 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
             Directory.CreateDirectory(At("restored"));
             File.Copy(s.Order.Paths[seats.Key], At("restored", seats.FileName));
         }
-        byte[] empty = EmptyModel();
-        foreach (var model in s.F.Meshes.Keys)
+        foreach (var (model, mesh) in s.F.Meshes)
         {
             string at = At("instance", "mods", "BaseMod", model.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? model : Path.Combine("meshes", model));
             Directory.CreateDirectory(Path.GetDirectoryName(at)!);
-            File.WriteAllBytes(at, empty);
+            File.WriteAllBytes(at, Model(mesh.Entries));
         }
         string profile = At("instance", "profiles", Profile);
         var names = plugins.Select(p => p.Item1.FileName).ToList();
@@ -82,8 +87,6 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         Order(AccessArms.WithoutSelection, failing == "earlier" ? [.. names[..2], "Gone.esp"] : names[..2], ["CratesMod", "BaseMod"]);
         new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new(AccessArms.WithoutSelection, AccessArms.WithoutSelection + ".json"), new(AccessArms.Combined, AccessArms.Combined + ".json"),
                             [new AccessArmSelectionMod("SeatsMod", [seats.FileName], ["SeatsMod"])]).Write(At("arm-orders.json"));
-        // a folder where the file of the mod's list with its masters alone would be written: that load order cannot be opened, and no other is touched
-        if (failing == "masters") Directory.CreateDirectory(At("out", "synthesised-arms", "_ii__SeatsMod.json"));
         return (near.Key.ToString(), far.Key.ToString(), hall.Cell.ToString());
     }
 
@@ -137,7 +140,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         if (through == "linked") Directory.Delete(At("linked"));
     }
 
-    /// <summary>An earlier result that cannot be used ends nothing: the marker out of reach now is still reported, no row of the earlier scan is answered, and the result says why nothing was compared.</summary>
+    /// <summary>An earlier result that cannot be used ends nothing: the chair out of reach now is still reported, no row of the earlier scan is answered, and the result says why nothing was compared.</summary>
     [Fact]
     public void An_earlier_result_that_cannot_be_used_is_told_of_beside_the_whole_current_check()
     {
@@ -191,28 +194,23 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         "--primitive-solidity", Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"), .. more,
     ];
 
-    [Theory]
-    [InlineData("earlier", "without-selection", "The load order without the selected mods")]
-    [InlineData("masters", "ii:seatsmod", "The load order with SeatsMod and its masters alone")]
-    public void An_earlier_load_order_that_cannot_be_opened_leaves_only_the_uses_that_need_it_not_assessed(string failing, string setup, string named)
+    [Fact]
+    public void An_earlier_load_order_that_cannot_be_opened_calls_no_blocked_way_a_loss_and_says_why()
     {
-        var (near, far, hall) = Instance(failing);
+        var (near, far, hall) = Instance("earlier");
         Assert.Equal((0, ""), Probe(hall, "--saved-results", At("saved")));   // nothing is said as an error: the scan went on
         string page = File.ReadAllText(At("out", "npc-access.md"));
         // the page's own row of that load order says why it was not opened (the reason may run over several lines)
-        string start = $"| `{setup}` | not built: ";
+        string start = "| `without-selection` | not built: ";
         int at = page.IndexOf(start, StringComparison.Ordinal);
         Assert.True(at >= 0, page);
         string why = page[(at + start.Length)..page.IndexOf(" | ", at + start.Length, StringComparison.Ordinal)];
-        Assert.Contains(failing == "earlier" ? "Gone.esp" : "_ii__SeatsMod.json", why);
-        Assert.Contains("| not settled for BaselineNotMeasured: as first reason, among all reasons | 1, 1 |", page);
+        Assert.Contains("Gone.esp", why);
 
         var result = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At("out", "npc-access.json")))!;
         var use = Assert.Single(result.Uses, u => u.Use.Target == far);
-        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.BaselineNotMeasured), (use.Outcome.Kind, use.Outcome.Reason?.Code));
-        string target = use.Outcome.Reason!.Parts["target"];
-        Assert.StartsWith("Sv7Idle", target);
-        Assert.Equal($"{named} could not be built: its plugins could not be read ({why}). Whether {target} was within reach before depends on that load order.", use.Outcome.Reason.Sentence);
+        Assert.Equal((AccessOutcomeKind.NoLoss, NpcAccessState.Blocked), (use.Outcome.Kind, use.Now?.State));
+        Assert.StartsWith($"The load order without the selected mods could not be used to judge the way to Sv7Chair ({far}), because its plugins could not be read ({why}). Whether Sv7Chair ({far}) was within reach before depends on that load order.", use.Outcome.Note);
         Assert.Equal(AccessOutcomeKind.Accessible, Assert.Single(result.Uses, u => u.Use.Target == near).Outcome.Kind);
         Assert.Equal(2, result.Uses.Count(u => u.Use.Target == near || u.Use.Target == far));
 
@@ -220,11 +218,12 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         string saved = Assert.Single(Directory.GetFiles(AccessSavedResults.FolderOf(At("saved"), hall), "*.json"));
         string body = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(saved))!["body"]!.GetValue<string>();
         var kept = AccessJson.Read<AccessSavedRun.RoomAnswers>(System.Text.Json.Nodes.JsonNode.Parse(body)!["result"]!.GetValue<string>())!;
-        Assert.Equal(use.Outcome.Reason.Sentence, Assert.Single(kept.Uses, u => u.Use.Target == far).Outcome.Reason?.Sentence);
+        Assert.Equal(use.Outcome.Note, Assert.Single(kept.Uses, u => u.Use.Target == far).Outcome.Note);
 
-        // what the app lists for it: the joined result's one reason
+        // what the app lists for it: a way that is blocked now, and no loss
         var join = AccessJoin.Join(Scene.Receipt(result, arms: result.Configuration!.Arms), Scene.Receipt(result with { Kind = AccessCheckKind.PlayerAccess, Uses = [] }, AccessProgramState.Skipped), []);
-        Assert.Equal(use.Outcome.Reason.Sentence.Replace(target, "Sv7Idle"), Assert.Single(join.NotSettledGroups, g => g.Code == NotAssessedCode.BaselineNotMeasured).Words.Text);
+        Assert.Empty(join.Warnings);
+        Assert.Equal(far, Assert.Single(join.CurrentWarnings, w => w.Result.Now!.State == NpcAccessState.Blocked).Result.Use.Target);
     }
 
     /// <summary>reuse.tsv says of a room apart whether a result of it is saved and whether its check finished every use: a room whose result

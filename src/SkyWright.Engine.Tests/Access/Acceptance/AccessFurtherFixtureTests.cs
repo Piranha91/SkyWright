@@ -115,7 +115,7 @@ public class AccessFurtherGeometryTests
         s.L(p.Wall(hall, new Vector2(544 + offset, 0), new Vector2(544 + offset, Scene.HallY), thickness: 2), "partition");
         var run = s.Run(half, Cal.Test, [s.F.Master, p]);
         s.Check(half, new Expect().Warnings(1).Finding($"finding OneUnit [partition by {p.FileName}] npc 1 player 1")
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.StanceReached))), run, Show.Warnings | Show.Uses);
+                 .Npc(1, (1, Lost(Step.OnTheWay))).Player(1, (1, Lost(Step.StanceReached))), run, Show.Warnings | Show.Uses);
     }
 
     [Theory]
@@ -193,6 +193,33 @@ public class AccessFurtherGeometryTests
         // NPCs: the master's navmesh lies flat under the platform and never led up to the chair, with or without the box
         if (half == Half.Npc) { s.CheckNoNpcLoss(run, judged: ["NPC-ACCESS|sit|chair|npcs-in-room|-: AlreadyOutOfReachBefore at WalkingGroundAtUsePoint"]); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, Ok(Step.Completion))), run, Show.Warnings | Show.PlayerUses);
+    }
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(48f, 0f)] [InlineData(48f, 5f)] [InlineData(48f, 11f)]
+    [InlineData(36f, 0f)] [InlineData(36f, 5f)] [InlineData(36f, 11f)]
+    public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_player_half(float width, float offset) =>
+        A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half.Both, width, offset);
+
+    static void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
+    {
+        var (s, _, p) = NarrowDoorway(width, offset);
+        using var _s = s;
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(width > 44 ? new Expect().Warnings(0).Player(1, (1, Ok(Step.Completion))) : new Expect().Warnings(1).Player(1, (1, Lost(Step.StanceReached))),
+                run, Show.Warnings | Show.PlayerUses);
+    }
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void An_unread_bridge_over_a_pit_wider_than_a_jump_is_named_for_the_player_player_half() =>
+        An_unread_bridge_over_a_pit_wider_than_a_jump_is_named_for_the_player_in(Half.Both);
+
+    static void An_unread_bridge_over_a_pit_wider_than_a_jump_is_named_for_the_player_in(Half half)
+    {
+        var (s, _, _, p, _) = BuildUnreadBridge(224);
+        using var _s = s;
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NAOpen(Step.StanceReached, "ShapeUnread"))), run, Show.Warnings | Show.PlayerUses | Show.CodesOnly);
     }
 }
 
@@ -284,7 +311,7 @@ public class AccessFurtherAttributionTests
     }
 
     [Fact]
-    public void A_pair_of_undos_that_works_though_neither_alone_does_is_two_warnings_that_also_need_each_other()
+    public void A_pair_of_undos_that_works_though_neither_alone_does_is_two_warnings_with_one_repair()
     {
         // The divided hall with its north opening closed by the master; two plugins each put a box in the south opening, one
         // behind the other.
@@ -293,10 +320,10 @@ public class AccessFurtherAttributionTests
         var run = s.Run(Cal.Test, [s.F.Master, a, b]);
         s.Check(new Expect().Warnings(2)
                  .Finding($"finding OneUnit [box A by {a.FileName}] npc 1 player 0" +
-                          $"\n  impact NPC-ACCESS|sit|chair01|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by box A + box B; also needs box B; listed under 2 changes")
+                          $"\n  impact NPC-ACCESS|sit|chair01|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by box A + box B; listed under 2 changes")
                  .Finding($"finding OneUnit [box B by {b.FileName}] npc 1 player 0" +
-                          $"\n  impact NPC-ACCESS|sit|chair01|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by box A + box B; also needs box A; listed under 2 changes")
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [box A + box B] Proved; needed: box A + box B")),
+                          $"\n  impact NPC-ACCESS|sit|chair01|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by box A + box B; listed under 2 changes")
+                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [box A + box B] Proved; needed: none")),
                 AccessFurtherAttributionTests.NpcOnly(s, run), Show.Warnings | Show.Impacts | Show.NpcUses | Show.Repairs);
     }
 
@@ -511,6 +538,29 @@ public class AccessFurtherActorsAndDoorsTests
                                                          AccessJoin.Join(Scene.Receipt(npc), Scene.Receipt(player), []));
         var run = half == Half.Both ? Joint(PlayerAccessCheck.Run(input)) : Scene.NpcAlone(npc);
         s.Check(half, new Expect().Warnings(1).Finding($"finding OneUnit [second wall by {p.FileName}] npc 1 player 1")
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.AimLine))), run, Show.Warnings | Show.Uses);
+                 .Npc(1, (1, Lost(Step.BodyRoomAtEntry))).Player(1, (1, Lost(Step.AimLine))), run, Show.Warnings | Show.Uses);
+    }
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Two_doors_that_lead_only_to_each_other_give_no_strict_start_player_half() =>
+        Two_doors_that_lead_only_to_each_other_give_no_strict_start_in(Half.Both);
+
+    static void Two_doors_that_lead_only_to_each_other_give_no_strict_start_in(Half half)
+    {
+        var s = new Scene("Ah2");
+        using var _s = s;
+        var a = s.BuildHall("RoomA", outsideDoor: false);
+        var b = s.L(s.F.Room("RoomB"));
+        var m = s.F.Master;
+        m.Floor(b, 0, 0, 512, 512);
+        m.Navmesh(b, NavShape.Grid(0, 0, 512, 512, 0, 64));
+        m.LoadDoors(a, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0), b, new Vector3(256, 8, 0), Scene.FacingYaw(new Vector2(0, 1)), new Vector3(256, 64, 0));
+        var chair = s.Chairs(a, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Box");
+        p.Solid(a, new Vector3(200, 100, 0), new Vector3(32, 32, 32));
+        var run = s.Run(half, Cal.Test, [m, p]);
+        // NPCs: one standing in room A walks to the chair whatever its doors lead to
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.Start, PlayerNotAssessedCode.NoProvenRoot, ("place", a.EditorId), ("start", b.EditorId)))), run, Show.Warnings | Show.PlayerUses);
     }
 }

@@ -142,31 +142,22 @@ public class AccessSavedRunTests
         return new Ran(result, rooms, AccessSavedRun.Answers(without), run.SaveProblem) { WithoutAKey = run.RoomsWithoutAKey, WithoutAKeyCounted = run.KeyWork.RoomsWithoutAKey, FreshUses = without.Uses, Setups = source.Log.Select(l => (l.Arm, l.How)).ToList() };
     }
 
-    /// <summary>A mod's label and a record's model path hold any text, the characters that part a key's name among it: the results are saved
-    /// and used again, and the names in the key give the label and the path as they are.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Any_text_in_a_mods_label_or_in_a_models_path_is_saved_and_reused(bool inLabel)
+    /// <summary>A record's model path holds any text, the characters that part a key's name among it: the results are saved and used again, and
+    /// the names in the key give the path as it is.</summary>
+    [Fact]
+    public void Any_text_in_a_models_path_is_saved_and_reused()
     {
         using var f = Build();
         using var store = new StoreDir();
-        const string label = "Town > interiors | 50%";
-        string path = "";
-        if (!inLabel)
-        {
-            f.Sel.Place(f.Den, f.S.F.StaticOf("Odd>name%003E", new FixtureMesh([new FixtureBox(new(-8, -8, 0), new(8, 8, 8), "Static")], [])), new Vector3(60, 60, 0));
-            path = Assert.Single(Scenes(f, [f.S.F.Master, f.Sel])(f.DenKey), p => p.Contains('>'));
-        }
+        f.Sel.Place(f.Den, f.S.F.StaticOf("Odd>name%003E", new FixtureMesh([new FixtureBox(new(-8, -8, 0), new(8, 8, 8), "Static")], [])), new Vector3(60, 60, 0));
+        string path = Assert.Single(Scenes(f, [f.S.F.Master, f.Sel])(f.DenKey), p => p.Contains('>'));
         var order = new[] { f.S.F.Master, f.Sel };
-        Func<string, string>? named = inLabel ? _ => label : null;
-        var first = Go(f, order, store, label: named);
+        var first = Go(f, order, store);
         Assert.All(first.Rooms, r => { Assert.True(r.Saved && r.Complete); Assert.Null(r.Why); });
         Assert.Empty(first.WithoutAKey);
         var parts = AccessSavedResults.LatestParts(store, f.DenKey)!.Select(AccessKeyPart.Read).ToList();
-        if (inLabel) Assert.Contains(new(AccessKeyPart.Inputs, AccessPreviousState.ModsOwnArm(label).Key, f.DenKey), parts);
-        else Assert.Contains(new(AccessKeyPart.Model, null, path), parts);
-        var second = Go(f, order, store, label: named);
+        Assert.Contains(new(AccessKeyPart.Model, null, path), parts);
+        var second = Go(f, order, store);
         Assert.All(second.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
         Assert.Equal((first.Fresh, first.Fresh), (AccessSavedRun.Answers(first.Result), AccessSavedRun.Answers(second.Result)));
     }
@@ -647,7 +638,7 @@ public class AccessSavedRunTests
     }
 
     /// <summary>A saved result's key holds why a load order could not be opened, not only that it could not: when the reason is another in the
-    /// next scan, the room is judged again and the use says why it is not assessed now.</summary>
+    /// next scan, the room is judged again and the use says what is not known of it now.</summary>
     [Fact]
     public void A_load_order_not_opened_for_another_reason_judges_the_room_again_and_says_the_reason_of_now()
     {
@@ -655,8 +646,8 @@ public class AccessSavedRunTests
         using var _f = f;
         using var store = new StoreDir();
         const string busy = "the plugin is open in another program", gone = "no file named Crates.esp is there";
-        string Said(IReadOnlyList<AccessUseResult> uses) => Assert.Single(uses, u => u.Use.Target == chair.Key.ToString()).Outcome.Reason!.Established;
-        static string Of(string why) => $"The load order without the selected mods could not be built: its plugins could not be read ({why}).";
+        string Said(IReadOnlyList<AccessUseResult> uses) => Assert.Single(uses, u => u.Use.Target == chair.Key.ToString()).Outcome.Note!;
+        string Of(string why) => $"The load order without the selected mods could not be used to judge the way to {f.S.Name(chair)}, because its plugins could not be read ({why}). Whether {f.S.Name(chair)} was within reach before depends on that load order.";
         var one = Go(f, order, store, refused: (l, _) => l == AccessArms.WithoutSelection ? busy : null);
         Assert.Equal((Of(busy), true), (Said(one.Result.Uses), one.Of(f.HallKey).Saved));
         var two = Go(f, order, store, refused: (l, _) => l == AccessArms.WithoutSelection ? gone : null);
@@ -882,7 +873,7 @@ public class AccessSavedRunTests
         using var _b = b;
         Assert.Equal(den, b.DenKey);
         var person = Go(b, [b.S.F.Master, b.Sel], store);
-        Assert.Equal("Lost at OnTheWay", SaidOf(person.FreshUses, chair));
+        Assert.Equal("Lost at WalkingGroundAtUsePoint", SaidOf(person.FreshUses, chair));
         Assert.False(person.Of(den).Reused, "Den's saved result was used after the creature of the room its chair stood in became a person");
         Assert.Contains($">{b.HallKey}", person.Of(den).Changed);
         Assert.Equal(person.Fresh, AccessSavedRun.Answers(person.Result));

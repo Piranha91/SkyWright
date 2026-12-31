@@ -467,6 +467,17 @@ public static class Say
     public static string Also(NotAssessedCode code, params (string, string)[] values) =>
         $"; also withheld: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
 
+    /// <summary>The same for a reason of the player check, which has its own list.</summary>
+    public static string NA(AccessStep step, PlayerNotAssessedCode code, params (string, string)[] values)
+    {
+        var (established, open) = PlayerNotAssessedWords.Templates[code]; string said = established + " " + open;
+        foreach (var (name, value) in values) said = said.Replace("{" + name + "}", value, StringComparison.Ordinal);
+        return $"NotAssessed at {step}: {code} \"{said}\"";
+    }
+
+    /// <summary>A reason the deferred player check gives by name, for one whose words are not written yet.</summary>
+    public static string NAOpen(AccessStep step, string code) => $"NotAssessed at {step}: {code}";
+
     public static string NACode(AccessStep step, NotAssessedCode code) => $"NotAssessed at {step}: {code}";
 
     public static string Lost(AccessStep step) => $"Lost at {step}";

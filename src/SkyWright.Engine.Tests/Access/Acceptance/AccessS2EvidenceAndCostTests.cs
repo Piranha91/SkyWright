@@ -37,7 +37,7 @@ public class AccessS2EvidenceAndCoverageTests
                      sb.ToString());
     }
 
-    /// <summary>Case 24 with the earlier result given to the later check: the navmesh is shown to be as it was before the cut, so the cut is cleared, and chair20 is still not measured, with its own reason.</summary>
+    /// <summary>Case 24 with the earlier result given to the later check: the navmesh is shown to be as it was before the cut, and chair20 is still not measured, with its own reason, so the warning is not called cleared.</summary>
     [Fact]
     public void Case24_with_the_earlier_result_the_cut_is_shown_put_back_and_chair20_stays_not_measured()
     {
@@ -53,7 +53,7 @@ public class AccessS2EvidenceAndCoverageTests
         Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured, AccessStep.WalkingGroundAtUsePoint), (chair20.Cause, chair20.Use, chair20.LastFailingStep));
         Assert.Equal(after.Uses.Single(u => u.Use.Target == chairs[19].Key.ToString()).Outcome.Reason!.Sentence, chair20.UseWhy);
         var w = Assert.Single(rec.Warnings);
-        Assert.Equal((true, 19, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
+        Assert.Equal((false, 14, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
     }
 
     [Fact(Skip = PlayerDeferred.Why)]
@@ -90,17 +90,17 @@ public class AccessS2EvidenceAndCoverageTests
         using var _s = s;
         var hall = s.BuildHall();
         var m = s.F.Master;
-        foreach (var x in new[] { 576f, 704, 832, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
-        var chairs = new[] { 640f, 768, 896 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
+        s.AlcoveWalls(hall, 384, 576, 768, 960);
+        var chairs = new[] { 480f, 672, 864 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
         s.Focus(chairs);
-        var box = s.F.Plugin("Box"); s.L(box.Solid(hall, new Vector3(768, 392, 0), new Vector3(128, 16, 256)), "boxB");
+        var box = s.F.Plugin("Box"); s.L(box.Solid(hall, new Vector3(672, 392, 0), new Vector3(192, 16, 256)), "boxB");
         var crate = s.F.Plugin("Crate");
-        s.L(crate.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256))), new Vector3(896, 392, 0)), "crate");
+        s.L(crate.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-96, -8, 0), new Vector3(96, 8, 256))), new Vector3(864, 392, 0)), "crate");
         Assert.Equal(Expected("npc",
-                         Block("NPC-ACCESS|sit|chairA|npcs-in-room|-", "outcome Accessible at Completion", "assessed Unchanged"),
-                         Block("NPC-ACCESS|sit|chairB|npcs-in-room|-", "outcome Lost at OnTheWay", "assessed Changed"),
-                         Block("NPC-ACCESS|sit|chairC|npcs-in-room|-", "outcome NotAssessed at OnTheWay: ShapeUnread", "assessed Unassessed")),
-                     LossBeforeMod.NpcUses(s, [m, box, crate], Part.Outcome | Part.Codes | Part.Assessment));
+                         Block("NPC-ACCESS|sit|chairA|npcs-in-room|-", "outcome Accessible at BodyRoomAtEntry"),
+                         Block("NPC-ACCESS|sit|chairB|npcs-in-room|-", "outcome Lost at BodyRoomAtEntry"),
+                         Block("NPC-ACCESS|sit|chairC|npcs-in-room|-", "outcome NotAssessed at Start: NpcShapeUnread")),
+                     LossBeforeMod.NpcUses(s, [m, box, crate], Part.Outcome | Part.Codes));
     }
 }
 

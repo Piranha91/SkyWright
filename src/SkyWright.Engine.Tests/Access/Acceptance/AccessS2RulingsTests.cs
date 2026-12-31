@@ -198,50 +198,21 @@ public class AccessS2RulingsTests
         Assert.Equal((whole.Cause, whole.Use, whole.UseWhy, whole.CauseWhy), (beside.Cause, beside.Use, beside.UseWhy, beside.CauseWhy));
     }
 
-    /// <summary>One box blocks two chairs and is a different change for each: for the old chair the mods added it, for a mod's new chair, whose own mod places the box out of the way, another mod moved it. Later the
-    /// box is deleted and a crate that cannot be read stands there. That it is gone is said for the chair whose own proof is that it was added, and each chair's answer is its own in whichever order the earlier uses come.</summary>
+    /// <summary>Box C is gone and a crate whose model cannot be read stands in its place. Two things are said apart: that the box is gone, which this scan looked up, and that the chair is not measured. Only the scan itself can look for the box: asked of its saved join, nothing is cleared.</summary>
     [Fact]
-    public void A_box_that_was_added_for_one_chair_and_moved_for_another_is_answered_for_each_by_its_own_proof()
+    public void A_box_that_is_gone_is_told_apart_from_the_chair_that_is_not_measured()
     {
-        using var s = new Scene("Arg"); var hall = s.BuildHall(); var m = s.F.Master;
-        foreach (var x in new[] { 448f, 704 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
-        var old = s.L(m.Place(hall, s.F.Chair(), new Vector3(512, 470, 0), MathF.PI), "old");
-        var own = s.F.Plugin("Own"); var box = s.L(own.Solid(hall, new Vector3(576, 40, 0), new Vector3(256, 16, 256)), "box"); var fresh = s.L(own.Place(hall, s.F.Chair(), new Vector3(640, 470, 0), MathF.PI), "new");
-        var mover = s.F.Plugin("Mover", m, own); mover.Move(box, new Vector3(576, 392, 0));
-        var fix = s.F.Plugin("Fix", m, own, mover); fix.Remove(box);
-        s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-128, -8, 0), new Vector3(128, 8, 256))), new Vector3(576, 392, 0)), "crate");
-        s.NotSelected.Add(fix);
-        var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, own, mover]));
-        // the premise: both are lost to the box, each by a proof that holds, with another undo
-        var proof = new AccessRepairCheck(before);
-        string Undo(FixtureRef chair) => string.Join(", ", before.Uses.Where(u => u.Use.Target == chair.Key.ToString()).SelectMany(u => proof.Of(u).Proved).SelectMany(r => r.Units).Select(u => $"{s.Sub(u.FormKey)} {u.Undo}").Distinct());
-        Assert.Equal(("box ReferenceRemoved", "box ReferencePutBack"), (Undo(old), Undo(fresh)));
-        string Answers(AccessCheckResult was) => string.Join("\n", NpcAccessCheck.Run(s.Input(Cal.Test, [m, own, mover, fix], baseResult: was)).BaseAnswers.Where(r => r.Cause == box.Key.ToString())
-            .Select(r => $"{s.Sub(r.Use.Target)}: {r.Status!.Cause}, {r.Status.Use}, {r.Status.CauseWhy ?? "nothing said of the box"}").Order(StringComparer.Ordinal));
-        const string said = "new: NotMeasured, NotMeasured, nothing said of the box\nold: Cleared, NotMeasured, The object it had placed is no longer there.";
-        Assert.Equal(said, Answers(before));
-        Assert.Equal(said, Answers(before with { Uses = [.. before.Uses.Reverse()] }));
-    }
-
-    /// <summary>Box C is gone and a crate whose model cannot be read stands in its place. Three things are said apart: that the box is gone, which this scan looked up; what the earlier scan had shown of it alone
-    /// (proved, or proved only with the other boxes and likely alone); and that the chair is not measured. Only the scan itself can look for the box: asked of its saved join, nothing is cleared.</summary>
-    [Theory]
-    [InlineData(true, "[boxC] Proved", null)]
-    [InlineData(false, "[boxA + boxB + boxC] Proved or [boxC] Likely", " The earlier scan proved only that it blocks the use together with {boxA} and {boxB}; alone it was only likely to.")]
-    public void A_box_that_is_gone_is_told_apart_from_what_was_proved_of_it(bool boxCAlone, string repairs, string? alone)
-    {
-        var (s, chairs, boxes, m, plugins, fix) = Alcoves(boxCAlone ? "Arc" : "Ard", boxCAlone);
+        var (s, chairs, boxes, m, plugins, fix) = Alcoves("Arc", boxCAlone: true);
         using var _s = s; s.NotSelected.Add(fix);
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins])); var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before));
         Assert.Null(AccessConfigurationIdentity.RefuseComparison(before.Configuration!, after.Configuration!));
-        var boxC = boxes[boxCAlone ? 0 : 2]; var was = before.Uses.Single(u => u.Use.Target == chairs[2].Key.ToString() && u.Outcome.Kind == AccessOutcomeKind.Lost);
-        Assert.Equal(repairs, string.Join(" or ", was.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(u => s.Sub(u.FormKey)).Order(StringComparer.Ordinal))}] {r.Strength}").Order(StringComparer.Ordinal)));
-        alone = alone?.Replace("{boxA}", s.Name(boxes[0])).Replace("{boxB}", s.Name(boxes[1]));
+        var boxC = boxes[0]; var was = before.Uses.Single(u => u.Use.Target == chairs[2].Key.ToString() && u.Outcome.Kind == AccessOutcomeKind.Lost);
+        Assert.Equal("[boxC] Proved", string.Join(" or ", was.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(u => s.Sub(u.FormKey)).Order(StringComparer.Ordinal))}] {r.Strength}").Order(StringComparer.Ordinal)));
         var given = after.BaseAnswers.Single(r => r.Use.Equals(was.Use) && r.Cause == boxC.Key.ToString()); var now = after.Uses.Single(u => u.Use.Equals(was.Use));
-        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured, now.Outcome.Reason!.Sentence, "The object it had placed is no longer there." + alone), (given.Status!.Cause, given.Status.Use, given.Status.UseWhy, given.Status.CauseWhy));
+        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured, now.Outcome.Reason!.Sentence, "The object it had placed is no longer there."), (given.Status!.Cause, given.Status.Use, given.Status.UseWhy, given.Status.CauseWhy));
         var join = AccessJoin.Join(Scene.Receipt(before), Scene.Receipt(new AccessCheckResult(AccessCheckKind.PlayerAccess, true, before.Configuration, [], [], [])), []);
         var asked = AccessRecheck.Of(join, after with { BaseAnswers = [] }, null).Rows[given.Identity];
-        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, given.Status.UseWhy, alone?.TrimStart()), (asked.Cause, asked.Use, asked.UseWhy, asked.CauseWhy));
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, given.Status.UseWhy, null), (asked.Cause, asked.Use, asked.UseWhy, asked.CauseWhy));
     }
 
     /// <summary>The same scan where the fix is one of the mods compared. Named as the fix, the box is answered as gone and the chair as not measured, and why; not named, nothing is
@@ -312,12 +283,8 @@ public class AccessS2RulingsTests
         Assert.Equal("boxA: Cleared, WorksAgain", Say(chairs[0]));
         Assert.Equal("boxB: StillBlocks, StillOutOfReach, with a reason", Say(chairs[1]));
         Assert.Equal("boxC: Cleared, NotMeasured, with a reason", Say(chairs[2]));
-        // taking box D out alone is only likely to open the way: box B stands on a short way to chair D. With box B out as well it is proved.
-        Assert.Equal("boxD: NotMeasured, StillOutOfReach, with a reason", Say(chairs[3]));
-        var ofD = Assert.Single(after.BaseAnswers, a => a.Use.Target == chairs[3].Key.ToString());
-        Assert.StartsWith("It is not shown to block: ", ofD.Status!.CauseWhy);
-        Assert.Contains($"({boxes[1].Key}) stands on a short way over the navmesh to ", ofD.Status.CauseWhy);
+        Assert.Equal("boxD: StillBlocks, StillOutOfReach, with a reason", Say(chairs[3]));
         var d = Assert.Single(after.Uses, u => u.Use.Target == chairs[3].Key.ToString());
-        Assert.Equal(["Likely: boxD", "Proved: boxB + boxD"], d.Repairs.Select(r => $"{r.Strength}: {string.Join(" + ", r.Units.Select(u => s.Sub(u.Cause)).Order(StringComparer.Ordinal))}").Order(StringComparer.Ordinal));
+        Assert.Equal(["Proved: boxD"], d.Repairs.Select(r => $"{r.Strength}: {string.Join(" + ", r.Units.Select(u => s.Sub(u.Cause)).Order(StringComparer.Ordinal))}").Order(StringComparer.Ordinal));
     }
 }

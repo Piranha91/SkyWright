@@ -91,8 +91,21 @@ public class AccessCase1StrandedChairsTests
         var run = s.Run(Cal.Test, [s.F.Master, strip]);
         s.Check(new Expect().Warnings(1)
                  .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 15 player 0")
-                 .Npc(20, (15, Lost(Step.OnTheWay)), (5, "NoLoss at OnTheWay"))
+                 .Npc(20, (15, Lost(Step.WalkingGroundAtUsePoint)), (5, "NoLoss at WalkingGroundAtUsePoint"))
                  .Totals(1, 15, 15, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
+    }
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    public void A_missing_strip_of_walking_ground_strands_20_chairs_and_the_player_still_sits_player_half(Cal cal) =>
+        A_missing_strip_of_walking_ground_strands_20_chairs_and_the_player_still_sits_in(Half.Both, cal);
+
+    static void A_missing_strip_of_walking_ground_strands_20_chairs_and_the_player_still_sits_in(Half half, Cal cal)
+    {
+        var (s, _, _, strip) = StrandedHall.Build();
+        using var _s = s;
+        var run = s.Run(half, cal, [s.F.Master, strip]);
+        s.Check(new Expect().Player(20, (20, Ok(Step.Completion))), run, Show.PlayerUses);
     }
 }
 
@@ -129,13 +142,39 @@ public class AccessCase2CupboardTests
         var after = s.Input(Cal.Test, [s.F.Master, strip, cupboard, fix]);
         var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after), fixPlugins: [fix.FileName]);
         Assert.Null(rec.Refusal);
-        // the cupboard is still there. It stands on a short way to chairs 07 and 08, so both belong to the repair of strip and cupboard together, and putting the strip back clears neither the cupboard nor these two
+        // the cupboard is still there. It stands before chair 07, which only strip and cupboard together give back: putting the strip back clears neither
         Assert.Equal($"rows: 16\n  14 x cause Cleared, use WorksAgain\n  2 x cause NotMeasured, use NotMeasured\n" +
-                     $"warning [navmesh Hall by {strip.FileName} | cupboard by {cupboard.FileName}]: not cleared, 0 work again, 0 still out, 2 not measured\n" +
-                     $"warning [navmesh Hall by {strip.FileName}]: cleared, 18 work again, 0 still out, 0 not measured\n",
+                     $"warning [cupboard by {cupboard.FileName}]: not cleared, 0 work again, 0 still out, 1 not measured\n" +
+                     $"warning [navmesh Hall by {strip.FileName}]: not cleared, 14 work again, 0 still out, 1 not measured\n",
                      s.RenderRecheck(before, rec));
-        Assert.Equal(["NPC-ACCESS|sit|chair07|npcs-in-room|-|navmesh Hall", "NPC-ACCESS|sit|chair08|npcs-in-room|-|navmesh Hall"],
+        Assert.Equal(["NPC-ACCESS|sit|chair07|npcs-in-room|-|cupboard", "NPC-ACCESS|sit|chair07|npcs-in-room|-|navmesh Hall"],
                      rec.Rows.Where(r => r.Value.Use == UseStatus.NotMeasured).Select(r => s.Sub(r.Key)).Order(StringComparer.Ordinal));
+    }
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    public void A_cupboard_in_front_of_one_stranded_chair_with_its_sides_open_adds_no_warning_player_half(Cal cal) =>
+        A_cupboard_in_front_of_one_stranded_chair_with_its_sides_open_adds_no_warning_in(Half.Both, cal);
+
+    static void A_cupboard_in_front_of_one_stranded_chair_with_its_sides_open_adds_no_warning_in(Half half, Cal cal)
+    {
+        var (s, _, _, strip, cupboard, _) = Build();
+        using var _s = s;
+        var run = s.Run(half, cal, [s.F.Master, strip, cupboard]);
+        s.Check(new Expect().Player(20, (19, Ok(Step.Completion)), (1, NAOpen(Step.Completion, "SeatOpenSideUnmeasured"))), run, Show.PlayerUses | Show.CodesOnly);
+    }
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void With_the_route_restored_chair07s_sit_past_the_cupboard_is_not_settled_for_either_actor_player_half() =>
+        With_the_route_restored_chair07s_sit_past_the_cupboard_is_not_settled_for_either_actor_in(Half.Both);
+
+    static void With_the_route_restored_chair07s_sit_past_the_cupboard_is_not_settled_for_either_actor_in(Half half)
+    {
+        var (s, hall, _, strip, cupboard, _) = Build();
+        var fix = StrandedHall.Restore(s, hall, strip);
+        using var _s = s;
+        var run = s.Run(half, Cal.Test, [s.F.Master, strip, cupboard, fix]);
+        s.Check(new Expect().Player(20, (19, Ok(Step.Completion)), (1, NAOpen(Step.Completion, "SeatOpenSideUnmeasured"))), run, Show.PlayerUses | Show.CodesOnly);
     }
 }
 
@@ -200,7 +239,7 @@ public class AccessCase2bAnd2cSeatTests
         var closed = Note(AccessSentences.SeatEverySideClosed(s.Name(chairs[19]), s.Name(box)));
         s.Check(half, new Expect().Warnings(1)
                  .Finding($"finding OneUnit [enclosure by {p.FileName}] npc 1 player 1")
-                 .Npc(20, (14, Ok(Step.BodyRoomAtEntry)), (5, "NoLoss at OnTheWay"), (1, Lost(Step.BodyRoomAtEntry) + closed))
+                 .Npc(20, (14, Ok(Step.BodyRoomAtEntry)), (5, "NoLoss at OnTheWay"), (1, Lost(Step.BodyRoomAtEntry)))
                  .Player(20, (19, Ok(Step.Completion)), (1, Lost(Step.StanceReached) + closed))
                  .Totals(1, 2, 1, 1), run);
     }
@@ -228,4 +267,15 @@ public class AccessCase2bAnd2cSeatTests
                      s.RenderRecheck(before, rec));
     }
 
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Case_2c_a_side_left_open_narrower_than_the_lab_tried_is_not_settled_for_either_actor_player_half() =>
+        Case_2c_a_side_left_open_narrower_than_the_lab_tried_is_not_settled_for_either_actor_in(Half.Both);
+
+    static void Case_2c_a_side_left_open_narrower_than_the_lab_tried_is_not_settled_for_either_actor_in(Half half)
+    {
+        var (s, _, _, p, _) = BuildNarrowed();
+        using var _s = s;
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Player(20, (19, Ok(Step.Completion)), (1, NAOpen(Step.Completion, "LastStretchUnmeasured"))), run, Show.PlayerUses | Show.CodesOnly);
+    }
 }

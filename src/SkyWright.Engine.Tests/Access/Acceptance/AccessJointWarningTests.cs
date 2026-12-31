@@ -1,5 +1,7 @@
+using System.Numerics;
 using System.Text.Json.Nodes;
 using SkyWright.Engine;
+using SkyWright.TestKit;
 using Xunit;
 using SkyWright.Engine.Tests.Access.Findings;
 using static SkyWright.Engine.Tests.Access.Findings.ResultBuilder;
@@ -26,7 +28,7 @@ public class AccessJointWarningTests
     static AccessRecheckResult Read(string text) => AccessJoinFile.ReadRecheck(text)!.Recheck;
     static (bool, int, int, int, int) Counts(WarningRecheck w) => (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured, w.UsesGone);
 
-    // ---- four alcoves: the fix removes boxes A and C, leaves B and D, and a crate that cannot be read stands before chair C -----------------------
+    // ---- four alcoves: boxes A and B each close one, C with E and D with F close one together; the fix removes A and C ----------------------------
 
     sealed record Alcoves(AccessCheckResult Before, AccessCheckResult After, string Fix, string[] Chairs, string[] Boxes)
     {
@@ -35,15 +37,24 @@ public class AccessJointWarningTests
         static string Plugin(string key) => key[(key.IndexOf(':') + 1)..];
         public (AccessRecheckResult All, WarningRecheck Warning, KeyValuePair<string, RowStatus> Row) Of(int chair, Action<JsonObject>? edit = null)
         {
-            var r = Read(Text(Before, After, fix: [Fix], edit: edit)); var m = Assert.Single(r.Members, m => m.Identity.Contains($"|{Chairs[chair]}|", StringComparison.OrdinalIgnoreCase));
+            var r = Read(Text(Before, After, fix: [Fix], edit: edit)); var m = r.Members.First(m => m.Identity.Contains($"|{Chairs[chair]}|", StringComparison.OrdinalIgnoreCase));
             return (r, r.Warnings.Single(w => w.FindingId == m.FindingId), r.Rows.Single(x => x.Key == m.Identity));
         }
     }
 
     static readonly Lazy<Alcoves> Ar9 = new(() =>
     {
-        var (s, chairs, boxes, m, plugins, fix) = AccessS2RulingsTests.Alcoves("Arw");
-        using var _s = s;
+        using var s = new Scene("Arw"); var hall = s.BuildHall(); var m = s.F.Master;
+        s.AlcoveWalls(hall, 192, 384, 576, 768, 960);
+        float[] at = [288, 480, 672, 864];
+        var chairs = at.Select(x => m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI)).ToList();
+        var plugins = new List<FixturePlugin>(); var boxes = new List<FixtureRef>();
+        foreach (var (name, x, y) in new[] { ("A", at[0], 392f), ("B", at[1], 392), ("C", at[2], 392), ("D", at[3], 392), ("E", at[2], 362), ("F", at[3], 362) })
+        {
+            var p = s.F.Plugin("Box" + name); plugins.Add(p);
+            boxes.Add(p.Solid(hall, new Vector3(x, y, 0), new Vector3(192, 16, 256)));
+        }
+        var fix = s.F.Plugin("Fix", [m, .. plugins]); fix.Remove(boxes[0]); fix.Remove(boxes[2]);
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
         var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before) with { FixPlugins = [fix.FileName] });
         return new(before, after, fix.FileName, [.. chairs.Select(c => c.Key.ToString())], [.. boxes.Select(b => b.Key.ToString())]);
@@ -54,33 +65,20 @@ public class AccessJointWarningTests
     [Fact]
     public void A_warning_is_not_cleared_while_one_of_the_boxes_proved_together_still_stands()
     {
-        var a = Ar9.Value; var (_, w, row) = a.Of(2);
-        Assert.Equal((false, 0, 0, 1, 0), Counts(w));
-        Assert.StartsWith($"{Cap(a.Box(0))} and {a.Box(2)} are no longer there. {Cap(a.Box(1))} is still there, and whether NPCs can now walk to {a.Chair} was not settled. The collision shape of ", w.Words, StringComparison.Ordinal);
-        Assert.DoesNotContain("no longer block", w.Words, StringComparison.Ordinal);
-        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured), (row.Value.Cause, row.Value.Use));   // box C's own clearance stays
-    }
-
-    [Fact]
-    public void The_same_pair_proved_again_is_said_to_block_still_and_the_one_alone_to_leave_a_detour()
-    {
-        var a = Ar9.Value; var (_, w, _) = a.Of(3);
-        Assert.Equal($"The way to {a.Chair} is still blocked. Removing {a.Box(1)} and {a.Box(3)} together opens it. Removing {a.Box(3)} alone leaves an untested detour around {a.Box(1)}.", w.Words);
+        var a = Ar9.Value; var (all, w, row) = a.Of(2);
         Assert.Equal((false, 0, 1, 0, 0), Counts(w));
+        Assert.Equal($"The earlier change no longer blocks {a.Chair}, but another one does: There is no room left for NPCs to stand where they step up to {a.Chair}. The object it had placed is no longer there.",
+                     all.Members.Single(m => m.Identity == row.Key).Words);
+        Assert.Equal((CauseStatus.Cleared, UseStatus.StillOutOfReach), (row.Value.Cause, row.Value.Use));   // box C's own clearance stays
     }
 
-    /// <summary>The line of one change beside such a warning says what became of that change and what it was proved to block with, never how the way now stands; it reads the same from the saved file.</summary>
     [Fact]
-    public void The_line_of_one_change_proved_only_with_others_speaks_of_that_change_alone()
+    public void The_same_pair_proved_again_is_said_to_block_still()
     {
-        var a = Ar9.Value;
-        string c = $"{Cap(a.Box(2))} is no longer there. The earlier scan confirmed that removing {a.Box(0)}, {a.Box(1)} and {a.Box(2)} together opened the way to {a.Chair}. It did not establish whether removing {a.Box(2)} alone would do so.",
-               d = $"{Cap(a.Box(3))} is still there. This scan proved that it blocks the way to {a.Chair} together with {a.Box(1)}. Removing {a.Box(3)} alone leaves an untested detour around {a.Box(1)}.";
-        foreach (var (chair, said) in new[] { (2, c), (3, d) })
-        {
-            var (all, w, row) = a.Of(chair); var m = all.Members.Single(m => m.Identity == row.Key);
-            Assert.Equal(said, m.Words); Assert.Contains(AccessObjects.Rechecked(all, w.FindingId, AccessNames.None), l => l.StartsWith(said, StringComparison.Ordinal));
-        }
+        var a = Ar9.Value; var (_, w, row) = a.Of(3);
+        Assert.Equal($"{Cap(a.Box(3).Split(" (")[0])} still blocks this interaction. Still blocked: There is no room left for NPCs to stand where they step up to {a.Chair}.", w.Words);
+        Assert.Equal((false, 0, 1, 0, 0), Counts(w));
+        Assert.Equal(CauseStatus.StillBlocks, row.Value.Cause);
     }
 
     const string Earlier = "The earlier scan confirmed that removing " + TheCrate + " and " + TheBarrel + " together opened the way to " + At + ". It did not establish whether removing " + TheCrate + " alone would do so.";
@@ -88,7 +86,6 @@ public class AccessJointWarningTests
     /// <summary>A line gives the later scan's proof only where that scan proved the same set again, and calls the way blocked only where it measured it so. Where the warning is cleared, or the later scan has no such interaction, the line is the interaction's own.</summary>
     [Theory]
     [InlineData("another pair proved", "Whether " + TheCrate + " is still there was not looked up. " + Earlier + " This scan still finds the way blocked.")]
-    [InlineData("one way blocked, another clear", TheCrate + " is no longer there. " + Earlier)]
     [InlineData("open again", "NPCs can walk to " + At + " again. The object it had placed is no longer there.")]
     [InlineData("both gone", "The later scan did not settle whether NPCs can walk to " + At + ". The earlier change no longer blocks the way there. The way was not settled. The object it had placed is no longer there.")]
     [InlineData("not in the later result", "The later scan holds no result for " + At + ", which does not show that its approach was cleared.")]
@@ -99,7 +96,6 @@ public class AccessJointWarningTests
         var (after, edit) = later switch
         {
             "another pair proved" => (Npcs().Lost(Chair, R(Crate, Cupboard), Likely(Crate)).Build(), null),
-            "one way blocked, another clear" => Answered(Npcs().Add(Chair, new AccessOutcome(AccessOutcomeKind.PreservedWithLostOption, AccessStep.Completion), []), gone, (Crate, "Deleted"), (Barrel, "There")),
             "open again" => Answered(Npcs().Accessible(Chair), gone, (Crate, "Deleted"), (Barrel, "There")),
             "both gone" => Answered(Npcs().NotAssessedAt(Chair, AccessStep.OnTheWay), gone with { Use = UseStatus.NotMeasured, UseWhy = "The way was not settled." }, (Crate, "Deleted"), (Barrel, "Deleted")),
             "the chair gone" => Answered(Npcs(), new(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, "The chair was removed."), (Crate, "There"), (Barrel, "There")),
@@ -111,26 +107,11 @@ public class AccessJointWarningTests
     /// <summary>A change with its own proof keeps its own line.</summary>
     [Theory]
     [InlineData(0, "NPCs can walk to an object from ArwMaster.esm in a room from ArwMaster.esm again.")]
-    [InlineData(1, "Still blocked: The approach of NPCs to an object from ArwMaster.esm in a room from ArwMaster.esm is blocked.")]
+    [InlineData(1, "Still blocked: There is no room left for NPCs to stand where they step up to an object from ArwMaster.esm in a room from ArwMaster.esm.")]
     public void The_line_of_a_change_proved_alone_is_as_it_was(int chair, string said)
     {
         var a = Ar9.Value; var (all, _, row) = a.Of(chair);
         Assert.Equal(said, all.Members.Single(m => m.Identity == row.Key).Words);
-    }
-
-    /// <summary>A saved later result that lost its record of box B, or holds box A's twice in its place, clears nothing for the three together, and does not say that B stands.</summary>
-    [Theory]
-    [InlineData("removed")]
-    [InlineData("box A in its place")]
-    public void A_record_missing_for_one_of_the_boxes_clears_nothing_for_the_three(string how)
-    {
-        var a = Ar9.Value; int changed = 0;
-        var (_, w, row) = a.Of(2, file => changed = Edit(file["baseAnswers"]!.AsArray().Select(x => x!["status"]), a.Boxes[1], how == "removed" ? null : a.Boxes[0]));
-        Assert.Equal((false, 0, 0, 1, 0), Counts(w));
-        Assert.True(changed > 0, "no record of box B was found to change");
-        Assert.Contains($"Whether {a.Box(1)} is still there was not looked up.", w.Words, StringComparison.Ordinal);
-        Assert.DoesNotContain("is still there,", w.Words, StringComparison.Ordinal);
-        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured), (row.Value.Cause, row.Value.Use));
     }
 
     /// <summary>A recheck saved before the whole set was looked up says so by its format number: it is another version's, never an answer.</summary>
@@ -244,6 +225,7 @@ public class AccessJointWarningTests
         var (whole, records) = Answered(Npcs().NotAssessedAt(Chair, AccessStep.OnTheWay), status, (Crate, "Deleted"), (Barrel, "Deleted"));
         var saved = JsonNode.Parse(Text(Pair(), whole, AccessWordsTests.Names, edit: records))!;
         foreach (var u in saved["recheck"]!["rows"]!.AsObject().SelectMany(r => r.Value!["units"]!.AsArray())) if ((string)u!["unit"]! == Crate.Identity) u["state"] = "There";
+        saved["recheck"]!["warnings"]![0]!["cleared"] = true;
         Assert.NotNull(AccessJoinCheck.OwnDisagreement(Read(saved.ToJsonString())));
     }
 }

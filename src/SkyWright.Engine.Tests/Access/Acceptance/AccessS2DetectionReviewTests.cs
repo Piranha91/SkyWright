@@ -196,7 +196,7 @@ public class AccessS2DetectionReviewTests
         {
             public IReadOnlyList<string> Cells => nothing ? [.. v.Cells.Where(c => !hidden.Contains(c))] : v.Cells;
             public AccessScene? Scene(string cell) => hidden.Contains(cell) ? null : v.Scene(cell);
-            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => hidden.Contains(cell) ? [] : v.Uses(cell);
+            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => nothing && hidden.Contains(cell) ? [] : v.Uses(cell);
             public IReadOnlyList<AccessArrival> Arrivals(string cell) =>
                 !nothing ? v.Arrivals(cell) : hidden.Contains(cell) ? [] : [.. v.Arrivals(cell).Where(a => a.FromCell is null || !hidden.Contains(a.FromCell))];
             public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
@@ -209,27 +209,25 @@ public class AccessS2DetectionReviewTests
         }
     }
 
-    /// <summary>Home holds the guest; before the selection its west door leads straight into the hall by the chair, and Gone,
-    /// a selected plugin, stands a block over that door.</summary>
+    /// <summary>Home, reached from the hall by its west door, has a chair by its east wall. Gone, a selected plugin, stands a block across the room between the two.</summary>
     static (Scene S, FixtureRoom Hall, FixtureRoom Home, FixtureRef Chair, NavShape HomeNav, List<(Vector2, FixtureRef)> HallDoors, FixturePlugin Gone)
-        DirectDoorGone(string prefix, bool block = true)
+        BlockInHome(string prefix, bool block = true)
     {
         var s = new Scene(prefix);
         var hall = s.BuildHall();
         var m = s.F.Master;
         var home = Room(s, "Home", 512, 512);
-        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        var chair = s.L(m.Place(home, s.F.Chair(), new Vector3(448, 256, 0), MathF.PI), "chair01");
         s.Focus(chair);
         var direct = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
                                  hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
-        Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
         var gone = s.F.Plugin("Gone");
-        if (block) s.L(gone.Solid(home, new Vector3(40, 256, 0), new Vector3(80, 160, 256)), "block");
+        if (block) s.L(gone.Solid(home, new Vector3(256, 256, 0), new Vector3(16, 512, 256)), "block");
         return (s, hall, home, chair, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), direct.Here.Key),
                 [(new Vector2(992, 128), direct.There)], gone);
     }
 
-    /// <summary>The block over Home's door made the loss, and a fix takes it out. It is called gone only by a scan that read Home and did not find it there, and the guest's use is a thing apart: where an object of
+    /// <summary>The block across Home made the loss, and a fix takes it out. It is called gone only by a scan that read Home and did not find it there, and the use of the chair is a thing apart: where an object of
     /// no known size stands by the chair the block is gone and the use not measured. A scan that could not read Home, one that knows no room for the block (its mod places it no longer) and one that
     /// does not hold the use any more, because the chair went too, say so. Deleted, switched off and not known to be switched on are three things: the first two are measured, the third clears nothing, whether the
     /// scene leaves the block out (its enable parent, which no plugin places, is taken as on, and the block is the opposite of it) or keeps it: the use is not assessed either way.</summary>
@@ -247,7 +245,7 @@ public class AccessS2DetectionReviewTests
     {
         (Scene S, FixtureRoom Home, FixtureRef Chair, FixturePlugin[] First, FixturePlugin[] Then, Mutagen.Bethesda.Plugins.FormKey Block) Make(bool block, bool changed)
         {
-            var (s, hall, home, chair, homeNav, hallDoors, gone) = DirectDoorGone("S2gone", block);
+            var (s, hall, home, chair, homeNav, hallDoors, gone) = BlockInHome("S2gone", block);
             var m = s.F.Master;
             m.Navmesh(home, homeNav); Review.HallNav(s, hall, [.. hallDoors]);
             var key = gone.Cell(home).Temporary.Concat(gone.Cell(home).Persistent).SingleOrDefault()?.FormKey ?? default;
@@ -261,7 +259,7 @@ public class AccessS2DetectionReviewTests
             }
             else if (block) fix.Remove(new FixtureRef(key, default, home, Vector3.Zero, 0));
             if (what == "chair gone too") fix.Remove(chair);
-            if (what.EndsWith("a lump by the chair", StringComparison.Ordinal)) fix.Place(hall, s.F.UnreadStatic("Lump", null), chair.Position + new Vector3(0, -60, 0));
+            if (what.EndsWith("a lump by the chair", StringComparison.Ordinal)) fix.Place(home, s.F.UnreadStatic("Lump", null), chair.Position + new Vector3(0, -60, 0));
             s.NotSelected.Add(fix);   // a fix beside the mod evaluated: the two scans can be compared
             return (s, home, chair, [m, gone], [m, gone, fix], key);
         }
@@ -279,7 +277,8 @@ public class AccessS2DetectionReviewTests
         var status = after.BaseAnswers.Single(a => a.Use.Equals(was.Use)).Status!; var now = after.Uses.SingleOrDefault(u => u.Use.Equals(was.Use));
         Assert.Equal(what != "chair gone too", now is not null);
         Assert.Equal(said, $"{status.Cause}, {status.Use}");
-        Assert.Equal(now is null ? AccessRecheck.UseMissing : now.Outcome.Kind == AccessOutcomeKind.Lost ? "it now stops at " + now.Outcome.Step : now.Outcome.Reason?.Sentence, status.UseWhy);
+        Assert.Equal(now is null ? AccessRecheck.UseMissing : now.Outcome.Kind == AccessOutcomeKind.Lost ? "it now stops at " + now.Outcome.Step
+            : now.Now?.State == NpcAccessState.PotentiallyProblematic ? "It is not blocked any more, and may still be a problem: " + now.Now.Words : now.Outcome.Reason?.Sentence, status.UseWhy);
         if (cause is null) Assert.Null(status.CauseWhy); else Assert.EndsWith(cause.Replace("{block}", input.Scenes!.Build(AccessArms.Combined, []).View!.Name(first.Block)), status.CauseWhy);
     }
 

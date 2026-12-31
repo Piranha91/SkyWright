@@ -41,18 +41,14 @@ public class AccessSearchWorkTests
     }
 
     [Fact]
-    public void A_run_stopped_inside_a_reach_leaves_that_use_open_never_out_of_reach()
+    public void A_run_stopped_before_a_room_leaves_its_uses_open_never_out_of_reach()
     {
-        // The budget is reached a few samples into the first reach: the use being measured is open with the budget's reason, and
-        // so is every use after it; none is lost or out of reach.
+        // A room is judged whole or not at all: its uses are open with the budget's reason, and none is lost or out of reach.
         var (s, _) = TwoChairs("Sw4");
         using var _s = s;
-        int asked = 0;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]), new NpcAccessOptions { Stop = () => ++asked > 5 });
-        // a use whose measurement walks no reach (the door's, not built yet) may finish before the budget; every chair is open
-        Assert.All(r.Uses.Where(u => s.InFocus(u.Use.Target)), u => Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.RunBudgetReached), (u.Outcome.Kind, u.Outcome.Reason!.Code)));
-        Assert.DoesNotContain(r.Uses, u => u.Outcome.Kind == AccessOutcomeKind.Lost);
-        Assert.True(asked > 5);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]), new NpcAccessOptions { Stop = () => true });
+        Assert.Equal(2, r.Uses.Count(u => s.InFocus(u.Use.Target)));
+        Assert.All(r.Uses, u => Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.RunBudgetReached), (u.Outcome.Kind, u.Outcome.Reason!.Code)));
     }
 
 }

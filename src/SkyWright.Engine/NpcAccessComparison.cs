@@ -24,9 +24,10 @@ sealed class NpcRoomNow
     public IReadOnlyDictionary<(FormKey Target, string Action), AccessCandidateUse> Rows { get; }
 
     /// <summary><paramref name="name"/>: say too which object closes a way. That walks the room again without each, so a room asked only how a use stands goes without it.</summary>
-    public NpcRoomNow(IAccessArmView view, string cell, bool name = true)
+    /// <param name="listed">The room is one the scan judges, so its uses are those the view lists for judging; else the records are asked whatever rooms are judged.</param>
+    public NpcRoomNow(IAccessArmView view, string cell, bool name = true, bool listed = false)
     {
-        _view = view; _cell = cell; _name = name; var uses = view.UsesOf(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList(); var room = uses.Where(u => AccessActors.IsToken(u.Use.ActorOrClass)).ToList();
+        _view = view; _cell = cell; _name = name; var uses = (listed ? view.Uses(cell) : view.UsesOf(cell)).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList(); var room = uses.Where(u => AccessActors.IsToken(u.Use.ActorOrClass)).ToList();
         // an object listed only for one actor has no row of the room: it is given one, so that nothing asked is left out unsaid
         foreach (var g in uses.GroupBy(u => (u.Use.Target, u.Use.Action)).Where(g => !g.Any(u => AccessActors.IsToken(u.Use.ActorOrClass))))
             room.Add(g.First() with { Use = g.First().Use with { ActorOrClass = AccessActors.NpcsInRoom, OriginOrPackage = null } });

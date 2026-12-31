@@ -160,22 +160,57 @@ public class AccessTestHalvesTests
     }
 
     /// <summary>Only the tests that ask the player check alone are skipped whole; every other deferred test keeps its NPC share
-    /// running under its own name, on every case it defers.</summary>
+    /// running under its own name, on every case it defers, but for those whose NPC share asked what only the retired NPC check
+    /// answered: they are named here, so that a test which loses its NPC share by accident is told.</summary>
     [Fact]
     public void Only_the_two_tests_of_the_player_check_alone_are_deferred_whole()
     {
         var skipped = typeof(PlayerDeferred).Assembly.GetTypes().SelectMany(t => t.GetMethods())
             .Where(m => m.GetCustomAttributes<FactAttribute>().Any(a => a.Skip == PlayerDeferred.Why)).ToList();
         static List<string> Cases(MethodInfo m) => [.. m.GetCustomAttributes<InlineDataAttribute>().SelectMany(d => d.GetData(m)).Select(d => "(" + string.Join(", ", d) + ")")];
-        var whole = new List<string>();
+        var whole = new List<string>(); var retired = new List<string>();
         foreach (var m in skipped)
         {
             if (!m.Name.EndsWith(PlayerDeferred.HalfEnding, StringComparison.Ordinal)) { whole.Add(m.Name); continue; }
+            if (NpcShareRetired.Contains(m.Name)) { retired.Add(m.Name); continue; }
             var running = m.DeclaringType!.GetMethod(m.Name[..^PlayerDeferred.HalfEnding.Length]);
             Assert.True(running?.GetCustomAttribute<FactAttribute>() is { Skip: null }, $"{m.Name} is deferred and its NPC share does not run");
             Assert.Empty(Cases(m).Except(Cases(running!)));
         }
         Assert.Equal(["Case08a_a_block_an_exterior_mod_stands_over_the_load_door_outside_cuts_the_players_way_in",
                       "Case26_the_only_door_to_one_of_two_seats_is_lost_and_the_other_seat_still_works"], whole.Order(StringComparer.Ordinal));
+        Assert.Equal(NpcShareRetired, retired.Order(StringComparer.Ordinal));
     }
+
+    /// <summary>The deferred player halves whose NPC share went with the retired NPC check. The player share stays, for when that check is taken up again.</summary>
+    static readonly string[] NpcShareRetired =
+    [
+        "A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_player_half",
+        "A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_player_half",
+        "A_cupboard_in_front_of_one_stranded_chair_with_its_sides_open_adds_no_warning_player_half",
+        "A_door_lost_takes_the_room_behind_it_unless_the_room_has_a_second_entrance_player_half",
+        "A_missing_strip_of_walking_ground_strands_20_chairs_and_the_player_still_sits_player_half",
+        "A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning_player_half",
+        "A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_player_half",
+        "A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_player_half",
+        "A_third_alternative_keeps_the_earlier_rows_and_their_decisions_player_half",
+        "A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings_player_half",
+        "Adjacent_shutters_serving_separate_routes_are_two_warnings_player_half",
+        "An_unread_bridge_over_a_pit_wider_than_a_jump_is_named_for_the_player_player_half",
+        "An_unread_shape_on_the_only_route_is_named_per_use_player_half",
+        "Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing_player_half",
+        "Case_2c_a_side_left_open_narrower_than_the_lab_tried_is_not_settled_for_either_actor_player_half",
+        "On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1_player_half",
+        "On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_player_half",
+        "One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_player_half",
+        "Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning_player_half",
+        "Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_player_half",
+        "Two_doors_that_lead_only_to_each_other_give_no_strict_start_player_half",
+        "Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_player_half",
+        "Two_tasks_of_one_actor_on_one_chair_are_two_rows_player_half",
+        "Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_player_half",
+        "With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_player_half",
+        "With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_player_half",
+        "With_the_route_restored_chair07s_sit_past_the_cupboard_is_not_settled_for_either_actor_player_half",
+    ];
 }

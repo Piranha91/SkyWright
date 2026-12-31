@@ -97,7 +97,7 @@ public class AccessItemETests
         Assert.Equal(new ShapeDependency("chair.nif", "M.bsa", "01").Path, new ShapeDependency("/Meshes/Chair.nif", "M.bsa", "01").Path);
     }
 
-    /// <summary>A saved number of 0 is that number for every reason and every value, the navmesh 0 units from an entry among them. The one exception is the width across which a solid stands: an earlier version wrote 0 there for a solid it had measured
+    /// <summary>A saved number of 0 is that number for every reason and every value. The one exception is the width across which a solid stands: an earlier version wrote 0 there for a solid it had measured
     /// nothing of.</summary>
     [Fact]
     public void E11_a_saved_0_is_a_measured_0_except_the_width_of_a_solid()
@@ -110,7 +110,7 @@ public class AccessItemETests
                 var parts = NotAssessedReason.Placeholders(code).ToDictionary(p => p, p => p == number ? "0" : AccessContractTests.Sample(p));
                 var r = NotAssessedReason.FromSaved(code.ToString(), parts); (r.Code == code && r.Parts[number] == "0" ? read : not).Add($"{code} {number}");
             }
-        Assert.Empty(not); Assert.Contains("EntryBandUnmeasured distance", read);
+        Assert.Empty(not); Assert.Contains("BlameSearchLimit tried", read);
     }
 
 }

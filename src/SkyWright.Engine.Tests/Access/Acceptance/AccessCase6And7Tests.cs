@@ -57,11 +57,11 @@ public class AccessCase6AlternativesTests
         var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
         var run = s.Run(half, Cal.Test, [s.F.Master, north, south]);
-        // after output (turn 20): the south box is an alternative that is likely and not proved, because the north box then still stands on a short way
+        // the south box is no repair: without it the north box still stands on the short way, and whether NPCs take the long way round is not settled
         var use = run.Npc!.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
         Assert.Equal("north box Proved", string.Join(", ", use.Repairs.Select(r => $"{s.Sub(r.Combination)} {r.Strength} {r.Unknown?.Code}".Trim()).Order(StringComparer.Ordinal)));
         s.Check(half, new Expect().Warnings(1)
-                 .Finding($"finding Alternatives [north box by {north.FileName}] or likely [south box by {south.FileName}] npc 1 player 1")
+                 .Finding($"finding OneUnit [north box by {north.FileName}] npc 1 player 1")
                  .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
 
@@ -111,6 +111,53 @@ public class AccessCase6AlternativesTests
                      "run 1\n" + s.Render(one, Show.Rows) + "run 2\n" + s.Render(two, Show.Warnings | Show.Rows));
     }
 
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_player_half() =>
+        A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half.Both);
+
+    static void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half half)
+    {
+        // The old way is the south opening (the master's partition runs from y 128 to 512 in two pieces). Close blocks the
+        // south opening. Bridge removes the master's northern piece (y 384..512), opening a new way, lays a floor slab on it
+        // and adds its navmesh; Block blocks the new way. Undoing Close or undoing Block each reopens a way; undoing Bridge's
+        // floor removes a floor, and undoing its removal puts the piece back: neither helps. Close is not needed.
+        var s = new Scene("Ac6e");
+        using var _s = s;
+        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && y > 128);
+        s.F.Master.Wall(hall, new Vector2(544, 128), new Vector2(544, 384));
+        var north = s.L(s.F.Master.Wall(hall, new Vector2(544, 384), new Vector2(544, 512)), "north piece");
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var close = s.F.Plugin("Close"); DividedHall.South(s, close, hall, "closing box");
+        var bridge = s.F.Plugin("Bridge"); bridge.Remove(north);
+        s.L(bridge.Floor(hall, 512, 384, 576, 512, 2, 8), "bridge floor");
+        bridge.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576 && y > 128 && y < 384));
+        var block = s.F.Plugin("Block", s.F.Master, bridge); DividedHall.North(s, block, hall, "blocking box");
+        var run = s.Run(half, Cal.Test, [s.F.Master, close, bridge, block]);
+        s.Check(new Expect().Warnings(1).Player(1, (1, Lost(Step.StanceReached) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none")),
+                run, Show.Warnings | Show.PlayerUses | Show.Repairs);
+    }
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    [InlineData(Cal.BeforePlayerLab)]
+    public void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_player_half(Cal cal) =>
+        Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half.Both, cal);
+
+    static void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half half, Cal cal)
+    {
+        var (s, hall, _) = DividedHall.Build("Ac6");
+        using var _s = s;
+        var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
+        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
+        var edit = s.F.Plugin("NavEdit");
+        // an unrelated edit: the south-west corner square's triangles flagged deleted, far from every way to the chair
+        edit.Navmesh(hall, s.HallNavWithDoor(DividedHall.UnderPartition).Delete((x, y) => x < 64 && y < 64));
+        var run = s.Run(half, cal, [s.F.Master, north, south, edit]);
+        s.Check(cal == Cal.Test ? new Expect().Warnings(1).Player(1, (1, Lost(Step.StanceReached)))
+                    : new Expect().Warnings(0).Player(1, (1, NAOpen(Step.StanceReached, "JumpLimitsUnmeasured"))),
+                run, Show.Warnings | Show.PlayerUses | Show.CodesOnly);
+    }
 }
 
 public class AccessCase7UnassessedAndRecheckTests
@@ -202,10 +249,28 @@ public class AccessCase7UnassessedAndRecheckTests
                       "  PLAYER-ACCESS|sit|chairA|player|-|boxA: cause Cleared, use WorksAgain\n" +
                       "  PLAYER-ACCESS|sit|chairB|player|-|boxB: cause StillBlocks, use StillOutOfReach\n" +
                       "  PLAYER-ACCESS|sit|chairC|player|-|boxC: cause Cleared, use NotMeasured\n") +
-                     // the earlier scan proved boxes B and C to block only together with box A: the three warnings it gave, each once
-                     $"warning [boxA by {plugins[0].FileName} | boxB by {plugins[1].FileName}]: not cleared, 0 work again, {each} still out, 0 not measured\n" +
-                     $"warning [boxA by {plugins[0].FileName} | boxC by {plugins[2].FileName}]: cleared, 0 work again, 0 still out, {each} not measured\n" +
-                     $"warning [boxA by {plugins[0].FileName}]: cleared, {each} work again, 0 still out, 0 not measured\n",
+                     // each box closes its own alcove: three warnings, each answered for itself
+                     $"warning [boxA by {plugins[0].FileName}]: cleared, {each} work again, 0 still out, 0 not measured\n" +
+                     $"warning [boxB by {plugins[1].FileName}]: not cleared, 0 work again, {each} still out, 0 not measured\n" +
+                     $"warning [boxC by {plugins[2].FileName}]: not cleared, 0 work again, 0 still out, {each} not measured\n",
                      s.RenderRecheck(before, rec, byIdentity: true));
+    }
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    [InlineData(Cal.Shipped)]
+    public void An_unread_shape_on_the_only_route_is_named_per_use_player_half(Cal cal) =>
+        An_unread_shape_on_the_only_route_is_named_per_use_in(Half.Both, cal);
+
+    static void An_unread_shape_on_the_only_route_is_named_per_use_in(Half half, Cal cal)
+    {
+        // The south opening is closed by the master; Rock puts a static whose model cannot be read in the north opening.
+        var (s, hall, _) = DividedHall.Build("Ac7a");
+        using var _s = s;
+        DividedHall.South(s, s.F.Master, hall, "master box");
+        var rock = s.F.Plugin("Rock");
+        s.L(rock.Place(hall, s.F.UnreadStatic("Rock", (new Vector3(-16, -64, 0), new Vector3(16, 64, 256))), new Vector3(544, 448, 0)), "rock");
+        var run = s.Run(half, cal, [s.F.Master, rock]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NAOpen(Step.StanceReached, "ShapeUnread"))), run, Show.Warnings | Show.PlayerUses | Show.CodesOnly);
     }
 }

@@ -60,7 +60,7 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
         // the rooms are read one after another and judged side by side, a few at a time so that few are held at once
         foreach (var part in cells.Chunk(Math.Clamp(Environment.ProcessorCount, 1, 8)))
         {
-            var rooms = part.Select(cell => new NpcRoomNow(view, cell)).ToList(); var judged = new IReadOnlyList<NpcAccessResult>?[part.Length]; var failed = new string?[part.Length]; var took = new double[part.Length];
+            var rooms = part.Select(cell => new NpcRoomNow(view, cell, listed: true)).ToList(); var judged = new IReadOnlyList<NpcAccessResult>?[part.Length]; var failed = new string?[part.Length]; var took = new double[part.Length];
             bool over = Over();
             if (!over)
             {
@@ -246,10 +246,12 @@ sealed partial class NpcAccessScan(AccessCheckInput input, NpcAccessOptions opti
             if (why is null && u.Room is { } undone)
                 why = u.Arm.View!.AtLoad(a.Target) is AccessAtLoad.Off or AccessAtLoad.Deleted || !undone.Rows.TryGetValue((a.Target, a.Action), out var c) ? $"{target} is not there to use with this undone"
                     : Failure(() => r = undone.Judge([undone.Asked.FirstOrDefault(x => x.Target == a.Target && x.Action == a.Action && x.Actor == a.Actor) ?? a with { Furniture = c.Furniture }])[0]);
-            if (r is { State: NpcAccessState.NotAssessed }) why = (r.Missing ?? NpcAccessWords.Of(r.Reason)).TrimEnd('.');
+            // a change that can be undone, but leaves a room that cannot be read, may still give a way back beside another: of two linked navmeshes, one put back alone fits the other no more
+            bool unreadable = r is { State: NpcAccessState.NotAssessed };
+            if (unreadable) why = (r!.Missing ?? NpcAccessWords.Of(r.Reason)).TrimEnd('.');
             if (r is null || why is not null)
             {
-                why = (why ?? "it could not be read").TrimEnd('.'); if (set.Count == 1 && u.Arm.LeftWithoutSwitch is not { Count: > 0 }) refused.Add(set[0].Identity);   // one that hangs on another change may still be undone with it
+                why = (why ?? "it could not be read").TrimEnd('.'); if (set.Count == 1 && !unreadable && u.Arm.LeftWithoutSwitch is not { Count: > 0 }) refused.Add(set[0].Identity);   // one that hangs on another change may still be undone with it
                 if (lost) Save(use, set, null, at, why);
                 // a change that leaves objects without their switch is told of once, not again with every change tried beside it
                 if (u.Arm.LeftWithoutSwitch is { Count: > 0 }) { if (set.Any(x => leaving.Contains(x.Identity))) return; foreach (var x in set) leaving.Add(x.Identity); }
