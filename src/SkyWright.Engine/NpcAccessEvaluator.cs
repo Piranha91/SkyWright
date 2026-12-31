@@ -371,7 +371,7 @@ public sealed class NpcAccessEvaluator
         var mine = Rim(t => _nav.PartOf(t) == part && !tree.Reaches(t)); var theirs = Rim(tree.Reaches);
         (float D, Vector3 A, Vector3 B)? best = null;
         foreach (var p in mine) foreach (var q in theirs)
-                if (MathF.Abs(p.Z - q.Z) <= NpcPhysics.Climb && Vector2.Distance(D(p), D(q)) is var d && d <= NpcPhysics.Gap && !(best?.D <= d)) best = (d, p, q);
+                if (MathF.Abs(p.Z - q.Z) <= NpcPhysics.SamePlace && Vector2.Distance(D(p), D(q)) is var d && d <= NpcPhysics.Gap && !(best?.D <= d)) best = (d, p, q);
         if (best is not var (_, a, b)) return _gaps[key] = null;
         var c = body.Line(b, a, -1, -1); return _gaps[key] = ((a + b) / 2, c.Room, c.Owner);
     }

@@ -18,8 +18,10 @@ public static class NpcPhysics
     public static readonly float Radius = Measured("half the body's width", 22, "a line nothing cuts within 22 was always walked; a gap of 48 or more in a wall was walked 4 of 4, one of 44 or less stopped 4 of 4");
     /// <summary>What rises no higher than this above the walking ground is a step. The navmesh lies up to 12 under the floor it stands for.</summary>
     public static readonly float Step = Assumed("a step", 33, "a step of 32, the height the game's own platforms are built to, and 1 for a navmesh not quite on its floor; a box 20 high and 100 deep was walked over 4 of 4, and a navmesh was measured to lie up to 12 under its floor; the sum of the two is a choice");
-    /// <summary>What stands on the floor and rises no higher than this may be climbed: thin beams always were, a deep box 48 high never.</summary>
-    public static readonly float Climb = Measured("a low obstacle that may be climbed", 64, "a beam on the floor up to 64 was climbed every time, a box 48 high and 128 deep stopped 4 of 4; which depth decides is not known");
+    /// <summary>What stands on the floor and rises no higher than this may be climbed: a thin beam up to 64 always was, one of 66 to 72 now and then, one of 76 never; a deep box 48 high never. The limit lies just under 76.</summary>
+    public static readonly float Climb = Measured("a low obstacle that may be climbed", 75.8f, "a beam on the floor up to 64 was crossed every time, at 66, 68, 70 and 72 1 of 3 each, at 76 never; between 72 and 76 nothing was measured; a box 48 high and 128 deep stopped 4 of 4; which depth decides is not known");
+    /// <summary>What lies no further than this above or below belongs to the same place: a navcut and the ground it cuts, the two sides of a break in the navmesh, a table before a seat.</summary>
+    public static readonly float SamePlace = Assumed("the height within which ground belongs together", 64, "half a body; no lab run was about it");
     /// <summary>A box this high above the ground and this wide every way is no beam: it stopped every try.</summary>
     public static readonly float DeepHigh = Measured("the height of a deep box that stops", 48, "a box 48 high and 128 deep stopped 4 of 4");
     public static readonly float DeepWide = Measured("the depth of a deep box that stops", 128, "the same box; how much less still stops is not known");

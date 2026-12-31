@@ -176,12 +176,20 @@ public class NpcAccessEvaluatorTests
 
     // ---- a round beam -----------------------------------------------------------------------------------------------------------
 
-    // the temple's beams (houseCARL runs/2026-09-05-floor-offset-in-game): 64 crossed 3 of 3, 63.4 crossed once and climbed twice, 76 refused
+    // the temple's beams (houseCARL runs/2026-09-05-floor-offset-in-game): 64 crossed 3 of 3, 63.4 crossed once and climbed twice, 66 to 72 crossed 1 of 3 at each height, 76 refused
     [Theory]
     [InlineData(48, 0, 64, PotentiallyProblematic)]
     [InlineData(63.4f, 0, 64, PotentiallyProblematic)]
     [InlineData(64, 0, 64, PotentiallyProblematic)]
     [InlineData(64, 0, 8, PotentiallyProblematic)]       // as coarse as a round thing is given
+    [InlineData(66, 0, 8, PotentiallyProblematic)]
+    [InlineData(66, 0, 64, PotentiallyProblematic)]
+    [InlineData(68, 0, 8, PotentiallyProblematic)]
+    [InlineData(68, 0, 64, PotentiallyProblematic)]
+    [InlineData(70, 0, 8, PotentiallyProblematic)]
+    [InlineData(70, 0, 64, PotentiallyProblematic)]
+    [InlineData(72, 0, 8, PotentiallyProblematic)]
+    [InlineData(72, 0, 64, PotentiallyProblematic)]
     [InlineData(76, 0, 64, Blocked)]
     [InlineData(40, 16, 64, PotentiallyProblematic)]     // floating as low as was sometimes stepped on
     [InlineData(40, 24, 64, Blocked)]                    // and as high as was refused

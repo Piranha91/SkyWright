@@ -233,8 +233,8 @@ public sealed class NpcObstacles
     /// <summary>The first solid thing, higher than a table, on the straight line between two points: what separates a body from what it uses (-1: none).</summary>
     public int Between(Vector3 from, Vector3 to, int except)
     {
-        float z = MathF.Max(from.Z, to.Z - NpcPhysics.Climb);
-        Meet(new(from.X, from.Y), new(to.X, to.Y), 1, z + NpcPhysics.Climb + 1, z + 100, except, _more);
+        float z = MathF.Max(from.Z, to.Z - NpcPhysics.SamePlace);
+        Meet(new(from.X, from.Y), new(to.X, to.Y), 1, z + NpcPhysics.SamePlace + 1, z + 100, except, _more);
         foreach (int id in _more) if (_all[id] is { Open: NpcContactWhy.None } s) return s.T.Owner;
         return -1;
     }

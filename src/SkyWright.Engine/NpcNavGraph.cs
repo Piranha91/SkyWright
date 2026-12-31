@@ -65,7 +65,7 @@ public sealed class NpcNavGraph
             foreach (var d in m.DoorTriangles ?? []) if (at.TryGetValue((m.FormKey, d.TriangleBeforeDoor), out int k)) (_doors.TryGetValue(d.Door, out var l) ? l : _doors[d.Door] = []).Add(k);
         }
         foreach (var c in cuts ?? []) CutAlong(c);
-        var shut = Enumerable.Range(0, _tri.Count).Where(t => cuts?.Any(c => c.Holds(Middle(t), NpcPhysics.Climb)) == true).ToHashSet();
+        var shut = Enumerable.Range(0, _tri.Count).Where(t => cuts?.Any(c => c.Holds(Middle(t), NpcPhysics.SamePlace)) == true).ToHashSet();
         if (shut.Count > 0) for (int t = 0; t < _tri.Count; t++) for (int e = 0; e < 3; e++) if (shut.Contains(t) || shut.Contains(_links[t][e].To)) _links[t][e] = new(-1, false);
         for (int i = 0; i < _tri.Count; i++)
         {
@@ -96,7 +96,7 @@ public sealed class NpcNavGraph
         bool Near(int t)
         {
             var c = _tri[t]; float z0 = MathF.Min(c[0].Z, MathF.Min(c[1].Z, c[2].Z)), z1 = MathF.Max(c[0].Z, MathF.Max(c[1].Z, c[2].Z)); float tall = half.Length();
-            if (z1 < middle.Z - tall - NpcPhysics.Climb || z0 > middle.Z + tall) return false;
+            if (z1 < middle.Z - tall - NpcPhysics.SamePlace || z0 > middle.Z + tall) return false;
             foreach (var (axis, h) in new[] { (x, half.X), (y, half.Y) }) { var d = c.Select(v => Vector2.Dot(D(v) - o, axis)).ToArray(); if (d.Min() >= h || d.Max() <= -h) return false; }
             return true;
         }
