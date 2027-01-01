@@ -574,50 +574,6 @@
       "unsupportedReason": "SkyWright cannot yet tell a floating or buried object from one placed that way on purpose reliably enough, so this check waits until a look in the game confirms it."
     },
     {
-      "id": "geometry.declared-dependencies",
-      "family": "geometry",
-      "title": "Declared host edges (XESP / XLKR / XAPR) over the movement census",
-      "required": false,
-      "applicability": {
-        "trigger": {
-          "placed": true
-        },
-        "note": "Declared edges exist only between placed references."
-      },
-      "prerequisites": [
-        "loadability.masters-and-order"
-      ],
-      "inputs": {
-        "arms": "all",
-        "states": "baseline"
-      },
-      "adapter": {
-        "kind": "probe-json",
-        "exe": "depprobe",
-        "args": [
-          "--order",
-          "{order}",
-          "--json",
-          "{json}"
-        ],
-        "reverse": false,
-        "output": "json",
-        "result": {
-          "kind": "catalogue",
-          "findings": "verdicts.LeftBehind",
-          "judged": "edgesWithVerdict",
-          "unjudgeable": "verdicts.Unjudgeable"
-        },
-        "commonFlags": true
-      },
-      "evidence": {
-        "strength": "record-fact",
-        "claim": "DECLARED EDGES",
-        "limits": "A measured null, catalogue status: the declared slice of the movement census has produced no finding class. Optional, and a null result here says nothing about undeclared dependencies, which geometry.placement-contact measures physically."
-      },
-      "manualDecisionAllowed": false
-    },
-    {
       "id": "geometry.bos-overlay",
       "family": "geometry",
       "title": "Base Object Swapper layer: which bases the game actually loads for the target's references",

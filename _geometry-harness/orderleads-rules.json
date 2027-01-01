@@ -9,7 +9,7 @@
   "tiers": {
     "1": "breaks something in the base order of play: a blocked path, a broken navmesh link, a missing master, a quest or topic edit lost",
     "2": "visibly wrong at load: floating or sunk fixed objects, objects left in empty space, lost cell attributes, water seams, lost registration edits",
-    "3": "needs a look: overlap, lost field edits, likely-blocked paths, state-only rows, seams, left-behind links, asset-only mesh or script clashes",
+    "3": "needs a look: overlap, lost field edits, likely-blocked paths, state-only rows, seams, asset-only mesh or script clashes",
     "4": "signal only: map edges with no row, other asset clashes, deliberate overrides, one-mod or base-game rows"
   },
   "kinds": {
@@ -30,7 +30,6 @@
     "water": 2,
     "overlap": 3,
     "seam": 3,
-    "left-behind": 3,
     "state:Blocked": 3,
     "state:other": 3,
     "asset:mesh-or-script": 3,
@@ -105,7 +104,6 @@
       "geometry.object-overlap": "screen: overlapprobe",
       "geometry.placement-contact": "screen: contactprobe",
       "geometry.fixture-empty-space": "screen: contactprobe --empty-space",
-      "geometry.declared-dependencies": "screen: depprobe",
       "geometry.route-cut": "screen: blockprobe, every plugin with cells as a target",
       "functional.quest-alias-split": "screen: driftprobe",
       "state.switch-census": "screen: switchprobe",

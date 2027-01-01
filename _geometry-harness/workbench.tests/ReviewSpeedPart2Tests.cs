@@ -364,7 +364,6 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         Assert.Contains("within 256 units", doors);
         Assert.True(a.Sections.TryGetValue("names", out var names), "the names section said nothing");
         Assert.Contains("No referencing records found", names);
-        Assert.Contains("do not include a check for declared dependencies", a.Statement);
     }
 
     /// <summary>A building-sized reference (20,000 vertices) with <paramref name="n"/> small boxes along its roof edge, each
@@ -811,18 +810,6 @@ public sealed class ReviewSpeedPart2Tests : IDisposable
         var all = Assert.Single(ReviewList.BuildScenes(rows, Array.Empty<RankedFinding>(), Policy(), Of, includeDecided: true));
         Assert.Equal(new[] { 2, 3, 1 }, all.Rows.Select(e => e.Row.Rank));
         Assert.Equal(0, all.Hidden);
-    }
-
-    // B6: the declared-dependencies sentence, both ways
-    [Fact]
-    public async Task C5o_the_dependency_statement_says_the_check_was_not_run_or_names_the_bundles_rows()
-    {
-        var none = await ContextRead.ReadAsync(TownSource(), Town(), K(Building), NoNav, _ => null);
-        Assert.Contains("do not include a check for declared dependencies", none.Statement);
-        var some = await ContextRead.ReadAsync(TownSource(), Town(), K(Building), NoNav, _ => null,
-                                               dependencyRows: new[] { "LeftBehind: 000C01:HcWbTest.esp names it as its enable parent" });
-        Assert.Contains("000C01:HcWbTest.esp", some.Statement);
-        Assert.DoesNotContain("do not include", some.Statement);
     }
 
     [Fact]

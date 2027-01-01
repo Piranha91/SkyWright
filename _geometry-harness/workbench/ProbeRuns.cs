@@ -28,7 +28,6 @@ internal static class ProbeNames
         "state.conditional-geometry" => "Clashes after a switch",
         "records.contested-fields" => "Reverted record changes",
         "records.cell-attributes" => "Reverted cell settings",
-        "geometry.declared-dependencies" => "Linked objects moved apart",
         "environment.lighting" => "Orphaned or blocked lights",
         "loadability.dangling-references" => "References to missing records",
         "loadability.missing-assets" => "Files hidden by another mod",
@@ -134,9 +133,6 @@ internal static class ProbeNames
     internal static string? Population(string key, string check) => key == "rows"
         ? check switch
         {
-            // depprobe's verdicts.Unjudgeable (DetectorModel: an end the player, deleted, not placeable, its authoring view
-            // missing, or its enable state unresolved)
-            "geometry.declared-dependencies" => "links between placed objects it could not judge, such as a link whose object is deleted or has no place or state it can read",
             // blockprobe's "objects that could not be checked"
             "geometry.route-cut" => "objects near walking paths it could not check, each listed with its reason",
             _ => null,

@@ -12,7 +12,7 @@ namespace HarnessShared;
 // Everything here is bookkeeping over the load order — placements through PlacementHistory, the
 // edges each override carries, who set each edge, which refs are deleted, what the bases are. The
 // DECISION is DetectorModel.PlacementDependency, owned by proofprobe; this class only assembles the
-// facts it takes. Shared between depprobe (the real order) and proofprobe (a synthetic order written
+// facts it takes. Shared between the probes (the real order) and proofprobe (a synthetic order written
 // with Mutagen), so the proof exercises the same extraction the real run uses.
 //
 // The edge's AUTHOR is the last plugin to SET it: an override that forwards an edge unchanged keeps

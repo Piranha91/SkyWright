@@ -5,7 +5,7 @@ namespace HarnessShared;
 
 // PLACEMENT HISTORY — who put a reference where, in load order, and what each plugin could have seen.
 //
-// Moved out of driftprobe 2026-09-01 so the placement-dependency pass (depprobe) reads positions the
+// Moved out of driftprobe 2026-09-01 so DependencyIndex reads positions the
 // same way scenario consistency does, rather than re-deriving a second history with its own quirks.
 // The two rules this carries are driftprobe's, unchanged:
 //

@@ -171,16 +171,6 @@ internal static class ProbeHelp
             It works indoors only, because the outdoor ground is not read. Objects fixed in place that appear only after a quest switches them on are judged by the {Named("state.conditional-geometry")} check. Racks left in empty space have been seen in the game, but no single result of this check has yet been confirmed in the game on its own.
             """),
 
-        ["geometry.declared-dependencies"] = new(
-            "Finds linked objects that a later mod moved apart or removed from the pair.",
-            $"""
-            A few placed objects carry a written link to another one: an object that appears and disappears together with a marker (its enable parent), an object linked to another for the game's scripts or characters, or an object that sets off another when it is used (its activate parent). Those links are the author's own statement that two things belong together.
-
-            The check finds every such link between two solid, physical objects, using the history of which mod placed and moved each one. It compares the pair as the link's author saw it with your load order, taking into account whether each object is really switched on when the area loads. If the object it is linked to moved or vanished while the linked object stayed put, the pair is reported as left behind.
-
-            So far this check has found nothing on the load orders it has been measured on. Most things that rest on other things carry no link at all, which is why the {Named("geometry.placement-contact")} check works from the shapes instead. A clean result here says nothing about objects without a link.
-            """),
-
         ["geometry.bos-overlay"] = new(
             "Shows how Base Object Swapper rules can change which objects appear and where. Random swaps are shown as one possible choice.",
             """

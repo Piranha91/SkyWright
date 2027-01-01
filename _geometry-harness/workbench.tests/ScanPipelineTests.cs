@@ -26,7 +26,7 @@ public sealed class ScanPipelineTests : IDisposable
         "loadability.masters-and-order", "geometry.placement-contact", "geometry.navmesh-ownership", "geometry.object-overlap",
         "environment.land-seams", "environment.water-boundaries", "geometry.fixture-empty-space", "geometry.bos-overlay", "geometry.route-cut",
         "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.contested-fields", "records.cell-attributes",
-        "geometry.declared-dependencies", "environment.lighting",
+        "environment.lighting",
     };
 
     // the checks a scan runs today: the recorded ones and the load door check, which was held back when that scan was recorded
@@ -144,7 +144,7 @@ public sealed class ScanPipelineTests : IDisposable
     }
 
     // the recorded scan's ledger (full1), its checks in the order runcontrol wrote their rows, which is the order its
-    // schedule reached them (checks the scan did not run included, at their place)
+    // schedule reached them (checks the scan did not run included, at their place; a check retired since is left out)
     static readonly string[] Full1Ledger =
     {
         "loadability.masters-and-order", "geometry.navmesh-ownership", "geometry.object-overlap", "geometry.placement-contact",
@@ -152,7 +152,7 @@ public sealed class ScanPipelineTests : IDisposable
         "geometry.route-cut", "functional.quest-alias-split", "functional.linked-dependencies", "functional.collective-route-connectivity",
         "state.switch-census", "state.conditional-geometry", "environment.generated-output-regeneration", "loadability.dangling-references",
         "loadability.missing-assets", "records.contested-fields", "records.cell-attributes", "records.registration-and-dialogue",
-        "geometry.stranded-object", "geometry.load-door", "geometry.declared-dependencies", "environment.occlusion", "environment.lighting",
+        "geometry.stranded-object", "geometry.load-door", "environment.occlusion", "environment.lighting",
     };
     static readonly string[] Full1Sweep = { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" };
 
@@ -162,7 +162,6 @@ public sealed class ScanPipelineTests : IDisposable
         "loadability.masters-and-order", "environment.lighting", "records.contested-fields", "geometry.placement-contact", "environment.land-seams",
         "geometry.object-overlap", "environment.water-boundaries", "geometry.navmesh-ownership", "geometry.route-cut", "geometry.fixture-empty-space",
         "geometry.bos-overlay", "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.cell-attributes",
-        "geometry.declared-dependencies",
     };
     static readonly string[] PermutedSweep = { "waterprobe", "seamprobe", "overlapprobe", "navownprobe", "contactprobe" };
     static readonly string[] PermutedDrawn =
@@ -170,7 +169,6 @@ public sealed class ScanPipelineTests : IDisposable
         "loadability.masters-and-order", "environment.lighting", "records.contested-fields", "environment.water-boundaries", "environment.land-seams",
         "geometry.object-overlap", "geometry.navmesh-ownership", "geometry.placement-contact", "geometry.route-cut", "geometry.fixture-empty-space",
         "geometry.bos-overlay", "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.cell-attributes",
-        "geometry.declared-dependencies",
     };
 
     [Fact]
@@ -291,7 +289,7 @@ public sealed class ScanPipelineTests : IDisposable
             foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
         var collecting = Read(1400);
         Assert.Equal("collecting", collecting.Phase);
-        Assert.Equal(16, collecting.Done);
+        Assert.Equal(15, collecting.Done);
         Assert.InRange(ScanPipeline.Bar(collecting), 0.9, 0.99);
         Assert.Equal(1, ScanPipeline.Bar(collecting with { Phase = "done", CollectState = "done" }));
         // correction 12: a one-check scan's percent moves with its check's fill, not only when it is done
@@ -386,18 +384,18 @@ public sealed class ScanPipelineTests : IDisposable
         double warm = sw.Elapsed.TotalMilliseconds / N;
         var line = $"run {run}: first read {cold:F1} ms, then {warm:F2} ms per tick (mean of {N}); order {string.Join(", ", first.Checks.Select(c => c.Name))}";
         if (Environment.GetEnvironmentVariable("WB_MEASURE_OUT") is { Length: > 0 } outFile) File.AppendAllText(outFile, line + Environment.NewLine);
-        Assert.Equal(17, first.Checks.Count);
+        Assert.Equal(16, first.Checks.Count);
     }
 
     [Fact]
     public void AOneOfOneStageIsAStepNotALevel()
     {
         Pipe("evaluate");
-        Check("geometry.declared-dependencies", "candidate-01", "overlapprobe", 1500, null, stage: new RunStage { Id = "emit-artifact", Processed = 0, Total = 1, Unit = "artifacts" });
-        var deps = Read(1510).Checks.Single(c => c.Id == "geometry.declared-dependencies");
-        Assert.Equal("running", deps.With.State);
-        Assert.Null(deps.With.Fraction);
-        Assert.Null(deps.With.Count);
+        Check("records.contested-fields", "candidate-01", "recordprobe", 1500, null, stage: new RunStage { Id = "emit-artifact", Processed = 0, Total = 1, Unit = "artifacts" });
+        var lost = Read(1510).Checks.Single(c => c.Id == "records.contested-fields");
+        Assert.Equal("running", lost.With.State);
+        Assert.Null(lost.With.Fraction);
+        Assert.Null(lost.With.Count);
     }
 
     [Fact]
@@ -529,7 +527,7 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(302);
         Assert.Equal("checking", m.Phase);
         Assert.Equal(4, m.Done);
-        Assert.Equal(16, m.Planned);
+        Assert.Equal(15, m.Planned);
         var seams = m.Checks.Single(c => c.Id == "environment.land-seams");
         Assert.Equal("running", seams.State);
         Assert.Equal("done", seams.Without.State);
@@ -542,7 +540,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("done", m.Checks.Single(c => c.Id == "loadability.masters-and-order").State);   // the ledger accepts scopeprobe's exit 1
         Assert.Equal("waiting", m.Checks.Single(c => c.Id == "environment.water-boundaries").With.State);
         Assert.Equal("bypass", m.Checks.Single(c => c.Id == "geometry.bos-overlay").State);
-        Assert.Equal("Check 5 of 16 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
+        Assert.Equal("Check 5 of 15 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
         // a run in passes leaves the time to compare with to the tooltip; a single run says it on its line
         Assert.Equal("measuring with the mod (1 of 3) · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, 22));
         Assert.Equal($"with {Mod} · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With with { Pass = null }, 22));
@@ -670,7 +668,7 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(310, ended: true, stopped: true);
         Assert.Equal("stopped", m.Phase);
         Assert.Equal("stopped", m.Checks.Single(c => c.Id == "environment.land-seams").State);
-        Assert.Equal("Stopped after 4 checks of 16 · 5:10", ScanPipeline.TopLine(m));
+        Assert.Equal("Stopped after 4 checks of 15 · 5:10", ScanPipeline.TopLine(m));
     }
 
     [Fact]
@@ -766,7 +764,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("nothing found", C("geometry.navmesh-ownership").Result);   // its receipt read: a result, no coverage lines
         Assert.Null(StartPage.WithClashes(m, null));                             // not "no check found anything"
         // of the plan's 16, the 5 this ledger ran: 1 read and 4 not (the other 11 are said apart, as checks with no result)
-        Assert.StartsWith("Of the 16 checks, 1 finished, 4 whose counts could not be read", StartPage.TallyLine(m, StartPage.WithClashes(m, null)));
+        Assert.StartsWith("Of the 15 checks, 1 finished, 4 whose counts could not be read", StartPage.TallyLine(m, StartPage.WithClashes(m, null)));
     }
 
     /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start (ledger blocked(...), as lighting was in
@@ -925,7 +923,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("Of the 15 checks, 7 found clashes, 5 found nothing, 1 could not run here and 2 were stopped.", StartPage.TallyLine(m, 7));
         // what the real scan's checks could not judge, from its own disposition
         var real = new[] { "geometry.object-overlap", "environment.land-seams", "functional.quest-alias-split", "geometry.navmesh-ownership", "geometry.route-cut",
-            "geometry.declared-dependencies", "state.conditional-geometry", "records.contested-fields", "records.cell-attributes", "loadability.masters-and-order" };
+            "state.conditional-geometry", "records.contested-fields", "records.cell-attributes", "loadability.masters-and-order" };
         var unj = Launcher.Unjudged(DispositionFixtures.Real("two-mod-lab-scan"), real);
         Assert.Contains(unj, u => u.Check == "functional.quest-alias-split");
         var line = StartPage.UnjudgedLine(unj, "C:\\w\\run\\evaluation\\STATUS.md")!;
@@ -936,8 +934,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Contains("Overlapping objects: 617 object models it could not read whole (a mesh missing or partly unreadable), 7,670 placed objects whose shape or placement it could not measure and 17 pairs of objects whose exact shapes it could not compare", line);
         Assert.Contains("Quest markers and objects: 9,492 quest roles it could not tie to one place", line);
         Assert.Contains("1,434 switched objects it does not measure for overlaps, such as markers, traps and effect volumes, or ones with no size", line);
-        // review of round 7, should-fix 4: the two checks whose population runcontrol calls "rows" say what they could not judge
-        Assert.Contains("Linked objects moved apart: 2,508 links between placed objects it could not judge, such as a link whose object is deleted or has no place or state it can read", line);
+        // review of round 7, should-fix 4: the check whose population runcontrol calls "rows" says what it could not judge
         Assert.Contains($"{ProbeNames.Of("geometry.route-cut")}: 2,656 objects near walking paths it could not check, each listed with its reason", line);
         Assert.DoesNotContain("it does not name", line);
         Assert.EndsWith(" C:\\w\\run\\evaluation\\STATUS.md lists each by the check's own reason.", line);
@@ -987,7 +984,7 @@ public sealed class ScanPipelineTests : IDisposable
             foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", id == "geometry.route-cut" ? "finding" : "no-finding");
         var m = Read(1500, ended: true, found: new Dictionary<string, int> { ["geometry.route-cut"] = 4 });
         Assert.Equal("done", m.Phase);
-        Assert.Equal(16, m.Done);
+        Assert.Equal(15, m.Done);
         Assert.Equal(4, m.Checks.Single(c => c.Id == "geometry.route-cut").Found);
         Assert.Equal("nothing found", m.Checks.Single(c => c.Id == "environment.lighting").Result);
         Assert.Equal("Scan finished in 25:00", ScanPipeline.TopLine(m));   // CORRECTED (B10): names the scan
@@ -1000,7 +997,7 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(60, off: "functional.quest-alias-split");
         Assert.Equal("preparing", m.Phase);
         Assert.Equal(3, m.PrepPart);
-        Assert.Equal(15, m.Planned);
+        Assert.Equal(14, m.Planned);
         Assert.Equal("switched off", m.Checks.Single(c => c.Id == "functional.quest-alias-split").Bypass);
         Assert.Equal("Getting ready · planning the checks · 1:00 so far", ScanPipeline.TopLine(m));
     }
@@ -1223,7 +1220,7 @@ public sealed class ScanPipelineTests : IDisposable
     public void A_planned_scan_keeps_one_order_from_start_to_end()
     {
         var notRequired = new HashSet<string> { "loadability.dangling-references", "loadability.missing-assets", "records.contested-fields",
-            "records.cell-attributes", "geometry.stranded-object", "geometry.declared-dependencies", "environment.occlusion", "environment.lighting" };
+            "records.cell-attributes", "geometry.stranded-object", "environment.occlusion", "environment.lighting" };
         var planned = Plan();
         foreach (var c in planned)
         {

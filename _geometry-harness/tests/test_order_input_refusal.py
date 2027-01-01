@@ -126,7 +126,6 @@ def rows_for(cand: str, pin: list[str], child: Path) -> list[tuple[str, list[str
     return [
         ("bosprobe", ["--order", cand]),
         ("contactprobe", ["--order", cand, "--emit", "out.json"]),
-        ("depprobe", ["--order", cand, "--json", "out.json"]),
         ("driftprobe", ["--order", cand, "--emit", "out.json"]),
         ("navownprobe", ["--order", cand, "--emit", "out.json"]),
         ("overlapprobe", ["--order", cand, "--emit", "out.json"]),
@@ -148,7 +147,6 @@ def rows_for(cand: str, pin: list[str], child: Path) -> list[tuple[str, list[str
 ENABLE_ROWS = [
     ("bosprobe", []),
     ("contactprobe", ["--emit", "out.json"]),
-    ("depprobe", ["--json", "out.json"]),
     ("navownprobe", ["--emit", "out.json"]),
     ("overlapprobe", ["--emit", "out.json"]),
     ("seamprobe", ["--json", "out.json"]),
@@ -192,7 +190,7 @@ def main() -> int:
             return label, code, out, out.count(sentence), files
 
         # 1320: --enable of a plugin loadorder.txt does not list.
-        check(len(ENABLE_ROWS) == 10, "1320 row count is 10 (every probe that takes --enable)", f"{len(ENABLE_ROWS)} rows")
+        check(len(ENABLE_ROWS) == 9, "1320 row count is 9 (every probe that takes --enable)", f"{len(ENABLE_ROWS)} rows")
         for i, (probe, args) in enumerate(ENABLE_ROWS):
             got = row("1320", i, probe, ["--enable", "Ghost.esp"] + args, ENABLE_SENTENCE, ["--enable", "Ghost.esp"] + args)
             if got is None:
@@ -204,7 +202,7 @@ def main() -> int:
 
         # 1321: --order whose BaseProfile is another profile.
         rows = rows_for(str(other), pin, child)
-        check(len(rows) == 18, "1321 row count is 18 (every probe that reads --order through the shared reader)",
+        check(len(rows) == 17, "1321 row count is 17 (every probe that reads --order through the shared reader)",
               f"{len(rows)} rows")
         for i, (probe, args) in enumerate(rows):
             got = row("1321", i, probe, args, PROFILE_SENTENCE, args)

@@ -171,15 +171,6 @@ internal static class FindingReaders
 
         switch (checkId)
         {
-            case "geometry.declared-dependencies":
-                foreach (var e in List(r, "rows"))
-                    rows.Add(Placed(S(e, "verdict") ?? "dependency", S(e, "dependent"), S(e, "cellKey") ?? S(e, "cell"),
-                        $"{S(e, "kind")}: {S(e, "dependent")} on host {S(e, "host")} ({S(e, "verdict")}): {S(e, "why")}", "finding", $"{S(e, "host")}|{S(e, "dependent")}|{S(e, "kind")}"));
-                foreach (var e in List(r, "withheldRows"))
-                    rows.Add(Placed("withheld", S(e, "dependent"), S(e, "cellKey") ?? S(e, "cell"),
-                        $"withheld: {S(e, "kind")}: {S(e, "dependent")} on host {S(e, "host")}: {S(e, "why")}", "context", $"withheld|{S(e, "host")}|{S(e, "dependent")}|{S(e, "kind")}"));
-                Unreadable("unreadable", "The unreadable record has no known location.");
-                break;
             case "geometry.bos-overlay":
                 foreach (var e in List(r, "rows"))
                     rows.Add(Placed(S(e, "status") ?? "swap", S(e, "formKey"), S(e, "cell"),

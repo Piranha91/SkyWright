@@ -310,24 +310,6 @@ public sealed class FindingReaderTests : IDisposable
     }
 
     [Fact]
-    public void Dep_rows_one_per_entry_clickable_at_the_dependent()
-    {
-        var rows = Read("geometry.declared-dependencies", """
-            {"rows":[{"host":"000801:Syn.esp","dependent":"000802:Syn.esp","kind":"ActivateParent","verdict":"LeftBehind","cell":"SynCell (int)","cellKey":"000900:Syn.esp","why":"w"},
-                     {"host":"000803:Syn.esp","dependent":"000804:Syn.esp","kind":"ActivateParent","verdict":"LeftBehind","cell":null,"cellKey":null,"why":"w"}],
-             "withheldRows":[{"host":"000805:Syn.esp","dependent":"000806:Syn.esp","kind":"ActivateParent","verdict":"LeftBehind","cell":"SynCell (int)","cellKey":"000900:Syn.esp","why":"withheld"}],
-             "unreadable":["000807:Syn.esp: the record could not be read"],"modPairs":[]}
-            """);
-        Assert.Equal(4, rows.Count);
-        Clickable(rows[0], "000802:Syn.esp", "000900:Syn.esp");
-        Role(rows[0], "finding");
-        NotClickable(rows[1]);
-        Role(rows[1], "finding");
-        Assert.Single(rows, r => (string?)Contract.Prop(r, "Role") == "context");      // the withheld row
-        Assert.Single(rows, r => (string?)Contract.Prop(r, "Role") == "incomplete");   // the unreadable entry
-    }
-
-    [Fact]
     public void Bos_rows_one_per_entry()
     {
         var rows = Read("geometry.bos-overlay", """
@@ -709,7 +691,6 @@ public sealed class RealOutputReaderTests
         : throw new Xunit.Sdk.XunitException("set WB_READER_OUTPUTS to an evaluation run folder (its receipts/ and outputs/) to read real probe outputs");
 
     [Theory]
-    [InlineData("geometry.declared-dependencies", "candidate-01")]
     [InlineData("state.switch-census", "candidate-01")]
     [InlineData("loadability.masters-and-order", "candidate-01")]
     [InlineData("geometry.route-cut", "candidate-01")]
@@ -731,7 +712,6 @@ public sealed class RealOutputReaderTests
         // and the reader returns one row per entry of the lists it reads, so a reader returning nothing cannot pass
         var lists = check switch
         {
-            "geometry.declared-dependencies" => new[] { "rows", "withheldRows", "unreadable" },
             "state.switch-census" => new[] { "switches", "jointFlips", "unreadable" },
             "loadability.masters-and-order" => new[] { "walkFailures", "unreadableRecords", "limits", "unmeasured" },
             "geometry.route-cut" => new[] { "Rows" },

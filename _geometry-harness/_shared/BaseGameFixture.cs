@@ -9,9 +9,9 @@ using SkCell = Mutagen.Bethesda.Skyrim.Cell;
 
 namespace HarnessShared;
 
-// THE BASE-GAME-NAME FIXTURE (overlapprobe and depprobe --self-test, copied-rules task 2026-10-15): synthetic orders whose
+// THE BASE-GAME-NAME FIXTURE (overlapprobe --self-test, copied-rules task 2026-10-15): a synthetic order whose
 // plugins carry Bethesda's file names, so a probe's by-name population split has rows to decide. Test-only; written with
-// Mutagen, the render box with NiflySharp. Two orders, each in its own folder:
+// Mutagen, the render box with NiflySharp:
 //
 // ov\  (overlapprobe): Skyrim.esm, Dawnguard.esm, HearthFires.esm, CrMod.esp, CrA.esp, CrB.esp; every plugin but Skyrim.esm
 //   masters only it.
@@ -21,28 +21,22 @@ namespace HarnessShared;
 //     Dawnguard    D1 (2050,30,20)       CrMod  M1 (4050,30,20)
 //     HearthFires  E1 (2110,60,40): it meets D1 and not V3, a DLC-on-DLC pair neither declares
 //     CrA          A1 (6000,0,0)         CrB    B1 (6050,30,20)
-// dep\ (depprobe): Skyrim.esm, Dawnguard.esm, CrMod.esp, Unofficial Skyrim Special Edition Patch.esp, each mastering only
-//   Skyrim.esm. One interior cell C2 in Skyrim.esm; STAT base DpThing. Hosts H1-H3 at x 0, 1000, 2000; dependents A1-A3
-//   64 u above each, each linked (XLKR) to its host. Dawnguard moves H1, CrMod moves H2, the USSEP-named plugin moves H3,
-//   each 500 u along x.
 public static class BaseGameFixture
 {
     public const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
     public static readonly ModKey SkyrimKey = new("Skyrim", ModType.Master), DawnguardKey = new("Dawnguard", ModType.Master),
         HearthFiresKey = new("HearthFires", ModType.Master);
     public static readonly ModKey ModKeyM = new("CrMod", ModType.Plugin), AKey = new("CrA", ModType.Plugin), BKey = new("CrB", ModType.Plugin);
-    public static readonly ModKey UssepKey = new("Unofficial Skyrim Special Edition Patch", ModType.Plugin);
     static FormKey Sk(uint id) => new(SkyrimKey, id);
-    public static readonly FormKey Box = Sk(0x801), Thing = Sk(0x802), C1 = Sk(0x810), C2 = Sk(0x811);
+    public static readonly FormKey Box = Sk(0x801), C1 = Sk(0x810);
     public static readonly FormKey V1 = Sk(0x901), V2 = Sk(0x902), V3 = Sk(0x903), V4 = Sk(0x904);
     public static readonly FormKey D1 = new(DawnguardKey, 0x901), M1 = new(ModKeyM, 0x901), A1 = new(AKey, 0x901), B1 = new(BKey, 0x901),
         E1 = new(HearthFiresKey, 0x901);
-    public static readonly FormKey H1 = Sk(0xA01), H2 = Sk(0xA02), H3 = Sk(0xA03), Dep1 = Sk(0xA11), Dep2 = Sk(0xA12), Dep3 = Sk(0xA13);
     public const string MeshRel = "cr\\box.nif";
     public const float Half = 50f;
 
-    /// <summary>Each order's plugins in load order, and its mods folder (loose files under the plugin's mod folder).</summary>
-    public sealed record Written(IReadOnlyList<string> Overlap, string OverlapMods, IReadOnlyList<string> Dependency);
+    /// <summary>The order's plugins in load order, and its mods folder (loose files under the plugin's mod folder).</summary>
+    public sealed record Written(IReadOnlyList<string> Overlap, string OverlapMods);
 
     static PlacedObject Ref(FormKey key, FormKey baseKey, float x, float y, float z)
     {
@@ -81,7 +75,7 @@ public static class BaseGameFixture
         return s.ToArray();
     }
 
-    /// <summary>Write both orders under <paramref name="dir"/> (dir\ov, dir\dep) and the box under dir\ov\mods.</summary>
+    /// <summary>Write the order under <paramref name="dir"/> (dir\ov) and the box under dir\ov\mods.</summary>
     public static Written Write(string dir)
     {
         string Save(string sub, SkyrimMod mod, params ISkyrimModGetter[] masters)
@@ -92,7 +86,6 @@ public static class BaseGameFixture
             return path;
         }
 
-        // ---- ov ----
         var sk = new SkyrimMod(SkyrimKey, Rel);
         sk.Statics.Add(new Static(Box, Rel) { EditorID = "CrBox", Model = new Model { File = MeshRel } });
         var c1 = Cell(C1, "CrCell");
@@ -118,28 +111,7 @@ public static class BaseGameFixture
         Directory.CreateDirectory(Path.GetDirectoryName(mesh)!);
         File.WriteAllBytes(mesh, RenderBox(Half));
 
-        // ---- dep ----
-        static PlacedObject Linked(PlacedObject r, FormKey host) { var l = new LinkedReferences(); l.Reference.SetTo(host); r.LinkedReferences.Add(l); return r; }
-        var dm = new SkyrimMod(SkyrimKey, Rel);
-        dm.Statics.Add(new Static(Thing, Rel) { EditorID = "DpThing" });
-        var c2 = Cell(C2, "DpCell");
-        var hosts = new[] { (H1, Dep1, 0f), (H2, Dep2, 1000f), (H3, Dep3, 2000f) };
-        foreach (var (h, a, x) in hosts) { c2.Temporary.Add(Ref(h, Thing, x, 0, 0)); c2.Temporary.Add(Linked(Ref(a, Thing, x, 0, 64), h)); }
-        MovedRefFixture.FileInterior(dm, c2);
-        var dmPath = Save("dep", dm);
-        var dep = new List<string> { dmPath };
-        using (var dmOv = SkyrimMod.CreateFromBinaryOverlay(dmPath, Rel))
-        {
-            foreach (var (key, i) in new[] { (DawnguardKey, 0), (ModKeyM, 1), (UssepKey, 2) })
-            {
-                var m = new SkyrimMod(key, Rel);
-                var c = Cell(C2, "DpCell");
-                c.Temporary.Add(Ref(hosts[i].Item1, Thing, hosts[i].Item3 + 500, 0, 0));
-                MovedRefFixture.FileInterior(m, c);
-                dep.Add(Save("dep", m, dmOv));
-            }
-        }
-        return new Written(ov, mods, dep);
+        return new Written(ov, mods);
     }
 
     // THE PATCH ADDITION (F5, 2026-10-15): CrPatch.esp after the ov order, written by its own method so no other byte changes.

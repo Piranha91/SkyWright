@@ -38,7 +38,7 @@ FIXT = HARNESS / "tests" / "fixtures" / "evalrun"
 EVALCONTROL = SW.tool("evalcontrol")
 PROBES = ["navownprobe", "overlapprobe", "contactprobe", "bosprobe", "switchprobe", "stateprobe",
           "scopeprobe", "patchprobe", "driftprobe", "seamprobe", "waterprobe",
-          "blockprobe", "depprobe", "fomodprobe", "poolprobe"]
+          "blockprobe", "fomodprobe", "poolprobe"]
 CID = "runtime.state-switch-flip"
 CASE = "case-01-geometry-and-quest"
 REGISTRY = "fixture-check-registry.json"

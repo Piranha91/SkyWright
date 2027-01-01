@@ -192,7 +192,7 @@ inside one case.
 | 51 | the same end to end | plan, run, finalize | black-box | passes on runcontrol (5 of 5 checks) |
 | 55 | the headline claim on a complete evaluation | in-process `build_disposition`; U | ported | `case 55 the headline claim on a complete evaluation` |
 | 57 | three receipt refusals (`coverage-missing`, `mixed-...`, ...) | in-process `Validator`; U | ported | `validate: no Coverage`, `validate: one plugin at two hashes within an arm`, `validate: the first population judged nothing and withheld some` and the other `validate: ...` cases, each against evalrun.py's own Validator |
-| 71 | a withheld edge is not counted as judged (real depprobe) | P + in-process `Validator` | ported | the Validator half is `validate: a catalogue that judged nothing and withheld some` and `validate: a catalogue's rows are evidence`; the real depprobe run is the probe's own test |
+| 71 | a withheld edge is not counted as judged (real depprobe) | P + in-process `Validator` | ported | the Validator half is `validate: a catalogue that judged nothing and withheld some` and `validate: a catalogue's rows are evidence`; the real run went with depprobe, which is retired |
 | 412 | `--population` goes to scoped probes only and keys their reuse | plan, run | black-box | passes on runcontrol (25 of 25 checks) |
 | 413 | population = targets plus the arms' delta, frozen by hash | plan, run | black-box | passes on runcontrol (19 of 19 checks): the population is the targets plus the arms' delta, frozen by hash |
 | 414 | an emit that judged another population is rejected | plan, run | black-box | passes on runcontrol (2 of 2 checks) |

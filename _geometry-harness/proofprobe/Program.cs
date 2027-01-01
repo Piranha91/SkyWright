@@ -1298,7 +1298,7 @@ Console.WriteLine("\nPROOF — placement dependency (_shared/DetectorModel.cs + 
     FileInterior(d, d1);
     var dPath = Write(d, mOv);
 
-    // Read the order back the way depprobe does.
+    // Read the order back the way the probes do.
     var paths = new[] { mPath, aPath, bPath, cPath, dPath };
     var idx = new DependencyIndex();
     var keys = new ModKey[paths.Length];

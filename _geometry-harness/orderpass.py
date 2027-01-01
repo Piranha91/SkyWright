@@ -5,7 +5,7 @@
                  [--skip STAGE ...] [--route-cap-targets N] [--deadline-min 150] [--sample-memory]
 
 Stages, in order: map (ordermap), overlap, contact, empty (contactprobe --empty-space), census (switchprobe), state
-(stateprobe over the census's generated flips), navown, seam, water, dep, drift (quest aliases), route (blockprobe, every
+(stateprobe over the census's generated flips), navown, seam, water, drift (quest aliases), route (blockprobe, every
 plugin with cells as a target). Each writes its file under DIR; a stage that fails, is refused or is skipped is recorded
 in stages.json and its check is named unassessed in the leads. The records stage (the record reader's lost-edit rows)
 is not run here: it reads records through houseCARL's record reader, so it is the houseCARL integration module's
@@ -32,7 +32,7 @@ sys.path.insert(0, str(HERE))
 from runlog import Runner, no_window  # noqa: E402
 import buildlayout  # noqa: E402  where the build put the probes
 
-PROBES = ("ordermap", "overlapprobe", "contactprobe", "switchprobe", "stateprobe", "navownprobe", "seamprobe", "waterprobe", "depprobe", "driftprobe", "blockprobe")
+PROBES = ("ordermap", "overlapprobe", "contactprobe", "switchprobe", "stateprobe", "navownprobe", "seamprobe", "waterprobe", "driftprobe", "blockprobe")
 
 
 def default_resolve(name):
@@ -127,7 +127,7 @@ def main(argv=None, resolve=None):
         else:
             record("state", time.time(), None, refused="no census.json from the census stage")
         for name, program, extra in [("navown", "navownprobe", ["--emit", str(out / "navown.json")]), ("seam", "seamprobe", ["--emit", str(out / "seam.json")]),
-                                     ("water", "waterprobe", ["--emit", str(out / "water.json")]), ("dep", "depprobe", ["--json", str(out / "dep.json")]),
+                                     ("water", "waterprobe", ["--emit", str(out / "water.json")]),
                                      ("drift", "driftprobe", ["--emit", str(out / "drift.json")])]:
             run(name, program, common + extra)
         targets = [p["name"] for p in m["plugins"] if not p["baseGame"] and (p["interior"] or p["exterior"]) and not p["error"]]

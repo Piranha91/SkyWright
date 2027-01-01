@@ -12,7 +12,7 @@ using SkyWright.RunLog;
 //
 // The two classes, in Piranha's words: mod A puts apples on a table, mod B moves the table, nothing
 // moves the apples; mod A hangs a sconce on a wall, mod B moves the wall, the sconce is neither moved
-// nor deleted. The records pass (depprobe) measured that no declared edge carries either shape — the
+// nor deleted. A records pass over declared links (since retired) measured that no declared edge carries either shape — the
 // apples and the sconce are not declared, so contact has to be COMPUTED. This is that computation:
 // for every physical host a plugin moved, relocated or removed, every physical thing that RESTED ON or
 // was MOUNTED AGAINST it in the order without the mover (SpatialOverlap.Contact on the collision soups,
@@ -31,7 +31,7 @@ using SkyWright.RunLog;
 //
 // The rule is DetectorModel.PlacementContact (proofprobe-owned, a synthetic order behind it); the arms
 // and the pairing are _shared/ContactIndex.cs over OverlapIndex's history — the same changed-only
-// history driftprobe, depprobe and overlapprobe run on. The primitive is SpatialOverlap.Contact
+// history driftprobe and overlapprobe run on. The primitive is SpatialOverlap.Contact
 // (crossprobe-owned). Everything here is I/O, geometry choice and tallies. Standing rules applied: the
 // geometry CHOICE (collision / render / OBND box) labelled on every row; floors and the labelled set
 // measured before any count is read (rules 2, 12); unjudgeable counted, never cleared (rule 6);

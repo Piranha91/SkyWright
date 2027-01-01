@@ -416,7 +416,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which contacts, crossings and route problems change in the selected state?](#tool-stateprobe.selected) — `stateprobe.selected`
 - [Which contacts, surface crossings and route problems change when a switch flips?](#tool-stateprobe) — `stateprobe`
 - [Which dangling-reference findings are already present in the base-game floor?](#tool-floorprobe) — `floorprobe`
-- [Which declared placement dependencies lost or moved their hosts?](#tool-depprobe) — `depprobe`
 - [Which doors does a plugin's version of a navmesh record link (its door triangles)?](#tool-pluginread) — `pluginread`
 - [Which dragon landing interactions, dragon configurations and winning assets does this load order contain?](#tool-dragonlandingprobe) — `dragonlandingprobe`
 - [Which effective inputs identify this renderer configuration?](#tool-viewprobe.config-identity) — `viewprobe.config-identity`
@@ -2476,35 +2475,6 @@ Outputs: Known-answer assertion results and process exit.
 
 Source: [_geometry-harness/crossprobe/Program.cs](../_geometry-harness/crossprobe/Program.cs) — `// Milestone 4c — SYNTHETIC PROOF for the surface-crossing narrow phase.`
 
-
-<a id="tool-depprobe"></a>
-
-### depprobe
-
-**Which declared placement dependencies lost or moved their hosts?**
-
-Investigate objects attached to supports that another plugin deletes or relocates.
-
-Inputs: Placement dependency rules and winning plugin records.
-
-Outputs: Missing or moved host/dependent findings.
-
-Source: [_geometry-harness/depprobe/Program.cs](../_geometry-harness/depprobe/Program.cs) — `// PLACEMENT DEPENDENCY — the records-layer pass for stranded support and orphaned attachment`
-
-
-Modifiers (do not select a separate mode):
-
-- `--bos` — Set bos for this invocation; consult the linked parser for accepted values.
-- `--disable` — Set disable for this invocation; consult the linked parser for accepted values.
-- `--enable` — Set enable for this invocation; consult the linked parser for accepted values.
-- `--game` — Set game for this invocation; consult the linked parser for accepted values.
-- `--instance` — Set instance for this invocation; consult the linked parser for accepted values.
-- `--json` — Set json for this invocation; consult the linked parser for accepted values.
-- `--list` — Set list for this invocation; consult the linked parser for accepted values.
-- `--order` — Set order for this invocation; consult the linked parser for accepted values.
-- `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
-- `--self-test` — Run the known-answer self-test over the probe's synthetic fixture; exit 0 when every case passes.
-- `--threshold` — Set threshold for this invocation; consult the linked parser for accepted values.
 
 <a id="tool-depthsurvey"></a>
 

@@ -32,7 +32,7 @@ EVALSETTINGS = HARNESS / "evalsettings.py"
 CASE = "case-01-geometry-and-quest"
 PROBES = ["navownprobe", "overlapprobe", "contactprobe", "bosprobe", "switchprobe", "stateprobe",
           "scopeprobe", "patchprobe", "driftprobe", "seamprobe", "waterprobe",
-          "blockprobe", "depprobe", "fomodprobe", "poolprobe"]
+          "blockprobe", "fomodprobe", "poolprobe"]
 CG, CENSUS, LIVE = "state.conditional-geometry", "state.switch-census", "runtime.state-switch-flip"
 BASE_ARM, CAND_ARM = "baseline", "candidate-01-reorder"
 

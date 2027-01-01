@@ -10,7 +10,7 @@ namespace HarnessShared;
 //
 // overlapprobe's first cut (2026-08-27) carried its own "last plugin to SET a placement" bookkeeping.
 // This moves that onto PlacementHistory — the same changed-only history and authoring view that
-// driftprobe's scenario check and depprobe's dependency pass run on — so "responsible" means one
+// driftprobe's scenario check and DependencyIndex run on — so "responsible" means one
 // thing across the detectors, and so the pass can ask the question the first cut could not: what
 // did this reference look like BEFORE the later plugin touched it? That is the differential arm.
 //

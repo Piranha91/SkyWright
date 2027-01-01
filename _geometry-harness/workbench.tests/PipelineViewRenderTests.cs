@@ -317,12 +317,12 @@ public sealed class PipelineViewRenderTests
         var ready = ScanPipeline.Ready(onPlan);
         // mid-scan: masters done; three checks of its next group under way at once, a held-back check among them
         var g1 = ready.Checks.Where(c => c.Bypass is null && group[c.Id] == group["records.contested-fields"]).Select(c => c.Id).ToList();
-        string[] together = { "records.contested-fields", "geometry.declared-dependencies", held };
+        string[] together = { "records.contested-fields", "records.cell-attributes", held };
         Assert.All(together, id => Assert.Contains(id, g1));                       // ready together: one group
         var mid = ready with { Phase = "checking", PrepPart = 4, Seconds = 300, Checks = ready.Checks.Select(c =>
             c.Id == "loadability.masters-and-order" ? c with { State = "done", Without = new PipeRun("done", 6), With = new PipeRun("done", 7) }
             : c.Id == "records.contested-fields" ? c with { State = "running", Without = new PipeRun("done", 20), With = new PipeRun("running", 14, 0.45, "45 of 100 records") }
-            : c.Id == "geometry.declared-dependencies" ? c with { State = "running", Without = new PipeRun("running", 30, 0.7, "70 of 100 plugins") }
+            : c.Id == "records.cell-attributes" ? c with { State = "running", Without = new PipeRun("running", 30, 0.7, "70 of 100 plugins") }
             : c.Id == held ? c with { State = "running", Without = new PipeRun("running", 25, Exe: "recordprobe") }
             : c).ToList() };
         Exception? failed = null; (int Parts, int Lit) idle = default, during = default;

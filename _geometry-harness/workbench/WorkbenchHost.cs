@@ -2678,7 +2678,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     EditSession IWorkbenchScene.Session => _session;
     ViewState? IWorkbenchScene.View => _viewState;
     IReadOnlyList<PickShape> IWorkbenchScene.Shapes => _opt.PickShapes;
-    // item 5: the server's answers, the scene's navmesh triangles and the bundle's own declared-dependencies rows
+    // item 5: the server's answers and the scene's navmesh triangles
     ServerContextSource? _context;
     IContextSource? IWorkbenchScene.ContextSource => _context ??= new ServerContextSource(WriterAsync(),
         k => _session.IsDrawn(k) ? RefPlacementEdit.BakedPose(_session.RefOf(k).Ref) : null);
@@ -3541,13 +3541,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         throw new InvalidOperationException($"overlapprobe could not write the nudge's neighbourhood (exit {x}: {text.Trim().Split('\n').LastOrDefault()?.Trim()}); see {Path.Combine(dir, "scope.log")}.");
     }
 
-    IReadOnlyList<string>? IWorkbenchScene.DependencyRows(string key)
-    {
-        const string check = "geometry.declared-dependencies";
-        if (Shell.Bundle?.Checks.FirstOrDefault(c => c.CheckId == check) is not { State: "ran" }) return null;
-        return Shell.Findings.Where(f => f.Row.CheckId == check && string.Equals(f.Row.RefKey, key, StringComparison.OrdinalIgnoreCase))
-                             .Select(f => f.Row.Summary).ToList();
-    }
     PickHit? IWorkbenchScene.PickCentre() => PickAt(new Vector2(W / 2f, H / 2f));
     PickHit? IWorkbenchScene.PickToward(FormKey key) => PickToward(key);
     string IWorkbenchScene.SetEye(FormKey key, bool shown) { var s = _viewState.SetEye(key, shown); UpdateKey(); Invalidate("eye"); return s; }

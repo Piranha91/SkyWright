@@ -31,7 +31,7 @@ using SkyWright.RunLog;
 // (SEEN — an author's choice) or outside its closure (BLIND — it could not have been in the editor)?
 // The class is Introduced + Blind after an actual-shape intersection. Surface relation is retained as
 // evidence and does not become a severity score. Provenance remains DetectorModel.OverlapProvenance;
-// _shared/OverlapIndex.cs, over PlacementHistory — the same history driftprobe and depprobe run on.
+// _shared/OverlapIndex.cs, over PlacementHistory — the same history driftprobe runs on.
 //
 // "Responsible" = the plugin that last CHANGED a placement (position, cell, or enable/delete flag) —
 // PlacementHistory's changed-only rule. An override that forwards a position unchanged takes no

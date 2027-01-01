@@ -125,7 +125,6 @@ def main() -> int:
         rows356 = [
             ("bosprobe", "Bad", []),
             ("contactprobe", "Bad", ["--emit", "out.json"]),
-            ("depprobe", "Bad", ["--json", "out.json"]),
             ("driftprobe", "Bad", ["--emit", "out.json"]),
             ("navownprobe", "Bad", ["--emit", "out.json"]),
             ("overlapprobe", "Bad", ["--emit", "out.json"]),
@@ -153,7 +152,7 @@ def main() -> int:
             ("switchprobe", "NoParent", ["--extra-plugin", str(child), "--json", "out.json"]),
         ]
 
-        for case, rows, want in (("356", rows356, 18), ("357", rows357, 8)):
+        for case, rows, want in (("356", rows356, 17), ("357", rows357, 8)):
             check(len(rows) == want, f"{case} row count is {want}", f"{len(rows)} rows")
             for i, (probe, prof, args) in enumerate(rows):
                 label = f"{case} {probe} {' '.join(a for a in args if not a.startswith(str(tmp)))}".strip()

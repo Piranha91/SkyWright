@@ -37,9 +37,9 @@ SCOPE_FILE = HERE.parent / "data" / "record-field-scope.json"
 FIELD = re.compile(r"^\S+ \S+: (\S+) - ")
 REGISTRATION = {"Quest", "DialogTopic", "DialogResponses", "Scene", "FormList", "Location", "StoryManagerQuestNode", "StoryManagerBranchNode",
                 "StoryManagerEventNode", "Package", "DialogBranch", "DialogView"}
-STAGES = ("map", "overlap", "contact", "empty", "census", "state", "navown", "seam", "water", "dep", "drift", "route", "records")
+STAGES = ("map", "overlap", "contact", "empty", "census", "state", "navown", "seam", "water", "drift", "route", "records")
 STAGE_FILES = {"map": "map", "overlap": "overlap", "contact": "contact", "empty": "empty", "census": "census", "state": "state", "navown": "navown",
-               "seam": "seam", "water": "water", "dep": "dep", "drift": "drift", "route": "route", "records": "records"}
+               "seam": "seam", "water": "water", "drift": "drift", "route": "route", "records": "records"}
 
 REASON_ONE = "names one plugin: not a clash between mods"
 REASON_BASE = "differs from the base game only: not a clash between mods"
@@ -133,9 +133,6 @@ def rows(d):
             by = r.get("By") or []
             yield {"family": "route", "kind": f"route:{r['Verdict']}", "a": by[0] if by else None, "b": by[1] if len(by) > 1 else None, "place": r.get("Cell"), "isPlace": True,
                    "obj": r.get("FormKey"), "text": f"{r['Verdict']}: {r.get('Mesh')} {r.get('FormKey')} in {r.get('Cell')}. {r.get('Why')}", "fact": False}
-    for r in (load(d / "dep.json") or {}).get("rows") or []:
-        yield {"family": "left-behind", "kind": "left-behind", "a": r.get("mover"), "b": r.get("author"), "place": r.get("cell"), "isPlace": True,
-               "obj": f"{r.get('dependent')}|{r.get('host')}", "text": f"{r.get('dependent')} left behind when {r.get('mover')} moved {r.get('host')} in {r.get('cell')}: {r.get('why')}", "fact": False}
     for check, v in (load(d / "records.json") or {}).items():
         for c in v["rows"]:
             k = c.get("Kind")
@@ -382,7 +379,7 @@ def next_step(g):
         return f"Navmesh in {where}: compare the order without each plugin to see which of the two the break needs, then rebuild it in the Creation Kit or find a navmesh patch."
     if f == "quest-alias":
         return f"A quest's actors moved apart in {where}. Play that quest stage, or check the mod's notes, before changing it."
-    if f in ("overlap", "contact", "empty", "state", "left-behind", "seam", "water"):
+    if f in ("overlap", "contact", "empty", "state", "seam", "water"):
         return f"Look at {where} with both on, {n} objects. A run without each plugin can say which of the two causes it; look for a patch from either author first."
     return "Read the mod's own notes on this."
 

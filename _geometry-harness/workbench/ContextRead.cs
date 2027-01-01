@@ -69,7 +69,7 @@ internal static class ContextRead
 
     internal static async Task<ContextAnswer> ReadAsync(IContextSource src, CaptureViews.Geometry g, string key,
         IEnumerable<(FormKey Key, int Tri, Vector3 A, Vector3 B, Vector3 C)> navTris,
-        Func<string, IEnumerable<(string Layer, string MotionSystem)>?> bodiesOf, IReadOnlyList<string>? dependencyRows = null,
+        Func<string, IEnumerable<(string Layer, string MotionSystem)>?> bodiesOf,
         CaptureViews.WorkCounter? counter = null, CancellationToken ct = default)
     {
         if (!FormKey.TryFactory(key, out var fk)) throw new InvalidOperationException($"'{key}' is not a reference key (XXXXXX:Plugin.esp).");
@@ -145,10 +145,7 @@ internal static class ContextRead
         var nav = box.IsEmpty ? (IReadOnlyList<NavFact>)Array.Empty<NavFact>() : NavUnder(navTris, box);
         sections["navmesh"] = (nav.Count == 0 ? "no " : $"{nav.Sum(n => n.Triangles)} ") + NavRule;
 
-        var statement = "Choose which related objects to move. "
-            + (dependencyRows is null ? "These results do not include a check for declared dependencies."
-               : dependencyRows.Count == 0 ? "No declared dependency issue was listed for this object."
-               : "Declared dependencies found: " + string.Join("; ", dependencyRows) + ".");
+        const string statement = "Choose which related objects to move.";
         return new ContextAnswer(key, doors, names, parent, contacts.Touches.OrderBy(t => t, StringComparer.Ordinal).ToList(), resting, nav, sections, statement,
                                  box.IsEmpty ? null : box) { Incomplete = incomplete };
     }
@@ -245,8 +242,7 @@ internal static class ContextCache
             else if (!s.Ref.RefKey.IsNull) g.Add(s.Ref.RefKey.ToString(), s.Ref.BaseEditorId ?? s.Ref.RefKey.ToString(), s.Verts, s.Tris);
         }
         var nav = sc.NavTris.ToList();
-        var rows = sc.DependencyRows(key);
-        return c.Reads[key] = Task.Run(() => ContextRead.ReadAsync(src, g, key, nav, sc.BodiesOf, rows));
+        return c.Reads[key] = Task.Run(() => ContextRead.ReadAsync(src, g, key, nav, sc.BodiesOf));
     }
 
     internal static IReadOnlyCollection<string> MovedWith(IWorkbenchScene sc, string host)

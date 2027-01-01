@@ -43,8 +43,6 @@ if probe == "blockprobe":
     json.dump({"Rows": [], "Tally": {}}, open(out, "w"))
 elif probe == "switchprobe":
     json.dump({"plugins": [], "switches": []}, open(out, "w"))
-elif probe == "depprobe":
-    json.dump({"rows": []}, open(out, "w"))
 else:
     rows = []
     if probe == "overlapprobe":

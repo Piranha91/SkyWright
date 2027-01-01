@@ -53,7 +53,7 @@ DIFF_SOURCE: str | None = None                # set by use_conflictdiff(): where
 
 PROBES = ["navownprobe", "overlapprobe", "contactprobe", "bosprobe", "switchprobe", "stateprobe",
           "scopeprobe", "driftprobe", "seamprobe", "waterprobe",
-          "blockprobe", "depprobe"]
+          "blockprobe"]
 
 FAILURES: list[str] = []
 DISAGREEMENTS: list[str] = []
