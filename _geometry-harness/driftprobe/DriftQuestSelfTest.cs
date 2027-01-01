@@ -54,7 +54,7 @@ static class DriftQuestSelfTest
         // and Patched decides nothing these cases read.
         var closure = DetectorModel.MasterClosure(x.MasterIdx);
         AliasSplits Splitter() => new(x.Quests, x.NpcPlaced, stated, true, reach, a => AliasStated.AliasRef(a, x.NpcPlaced),
-                                      (k, p) => x.History.AsSeenBy(k, p, closure), x.History.Winning, x.AliasTargets.DeletedBy, (_, _) => false,
+                                      (k, p) => x.History.AsSeenBy(k, p, closure), x.History.LastMove, x.AliasTargets.DeletedBy, (_, _) => false,
                                       p => x.PluginKey[p].FileName.String, k => k.ToString(), c => c.ToString());
         var (found, sp) = Splitter().Find(600f);
         string Pairs(IEnumerable<Split> s) => string.Join(" ", s.Select(v => $"{v.Alias1}+{v.Alias2}{(v.Stated ? "(stated)" : "")}[{string.Join(",", v.MovedRefs.Select(r => r.ID.ToString("X")))}]"));
@@ -123,7 +123,7 @@ static class DriftQuestSelfTest
         var closureF = DetectorModel.MasterClosure(xf.MasterIdx);
         var reachF = new ActorReach(xf.PackFacts, xf.History.Winning, xf.RefBase, xf.NpcPackages, xf.NpcTemplated);
         var fixedSplits = new AliasSplits(xf.Quests, xf.NpcPlaced, AliasStated.Of(xf.Scenes, xf.Quests, xf.PackageTargets), true, reachF,
-                                          a => AliasStated.AliasRef(a, xf.NpcPlaced), (k, p) => xf.History.AsSeenBy(k, p, closureF), xf.History.Winning,
+                                          a => AliasStated.AliasRef(a, xf.NpcPlaced), (k, p) => xf.History.AsSeenBy(k, p, closureF), xf.History.LastMove,
                                           xf.AliasTargets.DeletedBy, (_, _) => false, p => xf.PluginKey[p].FileName.String, k => k.ToString(), c => c.ToString()).Find(600f).Split;
         t.Check("PD3-D-F with DfFix loaded, no pair is split", fixedSplits.Count == 0, Pairs(fixedSplits));
 
@@ -138,7 +138,7 @@ static class DriftQuestSelfTest
         var reach = new ActorReach(x.PackFacts, x.History.Winning, x.RefBase, x.NpcPackages, x.NpcTemplated);
         string Plugin(int p) => x.PluginKey[p].FileName.String;
         var (split, cov) = new AliasSplits(x.Quests, x.NpcPlaced, AliasStated.Of(x.Scenes, x.Quests, x.PackageTargets), true, reach,
-                                           a => AliasStated.AliasRef(a, x.NpcPlaced), (k, p) => x.History.AsSeenBy(k, p, closure), x.History.Winning,
+                                           a => AliasStated.AliasRef(a, x.NpcPlaced), (k, p) => x.History.AsSeenBy(k, p, closure), x.History.LastMove,
                                            x.AliasTargets.DeletedBy, (_, _) => false, Plugin, k => k.ToString(), c => c.ToString()).Find(600f);
         var deleted = DeletedTarget.Of(x.Quests.Values, a => AliasStated.AliasRef(a, x.NpcPlaced), x.AliasTargets.DeletedBy,
                                        (p, seen) => p == seen || closure[p].Contains(seen), Plugin, k => k.ToString());

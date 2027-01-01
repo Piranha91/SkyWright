@@ -75,6 +75,17 @@ public sealed class PlacementHistory(bool trackShape = false)
     /// <summary>The winning placement — the last plugin to change it.</summary>
     public Snap? Winning(FormKey key) => _history.TryGetValue(key, out var h) && h.Count > 0 ? h[^1] : null;
 
+    /// <summary>The winning placement, named for the plugin that put the object there: a later plugin that left it in place and
+    /// only switched it on or off is not the one that moved it.</summary>
+    public Snap? LastMove(FormKey key)
+    {
+        if (!_history.TryGetValue(key, out var h) || h.Count == 0) return null;
+        var now = h[^1];
+        int i = h.Count - 1;
+        while (i > 0 && !h[i - 1].Deleted && h[i - 1].Space == now.Space && Dist(h[i - 1].Pos, now.Pos) < 0.01f) i--;
+        return now with { Plugin = h[i].Plugin };
+    }
+
     /// <summary>The authoring view: the last snap contributed by <paramref name="byPlugin"/> or a plugin in its
     /// transitive master closure. Null when neither contributed one — the plugin never saw this reference placed.</summary>
     public Snap? AsSeenBy(FormKey key, int byPlugin, IReadOnlyList<HashSet<int>> closure)

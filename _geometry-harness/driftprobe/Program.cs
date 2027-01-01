@@ -435,7 +435,7 @@ foreach (var b in broken.Take(listN)) Console.WriteLine(b);
 // at other settings over the same indexed data. The review showed the shortlist is threshold-
 // sensitive and non-monotonic (no-patch count 7 / 4 / 8 at 300 / 600 / 1200), which no single
 // number reveals. Each call returns its own counts; the console and the emit print this call's.
-var splits = new AliasSplits(quests, npcPlaced, statedPairs, reachFilter, reach, AliasRef, AsSeenBy, Winning, aliasTargets.DeletedBy, PatchExists, PluginName, NameOf, CellOf);
+var splits = new AliasSplits(quests, npcPlaced, statedPairs, reachFilter, reach, AliasRef, AsSeenBy, history.LastMove, aliasTargets.DeletedBy, PatchExists, PluginName, NameOf, CellOf);
 var (split, splitCoverage) = splits.Find(near);
 
 Console.WriteLine();

@@ -59,6 +59,10 @@ static class DriftParticipantSelfTest
              With(Save("DfRoles", [master, quest, mover], m =>
              { var q = CopyOfQuest(); q.Aliases.First(a => a.ID == 10).ForcedReference.SetTo(F.R4); m.Quests.Add(q); })));
 
+        // ---- who really moved the object ----
+        Case("DP-M0 a later plugin that only switches the moved R7 off: the mover is still the one that moved it", Base,
+             With(Save("DfOff", [master], m => { var r = Obj(F.R7, 1100, 3000); r.Base.Clear(); r.MajorRecordFlagsRaw |= 0x800; Inside(m, r); })));
+
         // ---- which roles a routine targets ----
         // Quest 2: role 1 is R1 and its package targets role 2, R2. Role 3 is R10, as near to R1 as R2 was.
         Package Pack2(APackageTarget target)
