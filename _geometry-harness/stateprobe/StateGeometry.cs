@@ -53,6 +53,10 @@ sealed class StateGeometry
     }
 
     readonly Dictionary<string, (TriangleSoup? Soup, string? Reason)> _render = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _shut = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The base's model was measured with its own lids and doors shut (after <see cref="Surface"/>).</summary>
+    public bool MeasuredShut(FormKey key) => Contact!.Index.BaseMesh.TryGetValue(key, out var rel)
+        && _shut.Contains(rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel));
     public (TriangleSoup? Soup, string? Reason) Surface(FormKey key)
     {
         if (!Contact!.Index.BaseMesh.TryGetValue(key, out var rel)) return (null, "no model path");
@@ -62,6 +66,7 @@ sealed class StateGeometry
         var result = NifOverlapGeometry.Measure(bytes, includeTriangles: true);
         if (result.Model is { } model && OverlapIndex.OnlyEditorMarkers(model.Shapes))
             return _render[path] = (null, "only editor markers");
+        if (result.ClosedPose) _shut.Add(path);
         return _render[path] = result.UsableForSurfaceIntersection
             ? (result.Soup, null) : (null, result.Reason ?? result.Status.ToString());
     }

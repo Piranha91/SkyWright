@@ -700,7 +700,7 @@ if (population is not null)
 var priorState = basePath is null ? null : ConflictIo.Read(basePath);
 var originalPairs = priorState?.Conflicts.Where(c => c.Kind.StartsWith("STATE-OVERLAP@"))
     .SelectMany(c => c.Necessary.Concat(c.Alternative ?? [])).Select(r => FormKey.Factory(r.FormKey)).ToHashSet();
-ev.PrepareSurfaces(arms, geo.Surface, originalPairs);
+ev.PrepareSurfaces(arms, geo.Surface, originalPairs, geo.MeasuredShut);
 // The evaluator constructor prepares the winning geometry; refresh after that work, before evaluating any arm.
 try { cidx.RefreshAutomaticBudget(); }
 catch (CacheBudget.AutomaticBudgetUnavailableException ex) { Console.Error.WriteLine(ex.Message + "; " + ex.Selection.Describe()); return 2; }
@@ -1018,11 +1018,13 @@ if (emitPath is not null)
             r.Other is { } o ? new List<ConflictRecord> { new(o.ToString(), "placed-ref", null) } : null));
     foreach (var r in esRows.Where(r => r.Verdict == EmptySpaceVerdict.LeftInEmptySpace))
         conflicts.Add(EmptySpaceOutput.ToConflict(r, PluginName, BaseLabel, CellOf, state: true) with { Kind = $"{EmptySpaceOutput.StateKind}@{r.State}@{esTrigger[r]}" });
+    // Every candidate is counted once: doors and loose things are set aside, and each named reason leaves the unnamed rest.
+    long RouteUnexplained() => tally.RouteUnjudged - tally.RouteCutStand.Values.Sum() - routeNoNav - routeNoGeo - routeSetAside;
     var coverage = new List<CoverageLine>
     {
         new("plugins", paths.Count - unreadable.Count, new Dictionary<string, long> { ["UnreadablePlugin"] = unreadable.Count }),
         new("states", arms.Count, null, null, $"{tally.Changes:N0} changed references"),
-        new("changed references with a box", tally.Changes - tally.NoBox - tally.MarkerPrimitive - tally.MarkerPrimitiveNotSolid
+        new("changed references with a box", tally.Changes - tally.OutsidePopulation - tally.NoBox - tally.MarkerPrimitive - tally.MarkerPrimitiveNotSolid
                                                   - tally.NoBody - tally.NoBodyActivator - tally.NoBodyDoor - tally.EditorMarker
                                                   - tally.Decal - tally.PlacedTrap - ActorStates(tally) - tally.EffectVolume - tally.TypeOutsideRoles - tally.OverSizeCap,
             new Dictionary<string, long> { ["NoBox"] = tally.NoBox, ["MarkerPrimitive"] = tally.MarkerPrimitive,
@@ -1046,7 +1048,7 @@ if (emitPath is not null)
         new("state-overlap placed surface pairs", tally.SurfacePairs.Count,
             tally.SurfaceGaps.Where(g => g.Other != null).GroupBy(g => g.Reason).ToDictionary(g => g.Key, g => g.LongCount()), null,
             $"Visible surfaces only. {ev.UnlocatedSurfaces.Count(p => p.Value != "only editor markers"):N0} placements in the same spaces lacked usable surface bounds. SkyWright could not tell which were nearby."),
-        new("route obstacles", routeMeasured, new Dictionary<string, long> { ["NoNavmesh"] = routeNoNav, ["NoGeometry"] = routeNoGeo, ["Unjudged"] = tally.RouteUnjudged - tally.RouteCutStand.Values.Sum() }.Concat(tally.RouteCutStand.Where(kv => kv.Value > 0).Select(kv => KeyValuePair.Create(kv.Key, (long)kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value), new Dictionary<string, long> { ["DoorOrMovable"] = routeSetAside, ["NeverEntersColumn"] = routeNoCross }),
+        new("route obstacles", tally.RouteAsked - tally.RouteUnjudged - routeNoCross, new Dictionary<string, long> { ["NoNavmesh"] = routeNoNav, ["NoGeometry"] = routeNoGeo, ["Unjudged"] = RouteUnexplained() }.Concat(tally.RouteCutStand.Where(kv => kv.Value > 0).Select(kv => KeyValuePair.Create(kv.Key, (long)kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value), new Dictionary<string, long> { ["DoorOrMovable"] = routeSetAside, ["NeverEntersColumn"] = routeNoCross }),
         new("contact pairs", tally.HostsLeaving + tally.HostsArriving + tally.DepsArriving, new Dictionary<string, long> { ["Unmeasured"] = tally.ContactUnmeasured }, new Dictionary<string, long> { ["ReSupported"] = tally.ReSupported, ["TouchingOnArrival"] = tally.TouchingOnArrival, ["FloatingOnArrival"] = tally.FloatingOnArrival },
             ContactNote(tally)),
     };

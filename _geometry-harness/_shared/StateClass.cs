@@ -218,7 +218,7 @@ public sealed class StateEvaluator
     public IReadOnlyDictionary<FormKey, string> UnlocatedSurfaces => _unread;
 
     public void PrepareSurfaces(IEnumerable<StateArm> arms, Func<FormKey, (TriangleSoup? Soup, string? Why)> geometry,
-        IReadOnlySet<FormKey>? original = null)
+        IReadOnlySet<FormKey>? original = null, Func<FormKey, bool>? measuredShut = null)
     {
         _surfaces.Clear();
         _unread.Clear();
@@ -232,6 +232,8 @@ public sealed class StateEvaluator
             if (!spaces.Contains(pose.Space) && original?.Contains(k) != true) continue;
             var b = Contact.WinnerBase(k);
             var (soup, reason) = geometry(b);
+            if (Index.RefOpenByDefault.Contains(k) && measuredShut?.Invoke(b) == true)
+            { _unread[k] = "the object starts open, and its model is measured shut"; continue; }
             if (soup is not { TriangleCount: > 0 }) { _unread[k] = reason ?? "no complete model surface"; continue; }
             if (pose.Scale == 0 || !float.IsFinite(pose.Scale)) { _unread[k] = "invalid placement scale"; continue; }
             var bounds = SpatialOverlap.ToWorld(SpatialOverlap.SoupBounds(soup), pose.Pos, pose.Rot, pose.Scale);
@@ -540,7 +542,7 @@ public sealed class StateEvaluator
     {
         if (PrimitiveTable is not { } table || !_markerPrimitive.TryGetValue(k, out var m) || !Index.RefPrimitive.TryGetValue(k, out var prim)) return null;
         string? btype = Index.BaseInfo.TryGetValue(m.Base, out var bi) ? bi.Type : null;
-        var facts = new PrimitiveFacts(m.Base.ToString(), btype, null, prim.Type, new Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), m.Pose.Pos, m.Pose.Rot);
+        var facts = new PrimitiveFacts(m.Base.ToString(), btype, null, prim.Type, new Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), m.Pose.Pos, m.Pose.Rot) { BaseDeleted = Index.BaseDeleted.Contains(m.Base) };
         uint? layer = Index.RefCollisionLayer.TryGetValue(k, out var li) ? li : null;
         if (PrimitiveSolidity.ForItemSurface(facts, m.Pose.Scale, layer, Index.CollisionLayers, table) is { } surface)
             return surface;
@@ -571,6 +573,8 @@ public sealed class StateEvaluator
         var facts = arm.Wrap(sx.WinnerFacts, sx.Baseline);
         var memo = new Dictionary<FormKey, EnableResolution>();
         bool InState(FormKey k) => EnableState.Resolve(k, facts, memo).Enabled;
+        // A support is credited only when its chain of switches was read to the end.
+        bool SureInState(FormKey k) => EnableState.Resolve(k, facts, memo) is { Enabled: true, Resolved: true };
         bool InBase(FormKey k) => sx.Baseline(k).Enabled;
         bool Placed(FormKey k) => Index.History.Winning(k) is { Deleted: false } && !Index.IsDeletedNow(k);
         // One gap per item on arrival, or per host/item pair on departure. Keep every
@@ -853,9 +857,15 @@ public sealed class StateEvaluator
                         if (itemSupport && (r0.Relation != ContactRelation.Supported || !Contact.SupportsItem(auth.Contact)))
                         { Lost(d, PhysicalState.Gone, "the invisible collision box is not under the item"); continue; }
                         // The state arm: everything physical and enabled in the state, the departed host excluded.
+                        bool anyUnsure = false;
+                        (Snap, int)? Standing(FormKey k, bool unsure)
+                        {
+                            if (k == key || (_facts[k].Role & (Role.Physical | Role.ItemSupport)) == 0 || !Placed(k) || !InState(k)) return null;
+                            if (!SureInState(k)) { anyUnsure = true; if (!unsure) return null; }
+                            return (Index.History.Winning(k)!.Value, Index.History.Of(k)!.Count - 1);
+                        }
                         var best = Contact.BestContact(d, dsnaps.Count - 1, df.Base, dwin, dbox, _boxes,
-                            k => k != key && (_facts[k].Role & (Role.Physical | Role.ItemSupport)) != 0 && Placed(k) && InState(k) ? (Index.History.Winning(k)!.Value, Index.History.Of(k)!.Count - 1) : null,
-                            (k, _) => Contact.WinnerBase(k), out _, supports: _supports);
+                            k => Standing(k, unsure: false), (k, _) => Contact.WinnerBase(k), out _, supports: _supports);
                         var f1 = f0 with { WinnerMeasured = true, WinnerDistance = best?.Contact.FacingDistance ?? Contact.Reach, WinnerPenetration = best?.Contact.EffectivePenetration ?? 0f,
                                            WinnerContactIsHost = false, WinnerAgainstExtent = best?.AgainstExtent ?? float.NaN };
                         var r = DetectorModel.PlacementContact(f1, Contact.Epsilon, Contact.SupportCos, Contact.AttachCos);
@@ -870,6 +880,17 @@ public sealed class StateEvaluator
                         {
                             tally.IndeterminateContact++; tally.ContactUnmeasured++;
                             Lost(d, PhysicalState.Unmeasured, "what the item touches under this condition could not be classified");
+                            continue;
+                        }
+                        // A spare support whose own switch could not be followed may or may not be there: it repairs nothing and it
+                        // leaves the loss unproved. One that is not touching the item changes nothing.
+                        if (r.Verdict != ContactVerdict.Sunk && anyUnsure
+                            && Contact.BestContact(d, dsnaps.Count - 1, df.Base, dwin, dbox, _boxes, k => Standing(k, unsure: true),
+                                (k, _) => Contact.WinnerBase(k), out _, supports: _supports) is { } spare
+                            && ContactIndex.Touches(spare.Contact.EffectivePenetration, spare.Contact.FacingDistance, Contact.Epsilon))
+                        {
+                            tally.ContactUnmeasured++;
+                            Lost(d, PhysicalState.Unmeasured, "another object may hold the item, but the switch that object depends on could not be read");
                             continue;
                         }
                         // A real replacement above settles the question. An unreadable neighbour can
@@ -957,24 +978,19 @@ public sealed class StateEvaluator
                 else
                 {
                     if (Contact.IsCollisionItem(f.Base) && UncertainSupport(null, key, win.Space, f.Box)) continue;
-                    // Floating on arrival. BestContact looks inside the box band only; the nearest physical thing within the
-                    // contact reach is found here. A row only when that thing was moved or relocated by a plugin after the
-                    // member's placer — the Stranded shape with the flip as the moment it shows; else the absolute floor's
-                    // business (the set shipped floating), tallied.
+                    // Floating on arrival. A row only when a plugin later than the member's own placement moved something the
+                    // member's surface touched where that thing stood before — the Stranded shape with the flip as the moment it
+                    // shows; else the set shipped floating, tallied. Being near a moved object says nothing about having rested on it.
                     tally.FloatingOnArrival++;
-                    FormKey near = FormKey.Null; float nearD = float.PositiveInfinity;
-                    foreach (var (k, kbox, d) in _boxes.Near(win.Space, f.Box, Contact.Reach))
-                        if (k != key && (_facts[k].Role & Role.Physical) != 0 && Placed(k) && InState(k) && d < nearD) { nearD = d; near = k; }
-                    if (!near.IsNull)
+                    if (MovedSupport(key, dsnaps, f, win, k => Placed(k) && InState(k)) is { } near)
                     {
-                        var ns = Index.History.Of(near);
-                        bool moved = ns is { Count: >= 2 } && ns[^1].Plugin > placer && (PlacementHistory.Dist(ns[0].Pos, ns[^1].Pos) > PlacementHistory.MoveThreshold || ns[0].Cell != ns[^1].Cell);
-                        if (moved)
+                            float nearD = best?.Contact.FacingDistance ?? float.NaN;
+                            string stands = $"touches nothing within {Contact.Epsilon:0.#}u in the state; it touched {near} before a later plugin moved that object";
                             rows.Add(new StateRow(arm.Name, root.Key, root.Owner, StateRowKind.Contact, StateVerdict.StateConditional,
-                                $"Stranded on arrival: nothing within {Contact.Epsilon:0.#}u; the nearest thing ({nearD:0.#}u away) was moved by a later plugin",
+                                $"Stranded on arrival: {stands}",
                                 key, true, placer, attacher, f.Base, near, PlacerOf(near), Contact.WinnerBase(near), win.Cell, win.Space, interior, Pop(resp, ResponsibleOf(near)), SameSet(key, near), SameAuthor: resp == ResponsibleOf(near), MemberResponsible: resp, OtherResponsible: ResponsibleOf(near),
                                 ContactVerdict: ContactVerdict.Stranded, Distance: nearD, Penetration: 0f, RawDistance: best?.RawDistance ?? float.NaN, Motion: motion,
-                                Physical: PhysicalState.Holds, PhysicalDetail: $"touches nothing within {Contact.Epsilon:0.#}u in the state (nearest {nearD:0.#}u)"));
+                                Physical: PhysicalState.Holds, PhysicalDetail: stands));
                     }
                 }
                 } finally { if (tm is not null) Lap(ref tm.DependentArriving); }
@@ -983,6 +999,48 @@ public sealed class StateEvaluator
         }
         tally.ElapsedMs += sw.Elapsed.TotalMilliseconds;
         return OnePerPair(rows, tally);
+    }
+
+    // Where the physical references a plugin moved stood before each move: what a stranded member may once have touched.
+    Lazy<BoxHash<(FormKey Key, int Snap)>>? _earlierPlaces;
+    readonly object _earlierGate = new();
+    BoxHash<(FormKey Key, int Snap)> EarlierPlaces()
+    {
+        lock (_earlierGate) _earlierPlaces ??= new(() =>
+        {
+            var hash = new BoxHash<(FormKey, int)>();
+            foreach (var (k, f) in _facts)
+            {
+                if ((f.Role & Role.Physical) == 0 || Index.History.Of(k) is not { Count: >= 2 } snaps) continue;
+                for (int i = 0; i < snaps.Count - 1; i++)
+                {
+                    if (snaps[i].Deleted || !Moved(snaps[i], snaps[^1])) continue;
+                    var box = Contact.WorldBox(Contact.BaseAt(k, snaps[i].Plugin), snaps[i]);
+                    if (!box.IsEmpty && SpatialOverlap.IsFinite(box)) hash.Add(snaps[i].Space, box, (k, i));
+                }
+            }
+            return hash;
+        });
+        return _earlierPlaces.Value;
+    }
+
+    static bool Moved(Snap from, Snap to) => from.Cell != to.Cell || PlacementHistory.Dist(from.Pos, to.Pos) > PlacementHistory.MoveThreshold;
+
+    /// <summary>The object the member's own surface touched at the member's placement, where that object stood before a plugin later than
+    /// the member's placement moved it: the closest such one, or null. Surfaces decide; a box only finds the candidates.</summary>
+    FormKey? MovedSupport(FormKey member, IReadOnlyList<Snap> snaps, (Aabb Box, Role Role, FormKey Base) fact, Snap win, Func<FormKey, bool> there)
+    {
+        FormKey? found = null; float closest = float.PositiveInfinity;
+        foreach (var ((k, i), _, _) in EarlierPlaces().Near(win.Space, fact.Box, Contact.BoxBand))
+        {
+            var ks = Index.History.Of(k)!;
+            // the placement the member's author saw: the last one no later than the member's own
+            if (k == member || ks[i].Plugin > win.Plugin || ks[i + 1].Plugin <= win.Plugin || !there(k)) continue;
+            if (Contact.PairContact(member, snaps.Count - 1, fact.Base, win, k, i, Contact.BaseAt(k, win.Plugin), ks[i]) is not { } was) continue;
+            if (!ContactIndex.Touches(was.Contact.EffectivePenetration, was.Contact.FacingDistance, Contact.Epsilon)) continue;
+            if (was.Contact.FacingDistance < closest || found is null) { closest = was.Contact.FacingDistance; found = k; }
+        }
+        return found;
     }
 
     /// <summary>One row per pair: the host pass and the dependent pass can each write a Sunk row for the same two references in one

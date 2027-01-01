@@ -27,8 +27,10 @@ static class StateRecheck
                 if (parts.Length != 3 || states[parts[1]].Count() != 1)
                     return (PhysicalState.Unmeasured, "the original switch condition is missing or ambiguous in this scan");
                 var arm = states[parts[1]].Single();
-                if (other == null) return (PhysicalState.Unmeasured, "this result does not identify a single pair of objects");
+                if (other == null && parts[0] != "STATE-ROUTE") return (PhysicalState.Unmeasured, "this result does not identify a single pair of objects");
                 var a = FormKey.Factory(member.FormKey);
+                if (other == null)
+                    return (PhysicalState.Unmeasured, "a recheck does not repeat the path measurement, so whether the path is still blocked is unknown");
                 var b = FormKey.Factory(other);
                 if (parts[0] == "STATE-OVERLAP")
                 {
@@ -40,7 +42,9 @@ static class StateRecheck
                 if (parts[0] == "STATE-CONTACT" && (row.Summary.Contains(Disappears, StringComparison.Ordinal)
                                                     || row.Summary.Contains(Leaves, StringComparison.Ordinal)))
                     return evaluator.MeasureLostSupport(arm, a, b);
-                return (PhysicalState.Unmeasured, "this check does not yet repeat the measurement of an item that appears inside or away from another object");
+                return (PhysicalState.Unmeasured, row.Summary.Contains("Stranded on arrival", StringComparison.Ordinal)
+                    ? "a recheck does not repeat this measurement, so whether the item that appears touches something again is unknown"
+                    : "a recheck does not repeat this measurement, so whether the item that appears is still inside the other object is unknown");
             }
         }
         return results;
