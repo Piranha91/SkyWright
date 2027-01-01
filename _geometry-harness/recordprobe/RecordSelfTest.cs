@@ -158,7 +158,7 @@ static class RecordSelfTest
     public static int Run()
     {
         int failed = 0;
-        var all = Cases.Concat(LostEditSelfTest.Cases).Concat(MissingAssetSelfTest.Cases).Concat(RegistrationSelfTest.Cases).ToList();
+        var all = Cases.Concat(LostEditSelfTest.Cases).Concat(MissingAssetSelfTest.Cases).Concat(RegistrationSelfTest.Cases).Concat(RealListSelfTest.Cases).ToList();
         foreach (var (name, check) in all)
         {
             string? why;

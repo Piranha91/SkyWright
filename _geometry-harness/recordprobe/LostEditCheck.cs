@@ -84,12 +84,14 @@ static class LostEditCheck
     }
 
     /// <summary>Each item of each listed list in one copy of a record, read as houseCARL's fields form gives it
-    /// (<c>Items[0]</c>, <c>Items[1].X</c> ...; an element's leaves joined): null when the copy is absent, its read errs or is
-    /// cut short, or a line under a list is a note other than "no such field".</summary>
+    /// (<c>Items[0]</c>, <c>Items[1].X</c> ...; an element's leaves joined). The list's own line carries its item count in a
+    /// note (<c>[list: 2 item(s)]</c>), which is no fault. Null when the copy is absent, its read errs or is cut short, a line
+    /// under a list is any other note than "no such field", or the items read are not the count the list states.</summary>
     internal static Dictionary<string, List<string>>? ItemsOf(JsonElement rec, IReadOnlyCollection<string> lists)
     {
         if (S(rec, "error") is not null || !rec.TryGetProperty("fields", out var fs) || fs.ValueKind != JsonValueKind.Array) return null;
         var byList = lists.ToDictionary(l => l, _ => new SortedDictionary<int, List<string>>(), StringComparer.Ordinal);
+        var stated = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var f in fs.EnumerateArray())
         {
             string path = S(f, "path") ?? "";
@@ -97,16 +99,23 @@ static class LostEditCheck
             string top = RecordDelta.Top(path);
             if (!byList.TryGetValue(top, out var els)) continue;
             string? value = S(f, "value"), note = S(f, "note");
-            if (value is null && !ReadEngine.IsNoSuchFieldNote(note)) return null;   // a fault or a field not compared: not read in full
-            if (path.Length == top.Length || value is null) continue;               // the list's own summary line
+            if (path.Length == top.Length && value is null && ListCount(note) is { } count) { stated[top] = count; continue; }
+            if (value is null && ReadEngine.IsNoSuchFieldNote(note)) { stated.TryAdd(top, 0); continue; }
+            if (value is null || path.Length == top.Length) return null;             // a fault, or a list not read as a list: not read in full
             int rb = path.IndexOf(']', top.Length + 1);
             if (path[top.Length] != '[' || rb < 0 || !int.TryParse(path.AsSpan(top.Length + 1, rb - top.Length - 1), out int idx)) continue;
             string rel = path[(rb + 1)..].TrimStart('.');
             if (!els.TryGetValue(idx, out var parts)) els[idx] = parts = new();
             parts.Add(rel.Length == 0 ? value : $"{rel}={value}");
         }
+        if (byList.Any(kv => !stated.TryGetValue(kv.Key, out int n) || !kv.Value.Keys.SequenceEqual(Enumerable.Range(0, n)))) return null;
         return byList.ToDictionary(kv => kv.Key, kv => kv.Value.Values.Select(p => string.Join("; ", p.OrderBy(x => x, StringComparer.Ordinal))).ToList(), StringComparer.Ordinal);
     }
+
+    /// <summary>The item count in the note houseCARL puts on a list's own line, or null for any other note.</summary>
+    static int? ListCount(string? note) =>
+        note is not null && System.Text.RegularExpressions.Regex.Match(note, @"^\[list: ([0-9]+) item\(s\)\]$") is { Success: true } m
+        && int.TryParse(m.Groups[1].ValueSpan, out int n) ? n : null;
 
     public static CheckResult Run(RecordContext ctx, Part part, out List<JsonElement> matches)
     {

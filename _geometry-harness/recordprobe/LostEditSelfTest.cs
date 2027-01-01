@@ -85,7 +85,7 @@ static class LostEditSelfTest
         {
             if (!Items.TryGetValue((source, r.FormId), out var items))
                 return new Dictionary<string, object?> { ["formid"] = r.FormId, ["error"] = $"source: '{source}' has no version of {r.FormId}." };
-            var fields = new List<Dictionary<string, object?>> { new() { ["path"] = "Items", ["value"] = $"[{items.Length} item(s)]" } };
+            var fields = new List<Dictionary<string, object?>> { new() { ["path"] = "Items", ["note"] = $"[list: {items.Length} item(s)]" } };
             for (int i = 0; i < items.Length; i++)
                 fields.Add(ItemNote.Contains((source, r.FormId)) && i == 0 ? new() { ["path"] = $"Items[{i}]", ["note"] = "UNREADABLE (a fault reading the link)" }
                                                                           : new() { ["path"] = $"Items[{i}]", ["value"] = items[i] });
