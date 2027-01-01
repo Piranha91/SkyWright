@@ -126,6 +126,7 @@ public static class OrderSweep
         if (other == null) return $"{kind}|{formKey}|{a}";
         other = PyText.Lower(other);
         if (part != null) return $"{kind}|{formKey}|{other}|{PyText.Str(part)}";
+        if (kind is "door-pair" or "door-arrival-point") return $"{kind}|{formKey}|{other}";   // each direction of a passage is its own row
         return PyOrder.CompareCodePoints(formKey, other) <= 0 ? $"{kind}|{formKey}|{other}" : $"{kind}|{other}|{formKey}";
     }
 

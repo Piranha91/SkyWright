@@ -200,6 +200,8 @@ def row_identity(kind: str, form_key: str, other: str | None, a: str, part: int 
         return f"{kind}|{form_key}|{a}"
     if part is not None:
         return f"{kind}|{form_key}|{other}|{part}"
+    if kind in ("door-pair", "door-arrival-point"):   # each direction of a passage is its own row
+        return f"{kind}|{form_key}|{other}"
     return f"{kind}|{form_key}|{other}" if form_key <= other else f"{kind}|{other}|{form_key}"
 
 

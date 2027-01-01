@@ -14,6 +14,26 @@
  "rowIdentity": [
   {
    "args": [
+    "DOOR-PAIR",
+    "000802:B.esp",
+    "000801:A.esp",
+    "B.esp",
+    null
+   ],
+   "want": "door-pair|000802:b.esp|000801:a.esp"
+  },
+  {
+   "args": [
+    "DOOR-ARRIVAL-POINT",
+    "000802:B.esp",
+    "000801:A.esp",
+    "B.esp",
+    null
+   ],
+   "want": "door-arrival-point|000802:b.esp|000801:a.esp"
+  },
+  {
+   "args": [
     "NAV-EDGE",
     "000801:Target.esp",
     null,
