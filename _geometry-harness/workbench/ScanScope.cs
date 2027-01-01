@@ -131,8 +131,11 @@ internal sealed class ScanScope
         // only when it is about the mod (B3)
         if (!about) return RowScope.NotAboutMod;
         if (notTested) return RowScope.NotTested;
-        return Outside(ps).Count > 0 ? RowScope.Conflict : secondPartyUnknown ? RowScope.Unsorted : RowScope.Own;
+        return Standing(Outside(ps), secondPartyUnknown);
     }
+
+    static RowScope Standing(IReadOnlyList<string> outside, bool secondPartyUnknown) =>
+        outside.Count > 0 ? RowScope.Conflict : secondPartyUnknown ? RowScope.Unsorted : RowScope.Own;
 
     /// <summary>W1i (rule 2): a row's parties outside the trusted set, as plugin (or mod folder) names, each once, in the order
     /// the row names them: what makes a row about the mod a conflict with the load order (<see cref="Of(IEnumerable{string?}, bool?, bool, bool)"/>).</summary>
@@ -194,7 +197,17 @@ internal sealed class ScanScope
     /// <summary>Where an Other issues row stands: its parties as <see cref="Parties(FindingRow)"/> names them; a row the
     /// check could not judge (<see cref="FindingRow.NotJudged"/>, or a statement that part of what it reads went unread) is
     /// not tested.</summary>
-    internal RowScope Of(FindingRow r) => Of(Parties(r), r.NewOnArm, NotTested(r), r.SecondPartyUnknown);
+    internal RowScope Of(FindingRow r) =>
+        Of(Parties(r), r.NewOnArm, NotTested(r), r.SecondPartyUnknown) is var s && s is RowScope.NotAboutMod or RowScope.NotTested ? s
+            : Standing(Outside(r), r.SecondPartyUnknown);
+
+    /// <summary>An Other issues row's parties outside the checked mod (<see cref="Outside(IEnumerable{string?})"/>). The record
+    /// check lists a lost edit only when the winner was not made with the loser, so a side of one that is not ticked is
+    /// another mod's even when a different ticked mod has it as a master: an unofficial patch's edit that a ticked room mod
+    /// undoes is a clash, whether or not the town mod ticked beside it was made with that patch.</summary>
+    internal IReadOnlyList<string> Outside(FindingRow r) =>
+        (r.Kind != "LOST-EDIT" ? [] : new[] { r.A, r.B }.Where(p => !string.IsNullOrWhiteSpace(p) && !Ticked(p)).Select(PluginOf))
+            .Concat(Outside(Parties(r))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>A placed-object row's parties: its two sides and its two objects' plugins (a mesh row's mod folder is its side).</summary>
     internal static IEnumerable<string?> Parties(ConflictRow r) => new[] { r.A, r.B, r.RefKey, r.OtherKey, r.Mesh?.Folder };

@@ -29,12 +29,29 @@ public sealed class LostEditRowsTests
         Assert.Equal($"{Wall}#Base#Town.esp", row.OtherKey);   // kept for comparing scans
         var both = Ticked("Town.esp", "Rooms.esp");
         Assert.Equal(RowScope.Own, both.Of(row));
-        Assert.Empty(both.Outside(ScanScope.Parties(row)));
+        Assert.Empty(both.Outside(row));
         Assert.True(ScanScope.Listed(both.Of(row), ReportMode.Everything));
         Assert.False(ScanScope.Listed(both.Of(row), ReportMode.LoadOrder));
         var one = Ticked("Rooms.esp");
         Assert.Equal(RowScope.Conflict, one.Of(row));
-        Assert.Equal(["Town.esp"], one.Outside(ScanScope.Parties(row)));
+        Assert.Equal(["Town.esp"], one.Outside(row));
+    }
+
+    [Theory]
+    [InlineData(LostEditRule.FieldsCheck)]
+    [InlineData(LostEditRule.CellsCheck)]
+    [InlineData("records.registration-and-dialogue")]
+    public void A_patch_only_the_other_ticked_mod_was_made_with_is_still_outside(string check)
+    {
+        // Town.esp was made with Patch.esp; Rooms.esp was not, and undoes an edit of Patch.esp
+        var ticked = new ScanScope(["Town.esp", "Rooms.esp"], p => p switch { "Skyrim.esm" => [], "Town.esp" => ["Skyrim.esm", "Patch.esp"], _ => ["Skyrim.esm"] });
+        var patch = Assert.Single(Rows(check, Edit("Base", "0A:X", "0B:X", "0B:X", a: "Patch.esp")));
+        Assert.Equal(["Patch.esp"], ticked.Outside(patch));
+        Assert.Equal(RowScope.Conflict, ticked.Of(patch));
+        Assert.Equal(RowScope.NotAboutMod, ticked.Of(Assert.Single(Rows(check, Edit("Base", "1", "2", "2", a: "Patch.esp", b: "Other.esp"))) with { NewOnArm = false }));
+        // another kind of row keeps the pooled masters: a mod's own master is not a clash by itself
+        Assert.Equal(RowScope.Own, ticked.Of(patch with { Kind = "CUT" }));
+        Assert.Equal(RowScope.Own, ticked.Of(Assert.Single(Rows(check, Edit("Base", "1", "2", "2")))));
     }
 
     [Fact]

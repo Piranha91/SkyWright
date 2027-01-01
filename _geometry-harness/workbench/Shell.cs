@@ -256,16 +256,20 @@ internal static class Shell
     /// stamped by) which <paramref name="line"/> does not already name: " · clashes with Third.esp", put right after what the
     /// line names (before " · also after a switch" or " · appears with …"); nothing for any other line, or when the line names
     /// them all.</summary>
-    internal static string ClashWith(RowScope standing, IEnumerable<string?> parties, string line)
+    internal static string ClashWith(RowScope standing, IEnumerable<string?> parties, string line) =>
+        Bundle?.Scope is not { } scope ? "" : ClashWithWords(standing, scope.Outside(parties), line);
+
+    static string ClashWithWords(RowScope standing, IReadOnlyList<string> outside, string line)
     {
-        if (standing != RowScope.Conflict || Bundle?.Scope is not { } scope) return "";
-        var unnamed = scope.Outside(parties).Where(p => !Names(line, p)).ToList();
+        if (standing != RowScope.Conflict) return "";
+        var unnamed = outside.Where(p => !Names(line, p)).ToList();
         return unnamed.Count == 0 ? "" : " · clashes with " + (unnamed.Count == 1 ? unnamed[0] : string.Join(", ", unnamed.Take(unnamed.Count - 1)) + " and " + unnamed[^1]);
     }
 
     /// <summary>RW1i-4: <see cref="ClashWith(RowScope, IEnumerable{string?}, string)"/> for an other issue, the one call both
     /// tabs that draw it make (In the world through <see cref="ReviewList.Items"/>, Other issues through <see cref="FindingItem"/>).</summary>
-    internal static string ClashWith(RankedFinding f, string line) => ClashWith(f.Row.Standing, ScanScope.Parties(f.Row), line);
+    internal static string ClashWith(RankedFinding f, string line) =>
+        Bundle?.Scope is not { } scope ? "" : ClashWithWords(f.Row.Standing, scope.Outside(f.Row), line);
 
     /// <summary>Whether a line names a plugin (or mod folder): its name, not as part of a longer name.</summary>
     static bool Names(string line, string name) =>
