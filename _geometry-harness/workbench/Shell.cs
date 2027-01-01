@@ -220,10 +220,14 @@ internal static class Shell
     internal static string NotComparedLine(int n) =>
         $"{n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} more row(s) could not be compared with your load order without the mods";
 
+    /// <summary>How many things those rows stand for: a lighting row can hold several lights of one place and reason
+    /// (<see cref="LightRows"/>), so the line, its "?" and the saved state count the lights, never the rows.</summary>
+    internal static int NotComparedCount(IEnumerable<ConflictRow> rows) => rows.Sum(r => r.Light?.Lights ?? 1);
+
     internal static string NotComparedWhy(IReadOnlyList<ConflictRow> rows) =>
         "They name no plugin of the mods you checked, and this scan cannot tell whether your load order without the mods has them too, "
         + "so they are not listed or counted. " + string.Join("; ", rows.GroupBy(r => (r.CheckId, r.NotComparedWhy))
-            .Select(g => $"{ProbeNames.Of(g.Key.CheckId)} ({g.Count()}): {g.Key.NotComparedWhy}")) + ".";
+            .Select(g => $"{ProbeNames.Of(g.Key.CheckId)} ({NotComparedCount(g)}): {g.Key.NotComparedWhy}")) + ".";
 
     /// <summary>W1c (Codex Q7, rule 1b): whose plugins an other plugins' clash is between, by the mod folder the scan's own record
     /// says provides each of its two plugins: " · within U" for one mod, " · between V1 and V2" for two; nothing when the
@@ -315,7 +319,7 @@ internal static class Shell
         var unknown = NotCompared();
         if (unknown.Count == 0) return;
         var said = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        said.Inlines.Add(new System.Windows.Documents.Run(NotComparedLine(unknown.Sum(r => r.Light?.Lights ?? 1))));
+        said.Inlines.Add(new System.Windows.Documents.Run(NotComparedLine(NotComparedCount(unknown))));
         said.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(NotComparedWhy(unknown))) { BaselineAlignment = BaselineAlignment.Center });
         ConflictList.Items.Add(new ListBoxItem { Content = said, Foreground = Brushes.DarkGray, Tag = "not compared", Focusable = false });
     }
@@ -1906,7 +1910,7 @@ internal static class Shell
             // RW1-4: the box's words and the other plugins' clashes it lists last (none while it is off)
             box = AllRowsLine(ShowAll && Bundle is not null, others.Count, othersHidden),
             others = others.Select(e => new { rank = e.Row.Rank, identity = e.Row.Row.Identity, check = e.Row.Row.CheckId, a = e.Row.Row.A, b = e.Row.Row.B, cell = e.Row.Row.Cell }).ToList(),
-            notCompared = unknown.Count, notComparedWhy = unknown.Count == 0 ? null : NotComparedWhy(unknown),
+            notCompared = NotComparedCount(unknown), notComparedWhy = unknown.Count == 0 ? null : NotComparedWhy(unknown),
             rows = Visible.Select(r => new
             {
                 rank = r.Rank, identity = r.Row.Identity, check = r.Row.CheckId, kind = r.Row.Kind, a = r.Row.A, b = r.Row.B,

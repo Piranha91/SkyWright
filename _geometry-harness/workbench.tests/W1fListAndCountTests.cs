@@ -415,6 +415,10 @@ public sealed class W1fListAndCountTests
                     {
                         Assert.True(st.GetProperty("notCompared").GetInt32() == s.NotComparedDrawn,
                             $"{surface} says {st.GetProperty("notCompared").GetInt32()} not compared, the screen {s.NotComparedDrawn}: {where}");
+                        // the "?" beside that count gives each check's own number: they add up to it
+                        if (st.GetProperty("notComparedWhy").GetString() is { } why)
+                            Assert.True(System.Text.RegularExpressions.Regex.Matches(why, @"\((\d+)\): ").Sum(m => int.Parse(m.Groups[1].Value)) == s.NotComparedDrawn,
+                                $"{surface}'s \"?\" does not add up to the {s.NotComparedDrawn} drawn: {why}: {where}");
                         var stOthers = st.GetProperty("others").EnumerateArray().Select(o => "row " + o.GetProperty("identity").GetString()).ToList();
                         Assert.True(stOthers.SequenceEqual(s.Others), $"{surface} lists other plugins' rows {string.Join("; ", stOthers)}, the screen {string.Join("; ", s.Others)}: {where}");
                         Assert.True(st.GetProperty("found").GetInt32() == s.N && st.GetProperty("listedHere").GetInt32() == drawn.Count,
