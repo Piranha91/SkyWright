@@ -96,6 +96,20 @@ public sealed class FindingsBundle : IDisposable
         File.WriteAllText(Verify, v.ToJsonString());
     }
 
+    /// <summary>Adds a check the plan then lists, with one accepted result on <paramref name="arm"/>.</summary>
+    internal void Add(string check, string arm, ConflictFile file, bool placed = false)
+    {
+        var plan = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "plan.json")))!;
+        if (!plan["checks"]!.AsArray().Any(c => (string)c!["checkId"]! == check))
+            plan["checks"]!.AsArray().Add(new JsonObject { ["checkId"] = check, ["evidence"] = new JsonObject { ["strength"] = "calibrated-inference" } });
+        File.WriteAllText(Path.Combine(Dir, "plan.json"), plan.ToJsonString());
+        int had = _outputs.Count;
+        Receipt($"{check}__{arm}" + (placed ? "__arm" : ""), check, "conflict-file", $"outputs/{check}/{arm}.json", file, "conflict-file");
+        var v = JsonNode.Parse(File.ReadAllText(Verify))!;
+        v["receiptOutputs"]!.AsArray().Add(_outputs[had]!.DeepClone());
+        File.WriteAllText(Verify, v.ToJsonString());
+    }
+
     /// <param name="variant">full; findingsOnly (no overlap rows); unclickable (navmesh and water rows only, and no
     /// names, so no row opens the viewer); clean (every receipt accepted, no row anywhere).</param>
     /// <param name="manual">a manual run's plan (its review arm named), whose bundle leaves out the rows the baseline has too;

@@ -442,6 +442,7 @@ internal static class Shell
         $"{r.Row.Kind}  {r.Row.A} / {r.Row.B}{(r.Row.Mesh is not null ? " (its mesh)" : "")}  ref {r.Row.RefKey}{(r.Row.RefBaseEditorId is { } e ? " " + e : "")}"
         + $"  [physical {r.PhysicalLabel}; check's evidence grade {r.EvidenceLabel}; {r.NewLabel}; severity {r.Severity} ({r.SeverityLabel})]"
         + (r.Row.MeshSentence is { } ms ? "\n      " + ms : "")
+        + (r.Row.QuestNote is { } qn ? "\n      " + qn : "")
         + string.Concat(r.Row.History.Select(x => "\n      " + x.Detail))
         + (DoorWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } dw ? "\n      " + dw : "");
 

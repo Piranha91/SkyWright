@@ -392,6 +392,9 @@ internal static class FindingWords
         "NoThroughRoute" => "No through route here",
         "OVERLAP" => "Overlap",
         "CONTACT" => "Floating",
+        "SPLIT" => "Quest's characters or objects moved apart",
+        QuestObjectRows.LeftKind => "Object of a quest objective left behind",
+        "QUEST-TARGET-DELETED" => "Quest's object deleted",
         "DOOR-PAIR" => "Door no longer leads back",
         "DOOR-ARRIVAL-POINT" => "Arrival point left behind by a moved door",
         // the rows that name no place (FindingReaders' notes), whose own codes are internal words

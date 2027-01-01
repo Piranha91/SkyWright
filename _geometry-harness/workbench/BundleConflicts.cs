@@ -42,6 +42,8 @@ internal sealed record ConflictRow(
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
     internal LightDetail? Light { get; init; }
     internal FindingRow? SwitchFinding { get; init; }
+    /// <summary>On a floating object that a quest objective points at: the quest check's own sentence (<see cref="QuestObjectRows.Join"/>).</summary>
+    internal string? QuestNote { get; init; }
     internal OcclusionWitness? Occlusion { get; init; }
     internal IReadOnlyList<OcclusionWitness> ObserverViews { get; init; } = [];
     /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(ConflictRow)"/>), stamped as the bundle
@@ -659,6 +661,7 @@ internal sealed class BundleConflicts
         var access = accessPlanned ? AccessRows.ReadBundle(dir, accessSaid) : null;
         var contacts = new Dictionary<string, CoverageLine?>(StringComparer.OrdinalIgnoreCase);
         var surfaces = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        CoverageLine? questPairs = null;
         var findings = new List<FindingRow>(lightCounted);
         foreach (var c in plan.GetProperty("checks").EnumerateArray())
         {
@@ -693,6 +696,8 @@ internal sealed class BundleConflicts
                         if (!checkLines.TryGetValue(check, out var shown)) checkLines[check] = shown = [];
                         if (!shown.Contains(said.Note!)) shown.Add(said.Note!);
                     }
+                    if (check == QuestObjectRows.CheckId)
+                        questPairs = file.Coverage?.FirstOrDefault(line => line.Population == QuestObjectRows.PairsPopulation);
                     config ??= file.Configuration;
                     if (baseFile is { } bf) rowsWithout = DifferentialRows.Of(PlacementEvidence.Project(ConflictIo.Read(bf)));
                     // a switch-on row says whether its switch is on when a game starts and what flips it: the census of the same arm
@@ -735,6 +740,7 @@ internal sealed class BundleConflicts
         }
         // Only group after comparison. A pre-existing contact and a new one have different owners.
         findings = LostEditWords.Group(SwitchWords.GroupContacts(findings));
+        (rows, findings, int questJoined) = QuestObjectRows.Join(rows, findings);
         IEnumerable<PlacementEvidence> Linked(ConflictRow row)
         {
             if (!orders.TryGetValue(row.CheckId, out var order) || order is null) yield break;
@@ -792,6 +798,7 @@ internal sealed class BundleConflicts
                 else foreach (var (path, surfaceLine) in surfaces)
                     lines.Add($"{Path.GetFileName(path)} — {surfaceLine}");
             }
+            if (state == "ran" && check == QuestObjectRows.CheckId) lines.AddRange(QuestObjectRows.Lines(questPairs, questJoined));
             if (AccessRows.IsAccessCheck(check))
             {
                 // its count and its words are the joined file's (Access), never a number of rows

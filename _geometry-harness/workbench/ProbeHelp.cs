@@ -202,15 +202,17 @@ internal static class ProbeHelp
             """),
 
         ["functional.quest-alias-split"] = new(
-            "Looks for quest characters or objects moved apart when a scene or daily routine expects them together.",
+            "Looks for a quest's characters or objects that another mod moved apart or deleted.",
             """
-            A quest refers to its characters and objects through named roles, and the quest marker follows whoever fills a role, so moving one character on their own breaks nothing. What can break is an arrangement: two characters who share a scene, or a character whose routine sends them to another of the quest's objects.
+            A quest refers to its characters and objects through named roles, and its marker follows whoever fills a role, so moving one on its own breaks nothing. What can break is an arrangement: two characters who share a scene, or a character whose quest routine targets another role.
 
-            For each quest, the check finds those pairs the quest itself states. It works out where each one was when the quest was written, meaning the last position set by the quest's own plugin or its masters, and where each one stands in your load order. A pair counts as together if they were in the same area within 600 units (about eight and a half metres) of each other. It counts as split if they are now in different areas, or have been drawn well apart: more than 600 units and more than three times as far apart as they started.
+            For each pair, the check takes the positions set by the plugin that last changed the quest's roles (or by its masters) and compares them with your load order. A pair counts as split if the two stood in the same interior or outdoor world within 600 units (about eight and a half metres) and are now in different areas, or are more than 600 units and more than three times as far apart.
 
-            Characters walk around, so it also reads their daily routines. A character is judged only when their routine keeps them within a set distance of where they were placed, and a pair stays a split only if the areas the two can wander in no longer meet. Characters whose routines take them elsewhere are left out.
+            Characters walk around, so a character is judged only when their routines keep them near where they were placed. A routine that names a role only as the place to go is not read as a pair.
 
-            It does not test whether the scene still plays out in the game.
+            It also lists a quest's object that another mod deletes, and an object a quest objective points at that stayed behind when another object of the quest was moved away. Nothing it reads says those two must be together, so look at whether the object still makes sense there.
+
+            Many roles are filled only while you play, so the check says how many pairs it could not assess and why. It does not test whether the scene still plays out in the game.
             """),
 
         ["state.switch-census"] = new(
