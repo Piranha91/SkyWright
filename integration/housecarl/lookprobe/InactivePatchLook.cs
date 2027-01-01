@@ -15,12 +15,9 @@ public static class InactivePatchLook
 {
     public const string Shape = "inactivePatch";
 
-    static readonly HashSet<string> BaseGame = new(StringComparer.OrdinalIgnoreCase)
-    { "Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm", "SkyrimVR.esm", "_ResourcePack.esl" };
-
-    /// <summary>A master that is game content, not a mod: the base game's files and Creation Club plugins (named "cc…"),
-    /// whichever folder supplies them (a cleaned-masters mod, a Creation Club folder). The rule PluginKinds.IsBethesda uses.</summary>
-    public static bool IsGameContent(string plugin) => BaseGame.Contains(plugin) || plugin.StartsWith("cc", StringComparison.OrdinalIgnoreCase);
+    /// <summary>A master that is game content, not a mod: the base game's files and Creation Club plugins ,
+    /// whichever folder supplies them (a cleaned-masters mod, a Creation Club folder). BaseGamePlugins owns the names.</summary>
+    public static bool IsGameContent(string plugin) => HarnessShared.BaseGamePlugins.IsBaseGame(plugin) || HarnessShared.BaseGamePlugins.IsCreationClub(plugin);
 
     /// <summary><paramref name="activeProvider"/>: every loaded plugin → the mod folder that supplies it, null for base
     /// (the base masters and anything in the game's Data). <paramref name="onDisk"/>: every plugin filename found on
@@ -52,7 +49,7 @@ public static class InactivePatchLook
 
             // Every master is named, game content included, so the person sees what the patch is for.
             string Label(string m) => IsGameContent(m)
-                ? (m.StartsWith("cc", StringComparison.OrdinalIgnoreCase) ? "Creation Club" : "base game")
+                ? (HarnessShared.BaseGamePlugins.IsCreationClub(m) ? "Creation Club" : "base game")
                 : activeProvider[m] ?? "the game's Data";
             var shown = p.Masters.GroupBy(Label, StringComparer.OrdinalIgnoreCase)
                                  .Select(g => $"{string.Join(", ", g)} ({g.Key})").ToList();

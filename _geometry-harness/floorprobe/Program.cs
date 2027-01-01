@@ -29,7 +29,7 @@ var loadorder = File.ReadAllLines(Path.Combine(profileDir, "loadorder.txt"))
 
 bool IsBare(string name) =>
     ErrorCheck.IsBaseMaster(name)
-    || name.StartsWith("cc", StringComparison.OrdinalIgnoreCase)
+    || HarnessShared.BaseGamePlugins.IsCreationClub(name)
     || name.Equals("_ResourcePack.esl", StringComparison.OrdinalIgnoreCase);
 
 string? Resolve(string name)

@@ -38,7 +38,7 @@ static class TerrainReview
         tci.SlowNote = line => Console.WriteLine($"   ... {line} (at {sw.Elapsed.TotalSeconds:0}s)");
         string Name(int p) => pluginName(p);
         bool Beth(int p) => PluginKinds.IsBethesda(Name(p));
-        bool Cc(int p) => Name(p).StartsWith("cc", StringComparison.OrdinalIgnoreCase);
+        bool Cc(int p) => BaseGamePlugins.IsCreationClub(Name(p));
         static float Pct(long a, long b) => b == 0 ? 0f : 100f * a / b;
 
         // ---- 1. LAND plumbing ----------------------------------------------------------------------------------------------
