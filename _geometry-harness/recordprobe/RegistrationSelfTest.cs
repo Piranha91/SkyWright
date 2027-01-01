@@ -197,6 +197,35 @@ static class RegistrationSelfTest
             return Expect(r, [("Base.esp", "Other.esp", "Items")], [(RecordClashRule.NotSelected, 1)])
                    ?? (Value(r, 0, "item") is null ? null : $"the instrument's row names the item {Value(r, 0, "item")}");
         }),
+        ("RG15 a form list that still holds copies says how many: one more copy added and lost is not 'not in the list'", () =>
+        {
+            var fx = List("Other.esp", new[] { A, B, B }, new[] { A, B, Y }, new[] { $"Items: 3 vs Skyrim.esm 2 item(s) — only here: [2] {B}" },
+                new[] { $"Items: 3 vs Other.esp 3 item(s), contents differ — only here: [2] {B}; only in Other.esp: [2] {Y}" }, "Base.esp");
+            var r = Run(fx);
+            if (r.Rows.Count != 1) return $"{r.Rows.Count} rows";
+            string s = r.Rows[0].Summary;
+            return s.Contains("2 copies") && s.Contains("the list holds 1 copy in game") && !s.Contains("not in the list") && OneSentence(s)
+                && r.Rows[0].Necessary[0].Values!["winner"] == $"{B} (1 copy)" ? null : s;
+        }),
+        ("RG16 an item lost under a selected mod's list is found when a third plugin copies that list, or copies it and adds its own item", () =>
+        {
+            foreach (string[] last in new[] { new[] { A, B, Y }, new[] { A, B, Y, "000A03:Patch.esp" } })
+            {
+                var fx = Added("Other.esp", "Mid.esp");
+                fx.Order = [LostEditSelfTest.P("Skyrim.esm", null, false), LostEditSelfTest.P("Base.esp", "Base Mod", false, "Skyrim.esm"),
+                            LostEditSelfTest.P("Mid.esp", "Mid Mod", true, "Skyrim.esm"), LostEditSelfTest.P("Other.esp", "Other Mod", false, "Skyrim.esm", "Mid.esp")];
+                string[] toOther = last.Length == 3 ? [] : [$"Items: 3 vs Other.esp 4 item(s) — only in Other.esp: [3] {last[3]}"];
+                fx.Recs[0] = fx.Recs[0] with { Touchers = ["Skyrim.esm", "Base.esp", "Mid.esp", "Other.esp"], VsWinner = new() { ["Base.esp"] = fx.Recs[0].VsWinner["Base.esp"], ["Mid.esp"] = toOther } };
+                fx.Auth[("Mid.esp", "Skyrim.esm", FL)] = [$"Items: 3 vs Skyrim.esm 2 item(s) — only here: [2] {Y}"];
+                fx.Auth[("Other.esp", "Skyrim.esm", FL)] = [$"Items: {last.Length} vs Skyrim.esm 2 item(s) — only here: [2] {Y}"];
+                fx.Auth[("Other.esp", "Mid.esp", FL)] = last.Length == 3 ? [] : [$"Items: 4 vs Mid.esp 3 item(s) — only here: [3] {last[3]}"];
+                fx.Items[("Mid.esp", FL)] = [A, B, Y]; fx.Items[("Other.esp", FL)] = last;
+                var r = Run(fx);
+                if (!r.Rows.Any(c => c.A == "Base.esp" && c.B == "Mid.esp" && c.Summary.Contains("carried by Other.esp")))
+                    return $"{last.Length} items: rows {string.Join(" | ", r.Rows.Select(c => c.Summary))}";
+            }
+            return null;
+        }),
     };
 
     /// <summary>RG1's emit, for runcontrol's self-test: one item lost between two mods.</summary>

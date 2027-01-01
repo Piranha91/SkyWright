@@ -60,7 +60,8 @@ static class SelfTestMissingAssets
                 var cov = Py.L(emit["Coverage"]).Select(Py.D).ToList();
                 if (rows.Count != 1 || Py.S(rows[0]["Kind"]) != "MISSING-ASSET" || Py.S(rows[0]["A"]) != "Base.esp" || Py.S(rows[0]["B"]) != "Other Mod")
                     return $"{rows.Count} row(s), not the one MISSING-ASSET row Base.esp / Other Mod";
-                if (!(cov.Count == 1 && (long)PyValue.Int(cov[0]["Judged"]) == 1)) return "the coverage does not judge exactly the one file";
+                var files = cov.Where(c => Py.S(c["Population"]).StartsWith("files a plugin's winning records", StringComparison.Ordinal)).ToList();
+                if (!(files.Count == 1 && (long)PyValue.Int(files[0]["Judged"]) == 1)) return "the coverage does not judge exactly the one file";
                 return Validator.NothingAssessed(Validator.CoverageLines(emit)) is { } refused ? "the validator refuses it: " + refused : null;
             }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }

@@ -67,6 +67,7 @@ static class RecordSelfTest
     // the cross-mod case: a patch in its own mod uses a record its target mod's installed plugin no longer has
     static List<OrderPlugin> CrossOrder(bool patchSelected, bool baseSelected) => Order(("Skyrim.esm", InData("Skyrim.esm"), false),
         ("Base.esp", InMod("Base Mod", "Base.esp"), baseSelected), ("Patch.esp", InMod("Patch Mod", "Patch.esp"), patchSelected));
+    static Func<IReadOnlyCollection<string>, IReadOnlyDictionary<string, string?>> Wins(string? plugin) => ids => ids.ToDictionary(i => i, _ => plugin);
     static string CrossAnswer() => Answer(("Patch.esp", new[] { ("000D62:Patch.esp", "000801:Base.esp") }));
 
     public static readonly (string Name, Func<string?> Check)[] Cases =
@@ -128,6 +129,19 @@ static class RecordSelfTest
                 return "a sweep of 1 of 2 plugins, the other unexplained, gave a result";
             }
             catch (CheckRefused ex) { return OneSentence(ex.Message) ? null : "not one sentence: " + ex.Message; }
+        }),
+        ("KD16 a link only an overridden copy still has is 0 rows: the game uses the copy a later patch corrected", () =>
+            Expect(DanglingCheck.Judge(CrossAnswer(), CrossOrder(true, true), Wins("Fix.esp")), [], (RecordClashRule.LinkReplaced, 1))),
+        ("KD17 a link the winning copy carries on is 1 row, for the plugin that made it, whoever wins and however many copy it", () =>
+        {
+            var both = Answer(("Patch.esp", [("000D62:Patch.esp", "000801:Base.esp")]), ("Copy.esp", [("000D62:Patch.esp", "000801:Base.esp")]));
+            var order = CrossOrder(true, false).Append(new OrderPlugin("Copy.esp", "folder:Copy Mod", false, false)).ToList();
+            return Expect(DanglingCheck.Judge(both.Replace("\"scanned_plugins\":3", "\"scanned_plugins\":4"), order, Wins("Copy.esp")), [("Patch.esp", "Base.esp")], (RecordClashRule.NotSelected, 1));
+        }),
+        ("KD18 a record whose winning copy is not known is not judged, never a clean result", () =>
+        {
+            var r = DanglingCheck.Judge(CrossAnswer(), CrossOrder(true, true), Wins(null));
+            return r.Rows.Count == 0 && r.Coverage[0].Unjudgeable?.GetValueOrDefault(DanglingCheck.WinnerUnread) == 1 ? null : Counts(r);
         }),
         ("KD13 the row says it in a modder's words: the plugins and their mods, no internal terms, one sentence", () =>
         {

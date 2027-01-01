@@ -35,6 +35,9 @@ public static class RecordClashRule
     public const string SameMod = "points into another plugin of its own mod: one mod's own defect";
     public const string NotLoaded = "points into a plugin that is not in the load order: the masters check's";
 
+    public const string LinkReplaced = "a link of a copy a later plugin replaced: the copy the game uses does not have it";
+    public const string LinkRepeated = "the same link in another plugin's copy of the record, listed once";
+
     /// <summary>The mod a plugin belongs to: "folder:&lt;name&gt;" for a plugin in an MO2 mod folder under
     /// <paramref name="modsDir"/>, else "plugin:&lt;file name&gt;" (a mod of its own).</summary>
     public static string ModOf(string pluginPath, string modsDir)
@@ -80,6 +83,11 @@ public static class RecordClashRule
     public const string AssetNamedByGameFile = "named by a record of the game's own files: the game's version";
     public const string AssetOwnDefect = "no mod the record's plugin is made with ships the file, nor its own mod: one mod's own defect, or a mod it needs is not installed";
     public const string AssetCannotTell = "the file is missing for a reason that cannot be told apart from one mod's own defect";
+
+    /// <summary>The missing-assets check's two lines in words (their Note), which the app shows with the check: the files the
+    /// ticked mods use and do not ship, by name, and which archive names a ticked mod's copy takes over.</summary>
+    public const string OwnMissingFiles = "files the ticked mods use that neither they nor the mods they are made with ship";
+    public const string ArchivesLooked = "archive names of the load order's plugins, each looked up for a ticked mod's copy replacing another's";
 
     /// <summary>A file a winning record of <paramref name="needer"/> names that the game does not find, although
     /// <paramref name="shipper"/> (the needer's own mod or a mod of a plugin it is made with; null when none of them ships it)

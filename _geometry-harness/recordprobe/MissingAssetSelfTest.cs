@@ -126,6 +126,17 @@ static class MissingAssetSelfTest
         return fx;
     }
 
+    /// <summary>Base.esp's mesh is in its mod's Base.bsa; Retexture, a ticked mod with no plugin, ships a Base.bsa without it.</summary>
+    static Fx Replacer()
+    {
+        var fx = New();
+        fx.ModPriority.Insert(0, "Retexture");
+        fx.Sel = new Selection(Array.Empty<string>(), new[] { "Retexture" });
+        fx.Archive("Base Mod", "Base.bsa", File1).Archive("Retexture", "Base.bsa", @"meshes\other\thing.nif");
+        fx.Recs.Add(new Rec("000D62:Base.esp", "Static", "Base.esp", new[] { "Base.esp" }, new[] { File1 }, "BaseBread"));
+        return fx;
+    }
+
     static string Show(IReadOnlyDictionary<string, long>? d) => string.Join(", ", (d ?? new Dictionary<string, long>()).Select(kv => $"{kv.Key} {kv.Value}"));
 
     /// <summary>Exactly these rows (plugin, mod whose archive wins) and these no-row reasons; and, when given, these not-judged ones.</summary>
@@ -191,6 +202,31 @@ static class MissingAssetSelfTest
             fx.Archive("Base Mod", "Base.bsa", File1).Archive("Patch Mod", "Base.bsa");
             fx.Recs.Add(new Rec("000D63:Patch.esp", "Static", "Patch.esp", new[] { "Patch.esp" }, new[] { File1 }));
             return Expect(Run(fx), [], [(RecordClashRule.AssetOwnDefect, 1)]);
+        }),
+        ("MA9 only a mod with no plugin is ticked, and its archive hides another mod's file: exactly 1 row", () =>
+            Expect(Run(Replacer()), [("Base.esp", "Retexture")], [])),
+        ("MA10 the same mod without the archive of that name, or shipping the file too, is 0 rows and says what it looked at", () =>
+        {
+            var apart = Replacer(); apart.Layers["Retexture"].Archives.Remove("Base.bsa"); apart.Archive("Retexture", "Else.bsa", @"meshes\x.nif");
+            var whole = Replacer().Archive("Retexture", "Base.bsa", File1);
+            foreach (var fx in new[] { apart, whole })
+            {
+                var r = Run(fx);
+                if (r.Rows.Count != 0 || r.Coverage.FirstOrDefault(c => c.Population == RecordClashRule.ArchivesLooked) is not { Judged: > 0 }) return $"{r.Rows.Count} rows; lines: {string.Join(" | ", r.Coverage.Select(c => c.Population))}";
+            }
+            return null;
+        }),
+        ("MA11 an archive copy that could not be looked up is not judged, never a clean result", () =>
+        {
+            var fx = Replacer(); fx.ReadIncomplete = true;
+            return Run(fx) is var r && r.Rows.Count == 0 && r.Coverage.Any(c => c.UnjudgeableTotal > 0) ? null : $"{r.Rows.Count} rows, nothing not judged";
+        }),
+        ("MA12 a ticked mod's own missing file is named, with the record that uses it", () =>
+        {
+            var fx = New("Base.esp");
+            fx.Recs.Add(new Rec("000D62:Base.esp", "Static", "Base.esp", new[] { "Base.esp" }, new[] { File1 }, "BaseBread"));
+            var note = Run(fx).Coverage.FirstOrDefault(c => c.Population == RecordClashRule.OwnMissingFiles)?.Note ?? "";
+            return note.Contains(File1) && note.Contains("BaseBread") && note.Contains("Base.esp") ? null : "the line says: " + note;
         }),
         ("MA8 the setup without the selected mods gives 0 rows and says what it looked at", () =>
         {

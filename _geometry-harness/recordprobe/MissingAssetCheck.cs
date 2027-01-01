@@ -72,18 +72,22 @@ static class MissingAssetCheck
         var unjudged = new Dictionary<string, long>(StringComparer.Ordinal);
         void Add(Dictionary<string, long> d, string why, long n = 1) => d[why] = d.GetValueOrDefault(why) + n;
 
-        var selected = order.Where(p => p.Selected).Select(p => p.Name).ToList();
+        // the mods of the selection: its mod folders, and the folder of each selected plugin
+        var selMods = new HashSet<string>(ctx.Selection?.Mods ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var p in order.Where(p => p.Selected && p.Mod.StartsWith("folder:", StringComparison.Ordinal))) selMods.Add(RecordClashRule.ModName(p.Mod));
+        var (taken, archivesLine) = TakenArchives(ctx, selMods);
+
+        // the selection's plugins, and every plugin that can use a file of an archive a selected mod's copy replaces
+        var selected = order.Where(p => p.Selected || taken.Contains(p.Name)
+            || taken.Count > 0 && RecordClashRule.Masters(p.Name, n => byName.TryGetValue(n, out var o) ? o.Masters : null).Closure.Overlaps(taken)).Select(p => p.Name).ToList();
         if (selected.Count == 0)
         {
             var lines = new List<CoverageLine> { new(Population, 0, null, null, "rows 0; the selection holds no plugin in this load order") };
             if (RecordChecks.NothingSelectedHere(ctx) is { } looked) lines.Add(looked);
+            if (archivesLine is not null) lines.Add(archivesLine);
             return new CheckResult(Array.Empty<Conflict>(), lines, Array.Empty<object>());
         }
         if (ctx.AssetLinks is null) throw new CheckRefused("this run cannot read the records' files, so the missing-assets check cannot run; this is a fault in SkyWright, so report it.");
-        // the mods of the selection: its mod folders, and the folder of each selected plugin
-        var selMods = new HashSet<string>(ctx.Selection?.Mods ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-        foreach (var p in order.Where(p => p.Selected && p.Mod.StartsWith("folder:", StringComparison.Ordinal))) selMods.Add(RecordClashRule.ModName(p.Mod));
-
         // every record the selection touches, as its winning plugin holds it, and the files it uses
         var summary = LostEditCheck.Ask(ctx, new() { ["plugins"] = new Dictionary<string, object?> { ["names"] = selected }, ["project"] = new Dictionary<string, object?> { ["form"] = "summary" } }, "the selection's records");
         var matches = summary.TryGetProperty("matches", out var ms) && ms.ValueKind == JsonValueKind.Array ? ms.EnumerateArray().ToList() : new List<JsonElement>();
@@ -189,7 +193,43 @@ static class MissingAssetCheck
         long judged = setAside.Values.Sum() + rows.Count;
         var line = new CoverageLine(Population, judged, unjudged, setAside,
             $"rows {rows.Count}; {files.Count} files named by {records} records");
-        return new CheckResult(rows, new[] { line }, detail);
+        var coverage = new List<CoverageLine> { line };
+        var lacking = verdicts.Where(x => !x.V.Row && x.V.Reason == RecordClashRule.AssetOwnDefect && byName.GetValueOrDefault(x.U.Plugin)?.Selected == true)
+            .GroupBy(x => x.U.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First().U).OrderBy(u => u.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        if (lacking.Count > 0)
+            coverage.Add(new CoverageLine(RecordClashRule.OwnMissingFiles, lacking.Count, Note: $"{(lacking.Count == 1 ? "1 file is" : $"{lacking.Count} files are")} missing from the ticked mods themselves, not hidden by another mod: "
+                + string.Join("; ", lacking.Take(10).Select(u => $"{u.Path} (used by {(u.EditorId is { Length: > 0 } ed ? ed : u.FormId)} in {u.Plugin})")) + (lacking.Count > 10 ? $"; and {lacking.Count - 10} more, listed in the check's rows file" : "") + "."));
+        if (archivesLine is not null) coverage.Add(archivesLine);
+        return new CheckResult(rows, coverage, detail);
+    }
+
+    /// <summary>The plugins whose own archive a mod of the selection replaces with its copy of the same name. Such a mod may
+    /// hold no plugin at all and no record that names a lost file, so the lost files are found from the plugins that used
+    /// them. An archive only the selected mod ships replaces nothing. The line says what was looked at; null when no mod of
+    /// the selection is enabled here or an answer is not to be had.</summary>
+    static (HashSet<string> Plugins, CoverageLine? Line) TakenArchives(RecordContext ctx, IReadOnlySet<string> selMods)
+    {
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (ctx.OwnView is null || !ctx.EnabledMods.Any(selMods.Contains)) return (taken, null);
+        var asked = ctx.Order.SelectMany(p => new[] { ".bsa", " - Textures.bsa" }.Select(tail => (Plugin: p, Archive: Path.GetFileNameWithoutExtension(p.Name) + tail)))
+            .DistinctBy(x => x.Archive, StringComparer.OrdinalIgnoreCase).ToList();
+        var answers = asked.Zip(Ask(ctx.Call, asked.Select(x => x.Archive).ToList(), "the archives of the load order's plugins")).ToList();
+        long unread = answers.Count(x => !x.Second.Exists && x.Second.MaybeIncomplete);
+        var named = new List<string>();
+        foreach (var g in answers.Where(x => x.Second.Exists && x.Second.Winner is { } w && selMods.Contains(w)
+                     && !string.Equals(x.First.Plugin.Mod, "folder:" + w, StringComparison.OrdinalIgnoreCase)).GroupBy(x => x.First.Plugin.Mod, StringComparer.OrdinalIgnoreCase))
+        {
+            // the same names with only the plugin's own mod enabled (or the game's Data folder alone): is there a copy to lose?
+            var view = ctx.OwnView(g.Key.StartsWith("folder:", StringComparison.Ordinal) ? [RecordClashRule.ModName(g.Key)] : []);
+            foreach (var (x, own) in g.Zip(Ask(view, g.Select(x => x.First.Archive).ToList(), $"{RecordClashRule.ModName(g.Key)}'s archives")))
+            {
+                if (!own.Exists) { if (own.MaybeIncomplete) unread++; continue; }
+                taken.Add(x.First.Plugin.Name);
+                named.Add($"{x.First.Archive} (mod {x.Second.Winner}'s copy replaces {RecordClashRule.ModName(g.Key)}'s)");
+            }
+        }
+        return (taken, new CoverageLine(RecordClashRule.ArchivesLooked, asked.Count - unread, unread > 0 ? new Dictionary<string, long> { [Incomplete] = unread } : null, null,
+            named.Count == 0 ? "No ticked mod's archive replaces another mod's archive of the same name." : $"Archives a ticked mod replaces: {string.Join("; ", named)}."));
     }
 
     /// <summary>An archive in the game's Data folder that is the game's own: a base archive or one of a game file's.</summary>

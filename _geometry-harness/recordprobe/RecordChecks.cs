@@ -95,13 +95,38 @@ static class DanglingCheck
         ["findings"] = new[] { "dangling" }, ["format"] = "json", ["limit"] = 1_000_000, ["max_chars"] = 200_000_000,
     };
 
-    public static CheckResult Run(RecordContext ctx) => Judge(ctx.Call(ToolNames.Check, Args), ctx.Order);
+    public const string WinnerUnread = "links of a record whose winning copy houseCARL did not name, so whether the game uses the link is not known";
+
+    public static CheckResult Run(RecordContext ctx) => Judge(ctx.Call(ToolNames.Check, Args), ctx.Order, ids => Winners(ctx, ids));
+
+    /// <summary>The plugin whose copy of each record the game uses: the last one in load order with a full copy (a partial
+    /// form gives none of its data); null for a record whose tree does not say.</summary>
+    static Dictionary<string, string?> Winners(RecordContext ctx, IReadOnlyCollection<string> ids)
+    {
+        var trees = LostEditCheck.Rows(ctx, ids, b => new() { ["formids"] = b, ["project"] = new Dictionary<string, object?> { ["form"] = "tree" } }, "the linking records' trees");
+        var found = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in ids)
+        {
+            found[id] = null;
+            if (!trees.TryGetValue(id, out var tree) || !tree.TryGetProperty("nodes", out var ns) || ns.ValueKind != JsonValueKind.Array) continue;
+            static bool Is(JsonElement n, string k) => n.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+            var nodes = ns.EnumerateArray().Where(n => n.TryGetProperty("plugin", out var p) && p.ValueKind == JsonValueKind.String).ToList();
+            if (nodes.Count(n => Is(n, "is_winner")) != 1) continue;
+            var full = nodes.Where(n => !Is(n, "is_partial")).Select(n => n.GetProperty("plugin").GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            found[id] = ctx.Order.LastOrDefault(p => full.Contains(p.Name))?.Name;
+        }
+        return found;
+    }
 
     /// <summary>The target's plugin, from its FormKey ("0136DB:Skyrim.esm"). <paramref name="holder"/> is not read: it is
     /// there so the sabotage arm "the target's plugin taken from the plugin that holds the link" is a one-line change.</summary>
     static string OriginOf(string target, string holder) => target[(target.LastIndexOf(':') + 1)..];
 
-    public static CheckResult Judge(string answer, IReadOnlyList<OrderPlugin> order)
+    sealed record Link(string Holder, string Source, string Target, string Origin, string? EditorId, string? Type, string Path, RecordVerdict Verdict);
+
+    /// <summary><paramref name="winners"/>: whose copy of each record the game uses, asked for the records of possible rows
+    /// only. A link is listed once, when that copy still has it, for the first plugin in load order that makes it a row.</summary>
+    public static CheckResult Judge(string answer, IReadOnlyList<OrderPlugin> order, Func<IReadOnlyCollection<string>, IReadOnlyDictionary<string, string?>>? winners = null)
     {
         if (answer.StartsWith("error:", StringComparison.Ordinal))
             throw new CheckRefused($"houseCARL's errors sweep refused ({answer[6..].Trim()}); fix what it names and scan again.");
@@ -121,6 +146,7 @@ static class DanglingCheck
             var setAside = new Dictionary<string, long>(StringComparer.Ordinal);
             var unjudged = new Dictionary<string, long>(StringComparer.Ordinal);
             long listed = 0, judged = 0;
+            var links = new List<Link>();
             var sections = errors.TryGetProperty("plugins", out var ps) && ps.ValueKind == JsonValueKind.Array ? ps.EnumerateArray().ToList() : new List<JsonElement>();
             foreach (var sec in sections)
             {
@@ -138,15 +164,32 @@ static class DanglingCheck
                     var h = byName.GetValueOrDefault(holder);
                     var t = byName.GetValueOrDefault(origin);
                     var verdict = RecordClashRule.Dangling(End(h, holder), End(t, origin));
-                    judged++;
-                    if (!verdict.Row) { setAside[verdict.Reason] = setAside.GetValueOrDefault(verdict.Reason) + 1; continue; }
                     string? edid = d.TryGetProperty("source_editorid", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
                     string? type = d.TryGetProperty("source_type", out var st) && st.ValueKind == JsonValueKind.String ? st.GetString() : null;
                     string path = d.TryGetProperty("path", out var pa) && pa.ValueKind == JsonValueKind.String ? pa.GetString() ?? "" : "";
-                    rows.Add(new Conflict(Kind, holder, origin, Sentence(h, holder, t, origin, type, edid),
-                        new[] { new ConflictRecord(source, "record", edid, PhysicalState.Holds, $"its {path} field") },
-                        new[] { new ConflictRecord(target, "missing record", null) }));
+                    links.Add(new Link(holder, source, target, origin, edid, type, path, verdict));
                 }
+            }
+            void Aside(string why) { judged++; setAside[why] = setAside.GetValueOrDefault(why) + 1; }
+            var used = winners?.Invoke(links.Where(l => l.Verdict.Row).Select(l => l.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+            var at = order.Select((p, i) => (p.Name, i)).ToDictionary(x => x.Name, x => x.i, StringComparer.OrdinalIgnoreCase);
+            foreach (var g in links.GroupBy(l => (l.Source.ToLowerInvariant(), l.Target.ToLowerInvariant())))
+            {
+                foreach (var l in g.Where(l => !l.Verdict.Row)) Aside(l.Verdict.Reason);
+                var between = g.Where(l => l.Verdict.Row).OrderBy(l => at.GetValueOrDefault(l.Holder, int.MaxValue)).ToList();
+                if (between.Count == 0) continue;
+                if (used is not null)
+                {
+                    if (used.GetValueOrDefault(between[0].Source) is not { } live) { unjudged[WinnerUnread] = unjudged.GetValueOrDefault(WinnerUnread) + between.Count; continue; }
+                    if (!g.Any(l => string.Equals(l.Holder, live, StringComparison.OrdinalIgnoreCase))) { foreach (var _ in between) Aside(RecordClashRule.LinkReplaced); continue; }
+                }
+                var first = between[0];
+                foreach (var _ in between.Skip(1)) Aside(RecordClashRule.LinkRepeated);
+                judged++;
+                rows.Add(new Conflict(Kind, first.Holder, first.Origin,
+                    Sentence(byName.GetValueOrDefault(first.Holder), first.Holder, byName.GetValueOrDefault(first.Origin), first.Origin, first.Type, first.EditorId),
+                    new[] { new ConflictRecord(first.Source, "record", first.EditorId, PhysicalState.Holds, $"its {first.Path} field") },
+                    new[] { new ConflictRecord(first.Target, "missing record", null) }));
             }
             long total = errors.TryGetProperty("dangling", out var tot) && tot.ValueKind == JsonValueKind.Number ? tot.GetInt64() : -1;
             if (total != listed)
@@ -180,7 +223,7 @@ static class DanglingCheck
             (_, { Length: > 0 } ed) => $"its record {ed}",
             _ => "one of its records",
         };
-        return $"{RecordChecks.Named(h, holder)} uses a record of {RecordChecks.Named(t, origin)} in {what}, and the installed {origin} does not have that record: "
-             + "the two were made for different versions.";
+        return $"{RecordChecks.Named(h, holder)} uses a record of {RecordChecks.Named(t, origin)} in {what}, and the installed {origin} does not have that record, "
+             + $"so the game finds nothing there; see whether {holder} needs another version of it.";
     }
 }

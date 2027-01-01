@@ -16,6 +16,10 @@ namespace SkyWright.Engine;
 //                    what it was made with has) whose winning value differs in game from the loser's. In game: the field
 //                    scope's exclusions, numbers at four decimals, record flags without the storage bit, masked integers,
 //                    and a reordered list is no change where the game does not read its order and not judged where it does.
+//   whose value      a copy that only carries the winning value forward did not make it win (ValueSources): the value is
+//                    followed from the winning copy to a master that holds the same value and already loads over the
+//                    loser, and so on, and the selection, the credit and the made-with test ask the plugin it ends at. A
+//                    copy whose value matches only a master below the loser brought that older value back, so it stays.
 //   item by item     a list the scope names an item list (a form list's items) is judged per item, never as one value: an
 //                    item the loser added (against what it was made with) that the winning copy does not hold, or removed
 //                    and the winning copy holds, is one lost field each (LostItems; record checks unit 4, ruling R8).
@@ -29,6 +33,9 @@ public sealed record LostField(string Field, IReadOnlyList<string> Paths, string
     /// <summary>For an item list: the item whose change is lost, and whether the loser added it (true) or removed it.</summary>
     public string? Item { get; init; }
     public bool? Added { get; init; }
+    /// <summary>For an item: how many copies of it the list holds in what the loser was made with, in the loser's copy and in
+    /// the winner's. A form list may hold one item several times, so a lost change can leave copies in the list.</summary>
+    public (int MadeWith, int Mine, int Winner)? Copies { get; init; }
 }
 
 /// <summary>One copy's items of a list judged item by item, each an item's text (an element's leaves joined); the loser's,
@@ -72,7 +79,7 @@ public static class LostEditRule
     public const string MastersUnread = "a plugin whose masters' headers could not all be read";
     public const string RemovalUnsettled = "a removal whose master's copy could not be settled";
     public const string Padding = "unused bytes in NPC skills (counted per path)";
-    public const string Derived = "a field the field scope names derived data (a cell's occlusion data and height map), which the editor regenerates: no change a modder acts on (counted per field)";
+    public const string Derived = "a field the field scope names derived data (a cell's occlusion data and height map), which the editor regenerates, or how a loose item last came to rest: no change a modder acts on (counted per field)";
 
     public const string ExteriorUnread = "a cell's water height between two values that are one value outdoors (the worldspace's default) but not indoors, where whether the cell is exterior could not be read (counted per field)";
 
@@ -146,6 +153,18 @@ public static class LostEditRule
             }
         }
 
+        /// <summary>The copy holds nothing of its own against this master: every difference is one the scope leaves out or
+        /// that is no change in game. Null when the comparison could not be read in full.</summary>
+        public bool? Unchanged(string rtype, RecordFieldScope scope, Func<bool?>? exterior)
+        {
+            if (!Complete || _unknownPath) return null;
+            bool Out(string path) => scope.Excluded(rtype, path) is not null || scope.Padding(rtype, path) || scope.Derived(rtype, RecordDelta.Top(path));
+            bool unread = _unread.Any(p => !Out(p));
+            foreach (var path in _byPath.Keys.Where(p => !Out(p)))
+                switch (Changed(path, rtype, scope, exterior)) { case true: return false; case null: unread = true; break; }
+            return unread ? null : true;
+        }
+
         public bool? Changed(string path, string rtype, RecordFieldScope scope, Func<bool?>? exterior)
         {
             if (!Complete || _unknownPath || _unread.Contains(path)) return null;
@@ -187,6 +206,39 @@ public static class LostEditRule
         if (!v.Row) return new(false, SetAside: v.Reason);
         if (mastersUnread) return new(false, NotJudged: MastersUnread);
         return new(true);
+    }
+
+    public const string SourceAside = "a change under a value that a plugin the rule leaves out put there, which the winning copy only carries (counted per field)";
+
+    /// <summary>The plugins whose value the winning copy holds over the loser's: from <paramref name="winner"/>, each of a
+    /// copy's <paramref name="suppliersOverLoser"/> (its masters that hold the record and load after the loser) that holds
+    /// the same value is followed in turn, and a copy no such supplier matches is where the value comes from. More than one
+    /// when two plugins made the same change. Each comes with the copies the value passed through, the winner first.
+    /// <paramref name="same"/> is null when two copies could not be compared: the walk stops there and
+    /// <paramref name="unsure"/> is set.</summary>
+    public static IReadOnlyList<(string Source, IReadOnlyList<string> Through)> ValueSources(string winner,
+        Func<string, IReadOnlyList<string>> suppliersOverLoser, Func<string, string, bool?> same, out bool unsure)
+    {
+        var found = new List<(string, IReadOnlyList<string>)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool blind = false;
+        void Walk(string copy, IReadOnlyList<string> through)
+        {
+            if (!seen.Add(copy)) return;
+            bool followed = false, unread = false;
+            foreach (var s in suppliersOverLoser(copy))
+            {
+                bool? equal = same(copy, s);
+                if (equal == true) { followed = true; Walk(s, [.. through, copy]); }
+                else if (equal is null) unread = true;
+            }
+            if (followed) return;
+            blind |= unread;
+            found.Add((copy, through));
+        }
+        Walk(winner, []);
+        unsure = blind;
+        return found;
     }
 
     /// <summary>A map that keeps its keys in the order they were first added, as the Python dict it was ported from.</summary>
@@ -357,11 +409,16 @@ public static class LostEditRule
                 int CountOf(IReadOnlyList<string> xs) => xs.Count(x => StringComparer.OrdinalIgnoreCase.Equals(item, x));
                 if (li.OtherMasters.Any(m => m is not null && CountOf(m) == CountOf(li.Mine))) continue;
                 if (li.OtherMasters.Any(m => m is null)) { Count(ItemsUnread); continue; }
-                lost.Add(new LostField(top, new[] { top }, added ? item : "(removed)", added ? "(absent)" : item, added ? "(absent)" : item) { Item = item, Added = added });
+                var copies = (MadeWith: defines || li.MadeWith is null ? 0 : CountOf(li.MadeWith), Mine: CountOf(li.Mine), Winner: CountOf(li.Winner));
+                string Held(int n, string none) => n == 0 ? none : copies is { MadeWith: <= 1, Mine: <= 1, Winner: <= 1 } ? item : $"{item} ({CopiesWords(n)})";
+                lost.Add(new LostField(top, new[] { top }, Held(copies.Mine, "(removed)"), Held(copies.Winner, "(absent)"), Held(copies.MadeWith, "(absent)")) { Item = item, Added = added, Copies = copies });
             }
         }
         return new VersionResult(lost, judged, unjudged, aside);
     }
+
+    /// <summary>A number of copies of one list item in words.</summary>
+    public static string CopiesWords(int n) => n == 1 ? "1 copy" : $"{n} copies";
 
     /// <summary>The form-list item rule (ruling R8): each item whose change the winning copy undoes. An item the loser holds
     /// more often than what it was made with (<paramref name="inherited"/>; none when it defines the record) is added, and lost

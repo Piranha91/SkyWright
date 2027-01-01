@@ -59,7 +59,7 @@ static class LostEditCheck
     static bool? Capped(JsonElement e) => e.TryGetProperty("capped", out var c) && c.ValueKind is JsonValueKind.True or JsonValueKind.False ? c.GetBoolean() : null;
 
     /// <summary>Rows of the formids asked, batched; a batch that returns fewer rows than it asked for refuses.</summary>
-    static Dictionary<string, JsonElement> Rows(RecordContext ctx, IEnumerable<string> ids, Func<string[], Dictionary<string, object?>> args, string what)
+    internal static Dictionary<string, JsonElement> Rows(RecordContext ctx, IEnumerable<string> ids, Func<string[], Dictionary<string, object?>> args, string what)
     {
         var got = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         var all = ids.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToList();
@@ -76,7 +76,12 @@ static class LostEditCheck
     }
 
     sealed record Version(string FormId, string Type, string? EditorId, string Loser, string Winner, IReadOnlyList<string> Touchers,
-                          List<string> VsWinner, bool NodeComplete, IReadOnlyList<string> Suppliers, IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers);
+                          List<string> VsWinner, bool NodeComplete, IReadOnlyList<string> Suppliers, IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers)
+    {
+        /// <summary>Why the loser and the winning copy alone give no row, when a master the winning copy may only carry
+        /// forward could still give one (LostEditRule.ValueSources); null when the two are judged themselves.</summary>
+        public string? Direct { get; init; }
+    }
 
     /// <summary>Each item of each listed list in one copy of a record, read as houseCARL's fields form gives it
     /// (<c>Items[0]</c>, <c>Items[1].X</c> ...; an element's leaves joined): null when the copy is absent, its read errs or is
@@ -164,6 +169,15 @@ static class LostEditCheck
             // who touches each contested record, who wins, and what each version differs from the winner by
             trees = Rows(ctx, contested, b => new() { ["formids"] = b, ["project"] = new Dictionary<string, object?> { ["form"] = "tree" } }, "the contested records' trees");
         }
+        // the masters of a copy that hold the record too and load after the loser: who the copy can have its value from
+        IReadOnlyList<string> Over(IReadOnlyList<string> touchers, string copy, string loser)
+        {
+            int at = touchers.ToList().FindIndex(t => string.Equals(t, loser, StringComparison.OrdinalIgnoreCase));
+            var later = touchers.Skip(at + 1).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return at < 0 ? [] : MadeFrom.BuiltOn(touchers, copy, MastersOf(copy).Closure).Where(later.Contains).ToList();
+        }
+        bool Admitted(string type, string loser, string source) =>
+            LostEditRule.Admit(type, End(byName, loser), End(byName, source), MastersOf(source).Closure.Contains(loser), false, false, scope, registration).Judge;
         var pending = new List<Version>();
         foreach (var fid in contested)
         {
@@ -197,10 +211,15 @@ static class LostEditCheck
                 if (Partial(n)) { Add(setAside, PartialCopy); continue; }
                 var lm = MastersOf(loser); var wm = MastersOf(winner);
                 var admit = LostEditRule.Admit(type, End(byName, loser), End(byName, winner), wm.Closure.Contains(loser), lm.Blind || wm.Blind, ctx.Instrument, scope, registration);
-                if (!admit.Judge) { if (admit.SetAside is { } sa) Add(setAside, sa); if (admit.NotJudged is { } nj) Add(unjudged, nj); continue; }
+                if (!admit.Judge)
+                {
+                    if (admit.NotJudged is { } nj) { Add(unjudged, nj); continue; }
+                    // the winning copy may only carry the change of a master that is judged: its fields are then read too
+                    if (ctx.Instrument || !Over(touchers, winner, loser).Any(s => Admitted(type, loser, s))) { Add(setAside, admit.SetAside!); continue; }
+                }
                 IReadOnlyList<string> suppliers = ctx.Instrument ? ["previous_provider"] : MadeFrom.BuiltOn(touchers, loser, lm.Closure);
                 var own = Read(n, type);
-                pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, own.Lines.ToList(), own.Complete, suppliers, providers));
+                pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, own.Lines.ToList(), own.Complete, suppliers, providers) { Direct = admit.SetAside });
             }
         }
 
@@ -216,7 +235,19 @@ static class LostEditCheck
                     }, $"{g.Key.Source}'s changes against {g.Key.Master}"))
                     deltas[(g.Key.Source, g.Key.Master, fid)] = row;
         }
-        ReadDeltas(pending.SelectMany(v => v.Suppliers.Select(m => (v.Loser, m, v.FormId))));
+        // every copy the winning value may have come through, each against the masters it may have it from
+        List<(string Copy, string From)> Chain(Version v)
+        {
+            var pairs = new List<(string, string)>();
+            if (ctx.Instrument) return pairs;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var next = new Queue<string>([v.Winner]);
+            while (next.TryDequeue(out var copy))
+                if (seen.Add(copy))
+                    foreach (var s in Over(v.Touchers, copy, v.Loser)) { pairs.Add((copy, s)); next.Enqueue(s); }
+            return pairs;
+        }
+        ReadDeltas(pending.SelectMany(v => v.Suppliers.Select(m => (v.Loser, m, v.FormId)).Concat(Chain(v).Select(p => (p.Copy, p.From, v.FormId)))));
         LostEditRule.MasterDelta Comparison(Version v, string source, string master)
         {
             if (!deltas.TryGetValue((source, master, v.FormId), out var row) || S(row, "error") is not null)
@@ -231,7 +262,7 @@ static class LostEditCheck
         bool NamesItemList(Version v, IEnumerable<string> lines) => scope.ItemLists(v.Type).Count > 0
             && lines.Any(l => scope.ItemList(v.Type, RecordDelta.Top(l.Split(':', '=', ' ')[0])));
         var itemVersions = ctx.Instrument ? new List<Version>() : pending.Where(v => NamesItemList(v, v.VsWinner)).ToList();
-        foreach (var g in itemVersions.SelectMany(v => v.Suppliers.Append(v.Loser).Append(v.Winner).Select(p => (p, v)))
+        foreach (var g in itemVersions.SelectMany(v => v.Suppliers.Append(v.Loser).Append(v.Winner).Concat(Chain(v).Select(p => p.From)).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => (p, v)))
                      .GroupBy(x => x.Item1, StringComparer.OrdinalIgnoreCase))
         {
             var ids = g.Select(x => x.Item2.FormId).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToList();
@@ -283,7 +314,36 @@ static class LostEditCheck
             return exteriorOf[v.FormId] = answer;
         }
 
-        var found = new List<(Version V, LostField F, string? Primary)>();
+        // whose value a lost field's winner is, past copies that only carry it: the plugin to ask and name, with whether the
+        // winning copy itself put it there; null when no such plugin makes it a row, unsure when a copy could not be compared
+        string? SourceOf(Version v, LostField f, out bool unsure)
+        {
+            unsure = false;
+            if (ctx.Instrument) return v.Winner;
+            int? Copies(string plugin) => itemCopies.GetValueOrDefault((plugin.ToLowerInvariant(), v.FormId.ToLowerInvariant()))?.GetValueOrDefault(f.Field)
+                is { } items ? items.Count(i => string.Equals(i, f.Item, StringComparison.OrdinalIgnoreCase)) : null;
+            Func<bool?>? outdoors = v.Type == "Cell" ? () => Exterior(v) : null;
+            var admitted = new List<string>();
+            foreach (var path in f.Item is null ? f.Paths : [f.Field])
+            {
+                bool? Same(string copy, string from)
+                {
+                    if (f.Item is not null) return Copies(copy) is { } a && Copies(from) is { } b ? a == b : null;
+                    return Comparison(v, copy, from).Changed(path, v.Type, scope, outdoors) is { } changed ? !changed : null;
+                }
+                foreach (var (source, through) in LostEditRule.ValueSources(v.Winner, c => Over(v.Touchers, c, v.Loser), Same, out bool blind))
+                {
+                    unsure |= blind;
+                    // a copy made with the loser that edits the record itself chose this value over the loser's
+                    bool chosen = through.Any(c => MastersOf(c).Closure.Contains(v.Loser)
+                        && Over(v.Touchers, c, v.Loser).All(s => Comparison(v, c, s).Unchanged(v.Type, scope, outdoors) != true));
+                    if (!chosen && Admitted(v.Type, v.Loser, source)) admitted.Add(source);
+                }
+            }
+            return admitted.OrderByDescending(s => byName.GetValueOrDefault(s)?.Selected == true).ThenByDescending(s => names.FindIndex(n => string.Equals(n, s, StringComparison.OrdinalIgnoreCase))).FirstOrDefault();
+        }
+
+        var found = new List<(Version V, LostField F, string? Primary, string Source)>();
         long judged = 0, fields = 0;
         foreach (var v in pending)
         {
@@ -302,28 +362,37 @@ static class LostEditCheck
             foreach (var (why, n) in r.NotJudged) Add(unjudged, why, n);
             foreach (var (why, n) in r.SetAside ?? new Dictionary<string, long>()) Add(setAside, why, n);
             if (!complete) continue;
+            bool row = false, unsure = false;
+            foreach (var f in r.Lost)
+            {
+                if (SourceOf(v, f, out bool blind) is { } source) { found.Add((v, f, primary?.Plugin, source)); row = true; }
+                else if (blind) { Add(unjudged, LostEditRule.Incomplete); unsure = true; }
+                else if (v.Direct is null) Add(setAside, LostEditRule.SourceAside);
+            }
+            // a version only its winner's masters could make a row, and did not, stays under the reason it had
+            if (v.Direct is { } why2 && !row) { if (!unsure) Add(setAside, why2); continue; }
             judged++; fields += r.FieldsJudged;
-            foreach (var f in r.Lost) found.Add((v, f, primary?.Plugin));
         }
 
-        var winners = found.Select(x => x.V).Distinct().ToDictionary(v => v,
-            v => MadeFrom.BuiltOn(v.Touchers, v.Winner, MastersOf(v.Winner).Closure));
-        ReadDeltas(winners.SelectMany(g => g.Value.Select(m => (g.Key.Winner, m, g.Key.FormId))));
-        var winnerReads = winners.ToDictionary(g => g.Key, g => g.Value.Select(m => Comparison(g.Key, g.Key.Winner, m)).ToList());
+        var winners = found.Select(x => (x.V, x.Source)).Distinct().ToDictionary(v => v,
+            v => MadeFrom.BuiltOn(v.V.Touchers, v.Source, MastersOf(v.Source).Closure));
+        ReadDeltas(winners.SelectMany(g => g.Value.Select(m => (g.Key.Source, m, g.Key.V.FormId))));
+        var winnerReads = winners.ToDictionary(g => g.Key, g => g.Value.Select(m => Comparison(g.Key.V, g.Key.Source, m)).ToList());
 
         var rows = new List<Conflict>();
         var detail = new List<object>();
-        foreach (var (v, f, primary) in found)
+        foreach (var (v, f, primary, source) in found)
         {
-            var reads = winnerReads[v];
+            var reads = winnerReads[(v, source)];
             bool? changed = LostEditRule.WinnerChanged(f, reads, v.Type, scope, v.Type == "Cell" ? () => Exterior(v) : null);
             string? wPole = reads.LastOrDefault(d => changed != false || f.Paths.All(path =>
                 d.Changed(path, v.Type, scope, () => Exterior(v)) == false))?.Plugin;
-            var lp = byName.GetValueOrDefault(v.Loser); var wp = byName.GetValueOrDefault(v.Winner);
-            string sentence = f.Item is not null ? ItemSentence(lp, v.Loser, wp, v.Winner, v.Type, v.EditorId, v.FormId, f)
-                                                 : Sentence(lp, v.Loser, wp, v.Winner, v.Type, v.EditorId, v.FormId, f, changed, ctx.Instrument);
+            var lp = byName.GetValueOrDefault(v.Loser); var wp = byName.GetValueOrDefault(source);
+            string? last = string.Equals(source, v.Winner, StringComparison.OrdinalIgnoreCase) ? null : v.Winner;
+            string sentence = f.Item is not null ? ItemSentence(lp, v.Loser, wp, source, v.Type, v.EditorId, v.FormId, f, last)
+                                                 : Sentence(lp, v.Loser, wp, source, v.Type, v.EditorId, v.FormId, f, changed, ctx.Instrument, last);
             string identity = $"{v.FormId}#{f.Field}#{v.Loser}" + (f.Item is null ? "" : $"#{(f.Added == true ? "+" : "-")}{f.Item}");
-            rows.Add(new Conflict(Kind, v.Loser, v.Winner, sentence,
+            rows.Add(new Conflict(Kind, v.Loser, source, sentence,
                 new[] { new ConflictRecord(v.FormId, "record", v.EditorId, PhysicalState.Holds, $"its {f.Field} field")
                 {
                     Paths = f.Paths,
@@ -338,7 +407,7 @@ static class LostEditCheck
                 check = registration ? RegistrationCheck.Id : cells ? CellsId : FieldsId, formid = v.FormId, item = f.Item,
                 added = f.Added switch { true => "yes", false => "no", null => null }, type = v.Type, editorid = v.EditorId, field = f.Field, paths = f.Paths,
                 loser = v.Loser, loserMod = lp is null ? null : RecordClashRule.ModName(lp.Mod), lost = f.Lost,
-                winner = v.Winner, winnerMod = wp is null ? null : RecordClashRule.ModName(wp.Mod), winning = f.Winner,
+                winner = v.Winner, winningValueFrom = source, winnerMod = wp is null ? null : RecordClashRule.ModName(wp.Mod), winning = f.Winner,
                 madeWith = primary, madeWithValue = f.MadeWith, winnerMadeWith = wPole,
                 winnerChangedIt = changed switch { true => "yes", false => "no", null => "unknown" },
             });
@@ -377,18 +446,21 @@ static class LostEditCheck
 
     /// <summary>An item row in a modder's words (the form-list item rule): which item the loser added or removed, which list,
     /// that the winner's list does not hold it (or still holds it), and that the winner was not made with the loser.</summary>
-    public static string ItemSentence(OrderPlugin? lp, string loser, OrderPlugin? wp, string winner, string type, string? edid, string formId, LostField f)
+    public static string ItemSentence(OrderPlugin? lp, string loser, OrderPlugin? wp, string winner, string type, string? edid, string formId, LostField f, string? last = null)
     {
         string list = edid is { Length: > 0 } ? $"the {TypeWords(type)} {edid} ({IdWords(formId)})" : $"the {TypeWords(type)} {IdWords(formId)}";
-        string item = IdWords(f.Item ?? "");
+        string item = IdWords(f.Item ?? ""), wins = last is null ? "wins with" : $"wins, carried by {last}, with";
+        if (f.Copies is { } n && (n.Winner > 1 || n.Mine > 1 || n.MadeWith > 1 || f.Added == true && n.Winner > 0 || f.Added == false && n.Mine > 0))
+            return $"{RecordChecks.Named(lp, loser)} changed {list} to hold {LostEditRule.CopiesWords(n.Mine)} of {item} instead of {n.MadeWith}; {RecordChecks.Named(wp, winner)} {wins} "
+                + $"{LostEditRule.CopiesWords(n.Winner)} and was not made with {loser}, so the list holds {LostEditRule.CopiesWords(n.Winner)} in game.";
         return f.Added == true
-            ? $"{RecordChecks.Named(lp, loser)} added {item} to {list}; {RecordChecks.Named(wp, winner)} wins with a list that does not hold it and was not made with {loser}, so the item is not in the list in game."
-            : $"{RecordChecks.Named(lp, loser)} removed {item} from {list}; {RecordChecks.Named(wp, winner)} wins with a list that still holds it and was not made with {loser}, so the item is back in the list in game.";
+            ? $"{RecordChecks.Named(lp, loser)} added {item} to {list}; {RecordChecks.Named(wp, winner)} {wins} a list that does not hold it and was not made with {loser}, so the item is not in the list in game."
+            : $"{RecordChecks.Named(lp, loser)} removed {item} from {list}; {RecordChecks.Named(wp, winner)} {wins} a list that still holds it and was not made with {loser}, so the item is back in the list in game.";
     }
 
     /// <summary>The row in a modder's words: what was changed, whose value wins, and that the winner was not made with the loser.</summary>
     public static string Sentence(OrderPlugin? lp, string loser, OrderPlugin? wp, string winner, string type, string? edid, string formId,
-                                  LostField f, bool? winnerChanged, bool instrument)
+                                  LostField f, bool? winnerChanged, bool instrument, string? last = null)
     {
         int colon = formId.IndexOf(':');
         string id = colon > 0 ? $"{formId[..colon]} in {formId[(colon + 1)..]}" : formId;
@@ -403,6 +475,6 @@ static class LostEditCheck
             null => "",
         };
         string tail = instrument ? "." : $" and was not made with {loser}, so the change is lost in game.";
-        return $"{RecordChecks.Named(lp, loser)} changed the {f.Field} of {what}{to}; {RecordChecks.Named(wp, winner)} wins{with}{whose}{tail}";
+        return $"{RecordChecks.Named(lp, loser)} changed the {f.Field} of {what}{to}; {RecordChecks.Named(wp, winner)} wins{with}{whose}{(last is null ? "" : $"{(whose.Length == 0 ? "," : "")} carried by {last},")}{tail}";
     }
 }

@@ -183,8 +183,16 @@ public sealed class RecordFieldScope
     /// <summary>Compare the original pair at its full path. Proximity is not transitive.
     /// The historical probe instrument can disable the two placement rules.</summary>
     public bool EqualValue(string rtype, string path, string? a, string? b, bool angles = true, bool tolerances = true) =>
-        SameValue(a, b) || (angles && AngleEqual(path, a, b)) || (tolerances && Near(path, a, b))
+        SameValue(a, b) || (angles && AngleEqual(path, a, b)) || (tolerances && (Near(path, a, b) || SameFile(a, b)))
         || MaskedEqual(rtype, path, a, b);
+
+    static readonly Regex GameFile = new(@"^[^:*?""<>|\r\n]+\.(?:nif|dds|tga|hkx|tri|egm|egt|btr|bto|wav|xwm|fuz|lip|swf|psa|cgid)$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    /// <summary>Two values that name one game file: the same path, whatever its letter case and slashes, as the game finds
+    /// files. Only values that read as a whole file path of a type the game loads; any other text keeps its case.</summary>
+    public static bool SameFile(string? a, string? b) => a is not null && b is not null && GameFile.IsMatch(a) && GameFile.IsMatch(b)
+        && string.Equals(a.Replace('/', '\\'), b.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Two values of an angle field (the scope's anglesRadians) that are one rotation: the same text between their
     /// numbers, and each pair of numbers equal modulo a full turn at four decimals (a patch that writes -1.0614327 as

@@ -514,9 +514,82 @@ static class LostEditSelfTest
             return r.Rows.Count == 0 && un.Count == 0 && r.Coverage[0].Judged == 1
                 ? null : $"want 0 rows, 1 judged, nothing not judged for disagreement; got {r.Rows.Count} rows, judged {r.Coverage[0].Judged}, not judged: {Show(un)}";
         }),
+        ("FW1 a change lost under a selected mod's value is found when a third plugin only copies that value: credited to the mod that made it, the copier in the details", () =>
+            new[] { "Static", "Cell" }.Select(type => OnlyRow(Run(Forwarded([], ["Light.esp"], type: type, selected: ["Light.esp"]), cells: type == "Cell"), "Inn.esp", "Light.esp", "Forward.esp")).FirstOrDefault(e => e is not null)),
+        ("FW2 the same with the losing mod selected names the mod that made the winning value, not the copier", () =>
+            OnlyRow(Run(Forwarded([], ["Light.esp"], selected: ["Inn.esp"])), "Inn.esp", "Light.esp", "Forward.esp")),
+        ("FW3 a selected plugin that only copies the winning value is not blamed for it", () =>
+            NoRow(Run(Forwarded([], ["Light.esp"], selected: ["Forward.esp"])), LostEditRule.SourceAside)),
+        ("FW4 a winning plugin with a value of its own stays the winner", () =>
+            OnlyRow(Run(Forwarded([], ["Light.esp"], "4", selected: ["Inn.esp"])), "Inn.esp", "Forward.esp", "Forward.esp")),
+        ("FW5 a value whose maker was made with the losing mod is no row, whoever copies it", () =>
+            NoRow(Run(Forwarded(["Inn.esp"], ["Light.esp"], selected: ["Inn.esp"])), RecordClashRule.MadeWith)),
+        ("FW6 an unchanged copy made with both mods does not hide the lost edit", () =>
+            OnlyRow(Run(Forwarded([], ["Inn.esp", "Light.esp"], selected: ["Light.esp"])), "Inn.esp", "Light.esp", "Forward.esp")),
+        ("FW7 a patch made with both mods that edits the record itself chose the value it carries: no row", () =>
+            NoRow(Run(Forwarded([], ["Inn.esp", "Light.esp"], "3/b", selected: ["Light.esp"])), RecordClashRule.MadeWith)),
+        ("FW8 a plugin that edits another field of the record does not hide whose value it carries", () =>
+            OnlyRow(Run(Forwarded([], ["Light.esp"], "3/b", selected: ["Light.esp"])), "Inn.esp", "Light.esp", "Forward.esp")),
+        ("FW9 a comparison on the way that could not be read is not judged, never a clean result", () =>
+        {
+            var fx = Forwarded([], ["Light.esp"], selected: ["Light.esp"]);
+            fx.AuthIncomplete.Add(("Forward.esp", "Light.esp", "000830:Skyrim.esm"));
+            var r = Run(fx);
+            return r.Rows.Count == 0 && r.Coverage[0].Unjudgeable?.ContainsKey(LostEditRule.Incomplete) == true ? null : $"{r.Rows.Count} rows, not judged: {Show(r.Coverage[0].Unjudgeable)}";
+        }),
+        ("FW10 how a loose item came to rest is counted and never a row; a placed NPC's pose is a row", () =>
+        {
+            static Fx Posed(string type)
+            {
+                var fx = Moved("Other.esp", "Base.esp");
+                fx.Recs[0] = new Rec(R1, type, ["Skyrim.esm", "Base.esp", "Other.esp"], new() { ["Base.esp"] = ["RagdollData=00AA (Other.esp 00BB)"] });
+                fx.Auth[("Base.esp", "Skyrim.esm", R1)] = ["RagdollData=00AA (Skyrim.esm 00CC)"];
+                return fx;
+            }
+            int item = Run(Posed("PlacedObject")).Rows.Count, body = Run(Posed("PlacedNpc")).Rows.Count;
+            return item == 0 && body == 1 ? null : $"object {item} rows, NPC {body}";
+        }),
     };
 
     // Original WRW baseline, with plugin names shortened. Health is the mixed-edit control.
+    /// <summary>A record of Skyrim.esm with each plugin's value of Scale (and, after a "/", of Base), every comparison
+    /// written out. Inn.esp changes it, Light.esp (made without Inn) changes it again and Forward.esp wins; the masters of
+    /// Light and Forward and the selection are the case's.</summary>
+    static Fx Forwarded(string[] lightMasters, string[] forwardMasters, string forward = "3", string type = "Static", params string[] selected)
+    {
+        const string id = "000830:Skyrim.esm";
+        string field = type == "Cell" ? "WaterHeight" : "Scale";
+        var values = new Dictionary<string, string> { ["Skyrim.esm"] = "1", ["Inn.esp"] = "2", ["Light.esp"] = "3", ["Forward.esp"] = forward };
+        string[] plugins = [.. values.Keys];
+        string[] Diff(string a, string b)
+        {
+            string[] x = values[a].Split('/'), y = values[b].Split('/');
+            var lines = new List<string>();
+            if (x[0] != y[0]) lines.Add($"{field}={x[0]} ({b} {y[0]})");
+            string own = x.ElementAtOrDefault(1) ?? "a", other = y.ElementAtOrDefault(1) ?? "a";
+            if (own != other) lines.Add($"Name={own} ({b} {other})");
+            return [.. lines];
+        }
+        var fx = new Fx
+        {
+            Order = [P("Skyrim.esm", null, false), P("Inn.esp", "Inn", selected.Contains("Inn.esp"), "Skyrim.esm"),
+                     P("Light.esp", "Light", selected.Contains("Light.esp"), ["Skyrim.esm", .. lightMasters]),
+                     P("Forward.esp", "Forward", selected.Contains("Forward.esp"), ["Skyrim.esm", .. forwardMasters])],
+            Recs = { new Rec(id, type, plugins, plugins.ToDictionary(p => p, p => Diff(p, "Forward.esp"))) },
+        };
+        foreach (var a in plugins) foreach (var b in plugins.TakeWhile(p => p != a)) fx.Auth[(a, b, id)] = Diff(a, b);
+        return fx;
+    }
+
+    static string? OnlyRow(CheckResult r, string loser, string source, string detailWinner)
+    {
+        if (r.Rows.Count != 1 || r.Rows[0].A != loser || r.Rows[0].B != source) return "rows: " + string.Join(" | ", r.Rows.Select(c => $"{c.A} under {c.B}")) + "; no row: " + Show(r.Coverage[0].SetAside);
+        string? won = JsonSerializer.SerializeToElement(r.Detail![0]).GetProperty("winner").GetString();
+        return won != detailWinner ? $"the details say {won} wins" : detailWinner != source && !r.Rows[0].Summary.Contains("carried by " + detailWinner) ? "the row does not say who carries it: " + r.Rows[0].Summary : null;
+    }
+    static string? NoRow(CheckResult r, string why) => r.Rows.Count == 0 && r.Coverage[0].SetAside?.ContainsKey(why) == true ? null
+        : $"{r.Rows.Count} row(s), no row: {Show(r.Coverage[0].SetAside)}";
+
     const string SkillsId = "0E1F81:Skyrim.esm";
     static Fx Skills(bool health = false)
     {
