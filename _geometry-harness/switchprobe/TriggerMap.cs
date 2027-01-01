@@ -12,25 +12,29 @@ using Mutagen.Bethesda.Skyrim;
 static class TriggerMap
 {
     /// <summary>4a. Every record whose winning VMAD names a switch, and how (winner-takes-all per record); then the bindings
-    /// by switch. Fills the dictionaries handed in; returns the number of records with a binding.</summary>
+    /// by switch. Fills the dictionaries handed in, and <paramref name="unopened"/> with the plugins that could not be opened; returns the number of records with a binding.</summary>
     public static int Bindings(IReadOnlyList<string> paths, ModKey[] pluginKey, SwitchIndex sx, Stopwatch sw,
                                Dictionary<FormKey, List<Binding>> recordBindings,
                                Dictionary<(FormKey Quest, string Fragment), int> questFragmentStage,
                                Dictionary<(FormKey Quest, int Alias), string> questAliasName,
                                Dictionary<FormKey, string?> questEdid, Dictionary<FormKey, string?> recordEdid,
-                               Dictionary<FormKey, string> recordKind, Dictionary<FormKey, List<Binding>> bindings)
+                               Dictionary<FormKey, string> recordKind, Dictionary<FormKey, List<Binding>> bindings,
+                               List<string>? unopened = null)
     {
         int recordsWithBindings = 0;
         for (int p = 0; p < paths.Count; p++)
         {
             if (pluginKey[p].IsNull) continue;
             ISkyrimModGetter mod;
-            try { mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], SkyrimRelease.SkyrimSE); } catch { continue; }
+            try { mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], SkyrimRelease.SkyrimSE); }
+            catch { unopened?.Add(Path.GetFileName(paths[p])); continue; }
             using (mod as IDisposable)
             {
                 foreach (var rec in mod.EnumerateMajorRecords())
                 {
-                    if (rec is not IHaveVirtualMachineAdapterGetter have || have.VirtualMachineAdapter is not { } vmad) continue;
+                    if (rec is not IHaveVirtualMachineAdapterGetter have) continue;
+                    // The winning version decides: one with no scripts, or a deleted one, drops what an older version linked.
+                    if (have.VirtualMachineAdapter is not { } vmad || rec.IsDeleted) { recordBindings.Remove(rec.FormKey); continue; }
                     var found = new List<Binding>();
                     string kind = rec switch
                     {
@@ -104,6 +108,8 @@ static class TriggerMap
         return recordsWithBindings;
     }
 
+    public const string NoCall = "linked, no switching call found", Unread = "linked, the script could not be read";
+
     /// <summary>4b. Each bound script resolved through the VFS and decompiled once, its Enable/Disable calls parsed
     /// (ScriptFlipCalls); a script that cannot be read maps to null, counted by reason.</summary>
     public static void Decompile(AssetResolver.AssetView av, List<string> scripts, Dictionary<string, ScriptFlipCalls?> source,
@@ -171,7 +177,7 @@ static class TriggerMap
             else
             {
                 bool anyRead = bl.Any(b => source.TryGetValue(b.Script, out var sc) && sc is not null);
-                triggerStatus[s.Key] = ("BoundUnread", anyRead ? "bound, no Enable/Disable call found on the property" : "bound, the script could not be read", bl.Select(b => $"{b.Kind} {recordEdid.GetValueOrDefault(b.Record) ?? b.Record.ToString()} {b.Script}.{b.Property} [{b.Via}]").Distinct().ToList());
+                triggerStatus[s.Key] = ("BoundUnread", anyRead ? NoCall : Unread, bl.Select(b => $"{b.Kind} {recordEdid.GetValueOrDefault(b.Record) ?? b.Record.ToString()} {b.Script}.{b.Property} [{b.Via}]").Distinct().ToList());
             }
         }
     }

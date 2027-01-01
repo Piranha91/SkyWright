@@ -81,9 +81,9 @@ static class SwitchSelfTest
                 jointFlips.Count == 1 && jointFlips.TryGetValue("SwQ:10", out var jf) && jf.SetEquals(new[] { F.M1 }),
                 string.Join(", ", jointFlips.Select(kv => $"{kv.Key} {kv.Value.Count}")));
         t.Check("PD3-S-B1 M2 is BoundUnread: its script was read and makes no call on Gate2",
-                status[F.M2].Status == "BoundUnread" && status[F.M2].Kind == "bound, no Enable/Disable call found on the property", S(F.M2));
+                status[F.M2].Status == "BoundUnread" && status[F.M2].Kind == TriggerMap.NoCall, S(F.M2));
         t.Check("PD3-S-B2 M3 is BoundUnread: its script could not be read",
-                status[F.M3].Status == "BoundUnread" && status[F.M3].Kind == "bound, the script could not be read", S(F.M3));
+                status[F.M3].Status == "BoundUnread" && status[F.M3].Kind == TriggerMap.Unread, S(F.M3));
         t.Check("PD3-S-T2 M4 is Triggered by a ref event, OnActivate",
                 status[F.M4].Status == "Triggered" && status[F.M4].Kind == "ref event OnActivate", S(F.M4));
         t.Check("PD3-S-U M5 is Unknown: nothing binds it", status[F.M5].Status == "Unknown" && status[F.M5].Kind == "no binding", S(F.M5));
@@ -176,7 +176,7 @@ static class SwitchSelfTest
                 status[F.M9].Status == "Triggered" && status[F.M9].Kind == "quest stage"
                 && status[F.M9].By.Count == 1 && status[F.M9].By[0].StartsWith("quest SwRawQ stage 10 (SwRawScript.Fragment_0: raw bytecode "), S(F.M9));
         t.Check("FF-S2 M10 stays BoundUnread: EnableLinkChain flips M10's linked chain, not M10",
-                status[F.M10].Status == "BoundUnread" && status[F.M10].Kind == "bound, no Enable/Disable call found on the property", S(F.M10));
+                status[F.M10].Status == "BoundUnread" && status[F.M10].Kind == TriggerMap.NoCall, S(F.M10));
         t.Check("FF-S3 the joint flips are SwQ:10 -> {M1} and SwRawQ:10 -> {M9}",
                 jointFlips.Count == 2 && jointFlips.TryGetValue("SwQ:10", out var j1) && j1.SetEquals(new[] { F.M1 })
                 && jointFlips.TryGetValue("SwRawQ:10", out var j2) && j2.SetEquals(new[] { F.M9 }),
@@ -241,7 +241,7 @@ static class SwitchSelfTest
                 status[F.M8].Status == "Triggered" && status[F.M8].Kind == "quest stage"
                 && status[F.M8].By.SequenceEqual(new[] { "quest SwCrQ stage 10 (SwCrScript.Fragment_0: Alias_Gate8.TryToDisableNoWait()" }), S(F.M8));
         t.Check("CR-S3 M7 stays BoundUnread: EnableLinkChain flips M7's linked chain, not M7",
-                status[F.M7].Status == "BoundUnread" && status[F.M7].Kind == "bound, no Enable/Disable call found on the property", S(F.M7));
+                status[F.M7].Status == "BoundUnread" && status[F.M7].Kind == TriggerMap.NoCall, S(F.M7));
         t.Check("CR-S4 the joint flips are SwQ:10 -> {M1} and SwCrQ:10 -> {M6, M8}",
                 jointFlips.Count == 2 && jointFlips.TryGetValue("SwQ:10", out var j1) && j1.SetEquals(new[] { F.M1 })
                 && jointFlips.TryGetValue("SwCrQ:10", out var j2) && j2.SetEquals(new[] { F.M6, F.M8 }),

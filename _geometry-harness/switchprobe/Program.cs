@@ -25,7 +25,7 @@ using SkyWright.RunLog;
 // Part B reads the load order's script bindings for each switch (a ScriptObjectProperty naming the
 // marker on any record's VMAD; a quest alias whose forced reference is the marker), decompiles the
 // bound script through the VFS, and records whether it calls Enable / Disable on that property and
-// from which quest stage, scene or event. Per switch: TRIGGERED, BOUND BUT UNREAD, UNKNOWN — printed
+// from which quest stage, scene or event. Per switch: TRIGGERED, LINKED WITHOUT A SWITCHING CALL, UNKNOWN — printed
 // every run. A quest stage that flips several switches is a JOINT FLIP, written to --json for the
 // state arm's `--state stage:<quest>:<n>`.
 //
@@ -303,7 +303,9 @@ if (triggers)
     var questEdid = new Dictionary<FormKey, string?>();
     var recordEdid = new Dictionary<FormKey, string?>();
     var recordKind = new Dictionary<FormKey, string>();
-    recordsWithBindings += TriggerMap.Bindings(paths, pluginKey, sx, sw, recordBindings, questFragmentStage, questAliasName, questEdid, recordEdid, recordKind, bindings);
+    var unopened = new List<string>();
+    recordsWithBindings += TriggerMap.Bindings(paths, pluginKey, sx, sw, recordBindings, questFragmentStage, questAliasName, questEdid, recordEdid, recordKind, bindings, unopened);
+    Console.WriteLine($"   plugins whose script links could not be read: {unopened.Count:N0}" + (unopened.Count > 0 ? "  — " + string.Join(", ", unopened) : ""));
     Console.WriteLine($"   bindings: {bindings.Values.Sum(l => l.Count):N0} on {recordsWithBindings:N0} records name {bindings.Count:N0} of {switches.Count:N0} switches  ({sw.Elapsed.TotalSeconds:0.0}s)");
 
     // 4b. decompile each bound script once; find the calls.
@@ -316,11 +318,11 @@ if (triggers)
     // 4c. per switch: Triggered / BoundUnread / Unknown, with the kind and the callers.
     TriggerMap.Status(switches, bindings, source, questFragmentStage, recordEdid, jointFlips, triggerStatus);
     int nT = triggerStatus.Count(kv => kv.Value.Status == "Triggered"), nB = triggerStatus.Count(kv => kv.Value.Status == "BoundUnread"), nU = triggerStatus.Count(kv => kv.Value.Status == "Unknown");
-    Console.WriteLine($"\n   TRIGGERED {nT:N0} ({Rate(nT, switches.Count):0.0}%)   BOUND BUT UNREAD {nB:N0} ({Rate(nB, switches.Count):0.0}%)   UNKNOWN {nU:N0} ({Rate(nU, switches.Count):0.0}%)   of {switches.Count:N0} switches");
+    Console.WriteLine($"\n   TRIGGERED {nT:N0} ({Rate(nT, switches.Count):0.0}%)   LINKED, NO SWITCHING CALL FOUND {nB:N0} ({Rate(nB, switches.Count):0.0}%)   UNKNOWN {nU:N0} ({Rate(nU, switches.Count):0.0}%)   of {switches.Count:N0} switches");
     Console.WriteLine($"   vanilla-owned: " + string.Join("   ", new[] { "Triggered", "BoundUnread", "Unknown" }.Select(st => $"{st} {switches.Count(s => IsVanilla(s.Owner) && triggerStatus[s.Key].Status == st):N0}")) + $"   of {switches.Count(s => IsVanilla(s.Owner)):N0}");
     Console.WriteLine($"   mod-owned    : " + string.Join("   ", new[] { "Triggered", "BoundUnread", "Unknown" }.Select(st => $"{st} {switches.Count(s => !IsVanilla(s.Owner) && triggerStatus[s.Key].Status == st):N0}")) + $"   of {switches.Count(s => !IsVanilla(s.Owner)):N0}");
     Console.WriteLine($"   triggered by kind: " + string.Join(", ", triggerStatus.Values.Where(v => v.Status == "Triggered").GroupBy(v => v.Kind).OrderByDescending(g => g.Count()).Take(12).Select(g => $"{g.Key} {g.Count():N0}")));
-    Console.WriteLine($"   bound-unread by reason: " + string.Join(", ", triggerStatus.Values.Where(v => v.Status == "BoundUnread").GroupBy(v => v.Kind).Select(g => $"{g.Key} {g.Count():N0}")));
+    Console.WriteLine($"   linked, no switching call, by reason: " + string.Join(", ", triggerStatus.Values.Where(v => v.Status == "BoundUnread").GroupBy(v => v.Kind).Select(g => $"{g.Key} {g.Count():N0}")));
     Console.WriteLine($"   joint flips: {jointFlips.Count:N0} quest stages flip a switch; {jointFlips.Count(kv => kv.Value.Count >= 2):N0} flip two or more (largest: "
                     + string.Join(", ", jointFlips.OrderByDescending(kv => kv.Value.Count).Take(5).Select(kv => $"{kv.Key} {kv.Value.Count}")) + ")");
     Console.WriteLine($"   an Unknown switch is still flipped by the state arm — the absence of a binding is not evidence the state is unreachable.");
