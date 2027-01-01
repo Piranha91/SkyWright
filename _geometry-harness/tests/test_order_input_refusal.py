@@ -138,7 +138,6 @@ def rows_for(cand: str, pin: list[str], child: Path) -> list[tuple[str, list[str
         ("blockprobe", ["Child.esp", "--order", cand]),
         ("floorgapprobe", ["cell", "AnyCell", "--winning", "--order", cand]),
         ("motionprobe", pin + ["--order", cand, "inspect", "meshes/x.nif"]),
-        ("selectprobe", ["--newcomer", str(child), "--order", cand, "--out", "sel"]),
         ("occlprobe", ["--check", "--target", "Child.esp", "--order", cand, "--out", "out.json"]),
         ("viewprobe", ["AnyCell", "--order", cand, "--out", "view"]),
     ]
@@ -202,7 +201,7 @@ def main() -> int:
 
         # 1321: --order whose BaseProfile is another profile.
         rows = rows_for(str(other), pin, child)
-        check(len(rows) == 17, "1321 row count is 17 (every probe that reads --order through the shared reader)",
+        check(len(rows) == 16, "1321 row count is 16 (every probe that reads --order through the shared reader)",
               f"{len(rows)} rows")
         for i, (probe, args) in enumerate(rows):
             got = row("1321", i, probe, args, PROFILE_SENTENCE, args)

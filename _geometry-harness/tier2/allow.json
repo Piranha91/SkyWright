@@ -163,11 +163,6 @@
       "why": "stage 1 (.NET 10): seamprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
     },
     {
-      "item": "coreDllSha256.selectprobe",
-      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
-      "why": "stage 1 (.NET 10): selectprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
-    },
-    {
       "item": "coreDllSha256.stateprobe",
       "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
       "why": "stage 1 (.NET 10): stateprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
@@ -356,11 +351,6 @@
     },
     {
       "item": "coreDllSha256.seamprobe",
-      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
-      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
-    },
-    {
-      "item": "coreDllSha256.selectprobe",
       "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
       "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
     },
@@ -561,11 +551,6 @@
       "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
     },
     {
-      "item": "coreDllSha256.selectprobe",
-      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
-      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
-    },
-    {
       "item": "coreDllSha256.stateprobe",
       "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
       "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
@@ -755,11 +740,6 @@
       "item": "coreDllSha256.seamprobe",
       "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
       "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; seamprobe's SkyWright.Core.dll has new bytes"
-    },
-    {
-      "item": "coreDllSha256.selectprobe",
-      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
-      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; selectprobe's SkyWright.Core.dll has new bytes"
     },
     {
       "item": "coreDllSha256.stateprobe",

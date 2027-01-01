@@ -137,7 +137,6 @@ def main() -> int:
             ("blockprobe", "Bad", ["Child.esp", "--order", str(cand)]),
             ("floorgapprobe", "Bad", ["cell", "AnyCell", "--winning", "--order", str(cand)]),
             ("motionprobe", "Bad", pin + ["--order", str(cand), "inspect", "meshes/x.nif"]),
-            ("selectprobe", "Bad", ["--newcomer", str(child), "--order", str(cand), "--out", "sel"]),
             ("occlprobe", "Bad", ["--check", "--target", "Child.esp", "--order", str(cand), "--out", "out.json"]),
             ("viewprobe", "Bad", ["AnyCell", "--order", str(cand), "--out", "view"]),
         ]
@@ -152,7 +151,7 @@ def main() -> int:
             ("switchprobe", "NoParent", ["--extra-plugin", str(child), "--json", "out.json"]),
         ]
 
-        for case, rows, want in (("356", rows356, 17), ("357", rows357, 8)):
+        for case, rows, want in (("356", rows356, 16), ("357", rows357, 8)):
             check(len(rows) == want, f"{case} row count is {want}", f"{len(rows)} rows")
             for i, (probe, prof, args) in enumerate(rows):
                 label = f"{case} {probe} {' '.join(a for a in args if not a.startswith(str(tmp)))}".strip()
