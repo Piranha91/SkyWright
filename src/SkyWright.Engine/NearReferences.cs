@@ -30,8 +30,10 @@ public readonly record struct NearHit(FormKey Seed, string Provider, double Gap,
 /// <paramref name="Unread"/> names the plugins that could not be read, so what they hold is not in the answer;
 /// <paramref name="Winners"/> holds the winning version of each key when a type filter asked for them.
 /// <paramref name="CompleteWithin"/> is the radius up to which nothing the asked radius reaches can lie outside the cells
-/// read (the nearest edge of each exterior seed's read square, less the seed's own extent; +∞ when every seed is
-/// interior), and <paramref name="WithinIsComplete"/> says whether the asked radius stays inside it.</summary>
+/// read (the nearest edge of each exterior seed's read square, less the seed's own extent and less
+/// <see cref="NearReferences.LargestExtent"/>; +∞ when every seed is interior), and <paramref name="WithinIsComplete"/>
+/// says whether the asked radius stays inside it. An object outdoors reaching further than that from its origin may still
+/// be missed: the answer's note says so.</summary>
 public sealed record NearAnswer(IReadOnlyList<FormKey> Keys, IReadOnlyDictionary<FormKey, IReadOnlyList<NearHit>> Hits,
                                 string Note, IReadOnlyList<string> Unread, string? Refusal,
                                 IReadOnlyDictionary<FormKey, IMajorRecordGetter>? Winners = null,
@@ -68,6 +70,10 @@ public static class NearReferences
     /// <summary>How many grid cells around a seed are read: the reach of large references the engine loads with a
     /// cell, measured in game (loaded grid ±2, large references ±5).</summary>
     public const int GridReach = 5;
+
+    /// <summary>How far from its own origin an object standing outside the cells read is allowed to reach (two cells). Its
+    /// record is not read, so nothing bounds it: an answer is called complete only for objects up to this size.</summary>
+    public const int LargestExtent = 8192;
 
     public const string SphereRule = "sphere";
     /// <summary>A sphere whose size came from the reference's own primitive (an occlusion plane or box, a trigger),
@@ -212,7 +218,8 @@ public static class NearReferences
         var seeds = seedRefs.Select(s => new SeedRef(s.Key, s.Space, s.Ref.Position, RadiusOf(s.Ref, out _))).ToList();
 
         // ---- how far the answer is complete: an exterior seed reads the grid cells within GridReach of its own, so the
-        // nearest record it cannot see stands at least as far as the nearest edge of that square, less its own extent ----
+        // nearest origin it cannot see stands at least as far as the nearest edge of that square. What stands there reaches back
+        // toward the seed by its own extent, which is not read, so LargestExtent is allowed for it and the note says so ----
         double completeWithin = double.PositiveInfinity;
         foreach (var seed in seeds)
         {
@@ -223,7 +230,7 @@ public static class NearReferences
                 double g = Math.Floor(at / CellUnits);
                 edge = Math.Min(edge, Math.Min(at - (g - GridReach) * CellUnits, (g + GridReach + 1) * CellUnits - at));
             }
-            completeWithin = Math.Min(completeWithin, edge - seed.Radius);
+            completeWithin = Math.Min(completeWithin, edge - seed.Radius - LargestExtent);
         }
         // the hit test keeps a gap up to within + 1e-9, so a record on the edge itself would already count
         bool withinIsComplete = within + 1e-9 < completeWithin;
@@ -273,11 +280,12 @@ public static class NearReferences
         var note = $"{seeds.Count} reference(s); read {cellsRead} cell(s) (the grid cells within {GridReach} grid cells of each exterior reference, " +
                    $"each worldspace's persistent cell, and each interior reference's own cell) and {versionsRead} record version(s) in {clock.ElapsedMilliseconds} ms; " +
                    $"{ordered.Count} record(s) within {within.ToString(CultureInfo.InvariantCulture)} unit(s). A reference's extent is a sphere about its origin " +
-                   "sized by its base's ObjectBounds or its own primitive, times its scale (rotation-free, a superset of the model, so a match is a place to look, " +
+                   "sized by its base's ObjectBounds or its own primitive, times its scale (rotation-free, sized by the record's bounds, which a mod can get wrong, so a match is a place to look, " +
                    "not an overlap); a sphere set by the reference's own primitive (an occlusion plane or box, a trigger) is labelled 'primitive'; " +
                    "terrain and navmesh take their cell's square." +
                    (unsized.Count > 0 ? $" {unsized.Count} reference(s) had missing or all-zero bounds and count by their origin only." : "") +
-                   $" A plugin that moves a reference in from further than {GridReach} cells away without winning it is not read.";
+                   $" A plugin that moves a reference in from further than {GridReach} cells away without winning it is not read." +
+                   (double.IsPositiveInfinity(completeWithin) ? "" : $" Outdoors, an object that reaches more than {LargestExtent} units from its own origin can stand outside the cells read and still be this near; it would not be listed.");
         return new NearAnswer(ordered, frozen, note, unread.ToList(), null, winners, completeWithin, withinIsComplete);
 
         static double PrimitiveHalf(PlacedPrimitiveInfo prim) =>

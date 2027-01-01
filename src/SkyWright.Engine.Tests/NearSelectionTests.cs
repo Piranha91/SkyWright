@@ -48,7 +48,10 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
         public static readonly P3Float SeedAt = new(4000, 2000, 0);
         const float CellSize = 4096;
 
-        public World()
+        public World() : this(Small) { }
+
+        /// <param name="sixCellsBase">What stands six cells away: the small static, or the large one that reaches back.</param>
+        internal World(FormKey sixCellsBase)
         {
             _dir = Path.Combine(Path.GetTempPath(), "hc-near-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_dir);
@@ -103,7 +106,7 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
             a10.Temporary.Add(Ref(AcrossBorder, Small, new P3Float(4120, 2000, 0)));                   // gap 64.6, across the border
             a10.Temporary.Add(Ref(LargeFar, Large, new P3Float(7096, 2000, 0)));                       // origin 3,096 away, bounds reach
             var a60 = ExteriorCell(C60, 6, 0);
-            a60.Temporary.Add(Ref(SixCellsAway, Small, new P3Float(6 * CellSize + 200, 2000, 0)));        // six cells away
+            a60.Temporary.Add(Ref(SixCellsAway, sixCellsBase, new P3Float(6 * CellSize + 200, 2000, 0)));        // six cells away
             File(aws, a00, a10, a60);
             a.Worldspaces.Add(aws);
             var ai1 = new Cell(I1, SkyrimRelease.SkyrimSE) { EditorID = "hcNearI1", Flags = Cell.Flag.IsInteriorCell };
@@ -363,14 +366,36 @@ public sealed class NearSelectionTests : IClassFixture<NearSelectionTests.World>
 
     // N1-N4: the radius up to which the answer is complete (NearAnswer.CompleteWithin), derived by hand from the fixture:
     // the cells read are the grid cells within 5 of the seed's own cell, so the read square is [(g-5)*4096, (g+6)*4096) on
-    // each axis; the bound is the distance from the seed to the square's nearest edge, less the seed's own extent (base
+    // each axis; the bound is the distance from the seed to the square's nearest edge, less 8192 (two cells) for what an
+    // object outside the square may reach back by, less the seed's own extent (base
     // hcNearSmall, bounds -16..16 on each axis, so its corner sphere is sqrt(3 * 16^2) = 27.712812921102035, scale 1).
     //   Seed (4000, 2000) in cell (0,0): square [-20480, 24576) on both axes; west 24480, east 20576, south 22480,
-    //   north 22576; nearest 20576; bound 20576 - 27.712812921102035 = 20548.287187078898.
+    //   north 22576; nearest 20576; bound 20576 - 8192 - 27.712812921102035 = 12356.287187078898.
     //   SeedIsolated (82020, 82020) in cell (20,20): square [61440, 106496); west and south 20580, east and north 24476;
-    //   bound 20580 - 27.712812921102035 = 20552.287187078898.
+    //   bound 20580 - 8192 - 27.712812921102035 = 12360.287187078898.
     //   SeedInterior reads its whole cell: no bound (+infinity).
-    const double SeedBound = 20548.287187078898, IsolatedBound = 20552.287187078898;
+    const double SeedBound = 12356.287187078898, IsolatedBound = 12360.287187078898;
+
+    // N5: the large static six cells away (origin 20776 from the Seed, outside the read square) reaches 4272 back: its gap is
+    // 20776 - 4272.0018726587655 - 27.712812921102035 = 16476.285, inside an 18,000 u question that never reads it. Such a
+    // question must not read as complete; a close one still does, and its note says what it allows for.
+    [Fact]
+    public void N5_a_large_object_outside_the_read_cells_keeps_a_far_question_from_reading_as_complete()
+    {
+        using var world = new World(World.Large);
+        var view = world.Resolver.Capture();
+        NearAnswer Ask(double within) => NearReferences.Of(view, new[] { World.Seed }, within);
+        var far = Ask(18_000);
+        Assert.Null(far.Refusal);
+        Assert.DoesNotContain(World.SixCellsAway, far.Keys);
+        Assert.False(far.WithinIsComplete);
+        Assert.True(16_476 > far.CompleteWithin, $"{far.CompleteWithin} covers the object the cells read do not hold");
+        var near = Ask(256);
+        Assert.True(near.WithinIsComplete);
+        Assert.Contains("reaches more than 8192 units from its own origin", near.Note);
+        Assert.Contains("sized by the record's bounds, which a mod can get wrong", near.Note);
+        Assert.DoesNotContain("superset", near.Note);
+    }
 
     [Fact]
     public void N1_the_complete_radius_of_an_exterior_seed_is_the_read_square_edge_less_its_extent()

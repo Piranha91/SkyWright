@@ -166,7 +166,7 @@ namespace NearProbe
                 var named = request.Seeds.Count <= 3 ? string.Join(", ", request.Seeds.Select(FormIdToken.Of)) : $"{request.Seeds.Count} references";
                 return new("", Refused,
                     $"--within {request.Within.ToString(CultureInfo.InvariantCulture)} reaches past the cells read around {named} " +
-                    $"(the {NearReferences.GridReach} grid cells on each side), so records farther out would be missed; the answer is complete " +
+                    $"(the {NearReferences.GridReach} grid cells on each side), so a large object farther out could be missed; the answer is complete " +
                     $"only below {answer.CompleteWithin.ToString("0.######", CultureInfo.InvariantCulture)} units, so ask with --within " +
                     $"{Offer(answer.CompleteWithin)} or less.");
             }

@@ -198,13 +198,13 @@ public sealed class NearprobeSelectionTests : IClassFixture<NearprobeSelectionWo
     public void M482_far_a_radius_past_the_cells_read_is_refused_naming_the_bound()
     {
         var why = Nearprobe.Refusal(Ask("--of", SeedFid, "--within", "100000"));
-        Assert.Contains("20548", why);
+        Assert.Contains("12356", why);
         Assert.Contains(SeedFid, why);
         Nearprobe.OneSentence(why);
     }
 
     // The radius the refusal offers is answered when asked, through the command line. (On these fixtures rounding to
-    // nearest would also have offered an answered value, 20548.287 below 20548.287187…; Mo1 below pins bounds where it
+    // nearest would also have offered an answered value, 12356.287 below 12356.287187…; Mo1 below pins bounds where it
     // would not.)
     [Theory]
     [InlineData("Seed")]
@@ -328,7 +328,7 @@ public sealed class NearprobeSelectionTests : IClassFixture<NearprobeSelectionWo
     public void Mb_the_answer_carries_the_engines_complete_radius()
     {
         var a = Answer("--of", SeedFid, "--within", "0");
-        Assert.Equal(20548.287187078898, a.GetProperty("completeWithin").GetDouble(), 6);
+        Assert.Equal(12356.287187078898, a.GetProperty("completeWithin").GetDouble(), 6);
         Assert.True(a.GetProperty("complete").GetBoolean());
         Assert.Equal("nearprobe", a.GetProperty("tool").GetString());
         Assert.Equal(SeedFid, Assert.Single(a.GetProperty("query").GetProperty("seeds").EnumerateArray()).GetString());
