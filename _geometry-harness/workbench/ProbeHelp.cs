@@ -234,7 +234,9 @@ internal static class ProbeHelp
             """
             The outdoor world is divided into square cells, and each cell's data says what water it has: its height, its type and how it flows. A mod that changes a cell for some other reason, such as adding a lamp, carries its own copy of that water data. If the copy is old, it can quietly put back outdated or default water.
 
-            For every cell, the check compares the water in the winning version with the base game's own, or the widely used community bug-fix patch's where that changed it. It notes whether the winner removed the water, put back older water, changed its type or changed it in another way. It then compares each pair of neighbouring cells along their shared edge, worked out the way the game does, and reports a seam where two different water heights or types meet. It also checks whether the winner's water now lies under the ground.
+            For every outdoor cell, the check follows the water and the ground through your load order. It reports missing water where water showed above the ground and no longer does, because a mod turned it off, moved it under the ground or raised the ground over it. It reports a seam where two neighbouring cells both have water, the height or type differs, and the water shows at their border. Mismatches the base game already has are left out. Each warning names the mod whose change caused it. A later mod that only copied the change is not blamed.
+
+            Water inside buildings is not checked. Cells and borders whose water height or ground could not be read are counted as not assessed.
 
             These are candidates. The check does not look at the water in the game, and none of its seams has yet been confirmed as visible there.
             """),
@@ -244,7 +246,7 @@ internal static class ProbeHelp
             """
             The game stores each outdoor cell's ground as a grid of heights, and the last row of one cell is meant to match the first row of the next. When two mods reshape neighbouring cells differently, or one mod reshapes a cell without matching its neighbour, the two disagree and the ground shows a step or a crack.
 
-            The check compares every pair of neighbouring cells along their shared edge, and records the largest difference and how many points differ by more than a small allowance. Then it works out whose seam it is: for the later mod, it compares that mod's own cell with the neighbour as the mod could see it. If each side matches what it saw but the combination does not, the seam comes from the two mods together, which is the kind a compatibility patch fixes. Seams the base game already has are counted apart, and differences in the ground's texture along the edge are reported separately.
+            The check compares every pair of neighbouring cells along their shared edge, and records the largest difference and how many points differ by more than a small allowance. Then it follows that edge through your load order and names the mod whose ground heights made the step. A later mod that only repaints the ground is not blamed. If that mod fits the neighbour it was made for, the step comes from the two mods together, which is the kind a compatibility patch fixes. Steps the base game already has are left out unless a mod made them larger. Ground that cannot be read is counted as not assessed. The check does not look at textures.
 
             A seam is a mismatch in the data. It may be hidden under a rock or somewhere nobody walks, and none has yet been confirmed as visible in the game.
             """),
