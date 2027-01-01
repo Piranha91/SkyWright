@@ -23,7 +23,7 @@ static class OcclDirectedViews
     // /4: a shape named EditorMarker is not a subject (ShapeDrawing.IsEditorMarker).
     // /5: a mesh read only in part nominates views from its rigid drawn shapes; its pair stays unassessed.
     // /6: a world's persistent cell can share XCLC with the origin square. Only the grid cell supplies water.
-    internal const string Policy = "occlusion-directed-observing/6";
+    internal const string Policy = "occlusion-directed-observing/7";
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
@@ -111,6 +111,7 @@ static class OcclDirectedViews
         if (!composed.Closes || composed.Poses.Count != composed.Composed || environmentReads != composed.Composed)
             throw new InvalidDataException("The directed station accounting does not close; inspect the station rule before continuing.");
         var rows = new List<OcclDirectedView>(composed.Composed);
+        var cameras = new Dictionary<(Vector3 Eye, Vector3 LookAt, float Fov), int>();
         // The attribution owner consults the shapes of one version right before it notes that test's outcome.
         OcclusionVersion? consulted = null; bool unproven = false;
         IReadOnlyList<SphereBound>? Consult(OcclusionVersion version) { consulted = version; return shapes(version); }
@@ -134,6 +135,13 @@ static class OcclDirectedViews
                 rows.Add(InstrumentUnknown(pose.RejectionReason)
                     ? new(id, pose, OcclDirectedDisposition.StationUnassessed, UnknownSentence(pose.RejectionReason), null)
                     : new(id, pose, OcclDirectedDisposition.CompositionRejected, pose.RejectionReason.ToString(), null));
+                continue;
+            }
+            // The composer's clamped standoffs can propose one camera twice. Its first row carries the answer.
+            if (!cameras.TryAdd((pose.Eye, pose.LookAt, pose.FovDeg), pose.StationIndex))
+            {
+                rows.Add(new(id, pose, OcclDirectedDisposition.NotCandidate,
+                    $"the same camera as view {cameras[(pose.Eye, pose.LookAt, pose.FovDeg)]}", null));
                 continue;
             }
             OcclStationValidation station;

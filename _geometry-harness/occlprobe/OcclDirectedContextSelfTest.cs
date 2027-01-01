@@ -74,6 +74,9 @@ static class OcclDirectedContextSelfTest
             var env = context.Environment(1000, 500);
             check("SC4 live physical ground joins actual navmesh geometry and terrain", env.Covered && env.Floor.FloorZ == 0
                 && env.Cell == ground.FormKey.ToString() && context.Reader.FieldsBuilt == 1, "misfiled navmesh, station's own water/terrain cell");
+            check("SC12 the loaded set is the floor reader's own, and leaves out what is filed far away",
+                context.LoadedAt((0, 0)).SetEquals(context.Floors.FloorReferencesAt((0, 0)).Select(r => r.FormKey))
+                && !context.LoadedAt((0, 0)).Contains(K(0xFFF)), "one owner of the loading rule");
             var primitive = snapshot.Chains.Version(plane, null)!.Primitive
                 ?? throw new InvalidDataException("The fixture did not write its occlusion primitive.");
             var geometry = OcclDirectedViews.Geometry(plane, primitive, world.ToString(), ground.FormKey.ToString());

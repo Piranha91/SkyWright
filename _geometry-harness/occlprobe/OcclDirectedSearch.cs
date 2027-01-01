@@ -174,7 +174,9 @@ static class OcclDirectedSearch
             var orderedContent = content.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<FormKey>)kv.Value
                 .OrderByDescending(k => snapshot.Locations[k].Any(l => selected[kv.Key].Contains(l.Cell)))
                 .ThenBy(k => k.ToString(), StringComparer.Ordinal).ToArray());
-            planes = planeFacts.OrderBy(p => p.Key.ToString(), StringComparer.Ordinal)
+            // Planes the checked mods (or any mod) add or change come first: that is where a new clash can be.
+            planes = planeFacts.OrderByDescending(p => targetMods.Count > 0 ? snapshot.MayInvolveAnyMod(p.Key, targetMods) : snapshot.MayInvolveMod(p.Key, BaseGame))
+                .ThenBy(p => p.Key.ToString(), StringComparer.Ordinal)
                 .Select(p => new OcclDirectedPlane(p.Key, p.World, p.Cell, orderedContent[p.World])).ToList();
             if (targetMods.Count > 0)
             {
@@ -262,6 +264,17 @@ static class OcclDirectedSearch
                     mesh => { Tick(); return Track(ref floorModelAllocated, ref floorModelSeconds, () => floorModels.Read(mesh, cancel.Token)); }, maxFields: 2, cancel.Token));
                 contextsBuilt++; contexts.Add(plan.Plane, context); contextOrder.AddLast(plan.Plane); return context;
             }
+            var loaded = new Dictionary<(FormKey World, int X, int Y), IReadOnlySet<FormKey>>();
+            // The renderer draws what the game loads around the camera; an object outside that cannot be hidden there.
+            OcclDirectedView IfLoaded(OcclDirectedView view, FormKey content, OcclDirectedStationPlan plan)
+            {
+                if (view.Disposition != OcclDirectedDisposition.Candidate) return view;
+                var (x, y) = StationLookup.GridOf(view.Pose.Eye.X, view.Pose.Eye.Y);
+                if (!loaded.TryGetValue((plan.Worldspace, x, y), out var there))
+                    loaded[(plan.Worldspace, x, y)] = there = Context(plan).LoadedAt((x, y));
+                return there.Contains(content) ? view
+                    : view with { Disposition = OcclDirectedDisposition.NotCandidate, Reason = "the game does not load this object from here" };
+            }
             phase = "directed pairs";
             using var previousPairs = saved?.EnumeratePairs(cancel.Token).GetEnumerator();
             foreach (var work in OcclDirectedOrder.Enumerate(planes))
@@ -333,7 +346,7 @@ static class OcclDirectedSearch
                         var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
                             rule, snapshot.Chains, Nominees, (x, y) => { Tick(); return memo.Environment(x, y); },
                             pose => { Tick(); return memo.Validate(pose); }, BaseGame, Partial);
-                        var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
+                        var views = answer.Views.Select(v => View(IfLoaded(v, work.Content, plan), targetMods)).ToArray();
                         string status = OcclDirectedProgress.Status(answer.FactsRefusal, views);
                         result = Result(status, answer.FactsRefusal, views);
                     }

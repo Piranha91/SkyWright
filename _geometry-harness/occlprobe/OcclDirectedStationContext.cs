@@ -108,6 +108,11 @@ sealed class OcclDirectedStationContext
     RouteArea Classify() => RouteStations.Classify(_world with { Navmeshes = Navmeshes.KnownMeshes() },
         requireDoorConnection: true, localNavmeshes: Navmeshes.KnownLocalKeys());
 
+    /// <summary>The references the game has loaded around a player in this grid square (the floor reader's own rule:
+    /// the 3x3 cells, and edge or listed large objects that reach into them).</summary>
+    internal IReadOnlySet<FormKey> LoadedAt((int X, int Y) grid)
+        => Floors.FloorReferencesAt(grid).Select(r => r.FormKey).ToHashSet();
+
     internal StationEnvironment Environment(float x, float y, CancellationToken cancel = default)
     {
         cancel.ThrowIfCancellationRequested();

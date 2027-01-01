@@ -61,7 +61,7 @@ share a filtered content list. Missing or unread dependencies remain eligible.
 The later attribution rule still decides whether a selected mod is responsible.
 Without targets, the instrument search retains every ownership candidate.
 
-The default `spatial-pairs-v1` policy builds the existing conservative bounds
+The default `spatial-pairs-v2` policy builds the existing conservative bounds
 index once per shared content population. A plane queries its complete station
 square envelope plus the existing content reach, with unpruned height. This is
 the same `MayOverlap` decision previously made after scheduling each pair:
@@ -71,8 +71,10 @@ The exact floor-record dependency enumeration is lazy; a full-world snapshot
 does not need to repeat it merely to obtain a station envelope.
 
 Known bounds are scheduled first across all planes, followed by every unknown
-bound pair. Both passes use the existing finite per-plane slices, with original
-content order inside each bounds class. Unknown-only planes cannot delay all
+bound pair. Both passes use the existing finite per-plane slices. Planes that a
+checked mod (or, without targets, any mod) may add or change come first. Among
+known bounds, objects that look largest from the middle of the plane's area come
+first; unknown ones keep their original order. Unknown-only planes cannot delay all
 readable geometry. This changes discovery order, not station or attribution
 rules. The checkpoint stores and validates each list's known/unknown partition.
 `WB_OCCL_PAIR_INDEX=0` retains the Cartesian scheduling/reference path. The

@@ -155,6 +155,15 @@ static class OcclDirectedSelfTest
         var submerged = Run(ground: env with { Water = water });
         check("DV9 water rejects every underwater proposal", submerged.Proposed == 12 && submerged.Views.All(v =>
             v.Disposition == OcclDirectedDisposition.CompositionRejected && v.Reason == StationRejection.StationUnderwater.ToString()), "water owner unchanged");
+        var smallChains = new OcclusionChains();
+        smallChains.Add(plane, P(primitive with { Bounds = new(200, 2, 250) })); smallChains.Add(content, c);
+        int proofs = 0;
+        var twice = Run(input: smallChains, shapes: _ => new[] { new SphereBound(new(0, 1300, 0), 5) }, validate: pose => { proofs++; return Good(pose); });
+        var repeated = twice.Views.Where(v => v.Reason?.StartsWith("the same camera as view") == true).ToArray();
+        check("DV20 a camera proposed twice is judged once and keeps its row", repeated.Length > 0 && twice.Views.Count == twice.Proposed
+            && repeated.All(v => v.Disposition == OcclDirectedDisposition.NotCandidate)
+            && proofs == twice.Views.Where(v => v.Pose.Accepted).Select(v => (v.Pose.Eye, v.Pose.LookAt, v.Pose.FovDeg)).Distinct().Count(),
+            $"{repeated.Length} repeats, {proofs} proofs; " + string.Join(", ", twice.Views.Select(v => v.Reason).Distinct()));
         int environmentReads = 0;
         var unread = OcclDirectedViews.Compose(plane, content, "world", "cell", rule, chains, _ => null,
             (_, _) => { environmentReads++; return env; }, Good, "base game");

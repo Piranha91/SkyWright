@@ -51,7 +51,7 @@ an explicit deletion still establishes absence. A deleted enable parent cannot i
 `--audit-records keys.txt` exports only the bounded record/parent chains and needs no rule or models. Both audit modes
 share the same record reader. `--self-test` checks parsing and refusals without game data; engine tests own the rule.
 
-Under policy `occlusion-directed-observing/6` the camera uses water from the exterior grid cell.
+Under policy `occlusion-directed-observing/7` the camera uses water from the exterior grid cell.
 At (0, 0) a worldspace's persistent cell can carry the same coordinates. Its objects still count.
 Two different exterior cells at the same coordinates still leave the station unassessed.
 Start a fresh search for checkpoints made under an earlier policy.

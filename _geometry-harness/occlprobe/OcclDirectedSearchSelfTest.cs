@@ -84,9 +84,17 @@ static class OcclDirectedSearchSelfTest
             && ReferenceEquals(shortlist.Planes[^1].Content, manyPlanes[^1].Content), "no Cartesian bounds work; unplanned plane kept intact");
         check("DS34 shortlist ordinals are dense and known bounds precede retained unknowns", shortWork.Select(w => w.Ordinal)
             .SequenceEqual(Enumerable.Range(0, shortWork.Length).Select(i => (long)i))
-            && shortlist.Planes[0].Content.SequenceEqual(manyContents.Where(k => OcclusionPairIndex.MayOverlap(boundFacts[k], Envelope(manyPlanes[0])!.Value))
-                .OrderByDescending(k => boundFacts[k].Spheres is not null)),
-            "source order retained within known and unknown groups; no unknown pair is lost");
+            && shortlist.Planes[0].Content.ToHashSet().SetEquals(manyContents.Where(k => OcclusionPairIndex.MayOverlap(boundFacts[k], Envelope(manyPlanes[0])!.Value)))
+            && shortlist.Planes[0].Content.Select(k => boundFacts[k].Spheres is null).SequenceEqual(
+                shortlist.Planes[0].Content.Select(k => boundFacts[k].Spheres is null).Order()),
+            "no unknown pair is lost");
+        // Square (0, 0) has its middle at (2048, 2048). By hand: radius over distance, at least 1024.
+        (FormKey Key, System.Numerics.Vector3 At, float Radius)[] sized = { (manyContents[0], new(2048, 7048, 0), 100), (manyContents[1], new(2048, 2148, 0), 50),
+            (manyContents[2], new(2048, 2048, 0), 200), (manyContents[3], new(2048, 2548, 9000), 50) };
+        var ordered = OcclDirectedShortlist.Select(new[] { manyPlanes[0] with { Content = sized.Select(s => s.Key).ToArray() } },
+            k => { var s = sized.First(x => x.Key == k); return new(k, world, s.At, new[] { new SphereBound(s.At, s.Radius) }); }, Envelope);
+        check("DS60 large and near objects come first, and equal ones keep their order", ordered.Planes[0].Content
+            .SequenceEqual(new[] { manyContents[2], manyContents[1], manyContents[3], manyContents[0] }), "100 units across at 5000 is smaller than 50 close by");
         bool boundsCancelled = false;
         using (var stopIndex = new CancellationTokenSource())
         {
