@@ -32,6 +32,8 @@ using SkyWright.RunLog;
 // exact FormKeys a detector emitted with --emit. See ../_shared/ConflictReport.cs.
 //
 // usage: patchprobe --verify conflicts.json [--verify ...] [--list N] [--roots "C:\a;D:\b"]
+//        patchprobe --self-test
+// Exit 1 when a --verify file could not be read: the others are still verified.
 //
 // Finding the patches for a pair (--pair), the cross-list survey and their hit list (--json) are the houseCARL
 // integration module's (step 3 of the SkyWright / houseCARL boundary); this program verifies. Both read the same
@@ -39,6 +41,8 @@ using SkyWright.RunLog;
 
 // Nothing is compiled in — see ../_shared/HarnessTarget.cs. --roots overrides the sweep list;
 // Require runs after the flag loop so passing it never trips the check.
+if (args.Length == 1 && args[0] == "--self-test") return PatchSelfTest.Run();
+
 using var __run = RunLog.BeginProcess("patchprobe", args);
 
 var roots = HarnessTarget.SearchRoots.ToList();
@@ -116,16 +120,29 @@ HashSet<FormKey>? RecordsOf(string path)
     return set;
 }
 
-void Verify(string file)
+bool Verify(string file)
 {
     ConflictFile cf;
-    try { cf = ConflictIo.Read(file); }
-    catch (Exception ex) { Console.Error.WriteLine($"could not read {file}: {ex.Message}"); return; }
+    Dictionary<Conflict, (HashSet<FormKey> Need, HashSet<FormKey> Alt)> records;
+    try
+    {
+        cf = ConflictIo.Read(file);
+        if (cf.Conflicts is null) throw new InvalidDataException("it lists no conflicts");
+        static HashSet<FormKey> Keys(IReadOnlyList<ConflictRecord>? rs) => (rs ?? Array.Empty<ConflictRecord>()).Select(r => FormKey.Factory(r.FormKey)).ToHashSet();
+        records = new(ReferenceEqualityComparer.Instance);
+        foreach (var c in cf.Conflicts) records[c] = (Keys(c.Necessary), Keys(c.Alternative));
+    }
+    catch (Exception ex)
+    {
+        SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
+        Console.Error.WriteLine($"The conflict file '{file}' could not be read, so nothing in it was verified ({ex.Message.ReplaceLineEndings(" ").TrimEnd('.')}); run the detector again with --emit to write it anew.");
+        return false;
+    }
 
     Console.WriteLine();
     Console.WriteLine($"════════ RECORD-LEVEL VERIFICATION — {cf.Conflicts.Count:N0} conflicts from {cf.Probe} ({cf.GeneratedUtc}) ════════");
 
-    int confirmed = 0, partial = 0, unrelated = 0, noCandidate = 0, unpaired = 0, unreadable = 0, weakPair = 0;
+    int confirmed = 0, partial = 0, alternative = 0, unrelated = 0, noRecords = 0, noCandidate = 0, unpaired = 0, unreadable = 0, weakPair = 0;
     int generatedSkipped = 0, alreadyActive = 0;
     var lines = new List<string>();
     // Roadmap 2.4: the candidates a differential run can actually test — installed in THIS
@@ -154,8 +171,7 @@ void Verify(string file)
         }
         if (cands.Count == 0) { noCandidate++; continue; }
 
-        var need = c.Necessary.Select(r => FormKey.Factory(r.FormKey)).ToHashSet();
-        var alt = (c.Alternative ?? Array.Empty<ConflictRecord>()).Select(r => FormKey.Factory(r.FormKey)).ToHashSet();
+        var (need, alt) = records[c];
 
         var scored = new List<(Found F, int Hit, int Alt, bool Readable)>();
         foreach (var cand in cands)
@@ -172,10 +188,12 @@ void Verify(string file)
         if (!best.Readable) unreadable++;
         else if (verdict == "CONFIRMED") confirmed++;
         else if (verdict == "PARTIAL") partial++;
+        else if (verdict == "ALTERNATIVE") alternative++;
+        else if (verdict == "NO RECORDS") noRecords++;
         else unrelated++;
 
         bool weak = Ubiquitous.Contains(c.A) || Ubiquitous.Contains(c.B);
-        if (weak && (verdict == "CONFIRMED" || verdict == "PARTIAL")) weakPair++;
+        if (weak && verdict is "CONFIRMED" or "PARTIAL" or "ALTERNATIVE") weakPair++;
 
         lines.Add($"\n{verdict + (weak ? "*" : ""),-12}{c.Kind}   {c.A}  x  {c.B}");
         lines.Add($"            {c.Summary}");
@@ -186,12 +204,15 @@ void Verify(string file)
                                 .Concat(ranked.Where(s => s.Readable && s.Hit == 0 && s.Alt == 0).Take(3)))
             lines.Add(!s.Readable
                 ? $"            [{s.F.State,-16}] {s.F.Plugin}  — UNREADABLE, cannot be judged"
-                : $"            [{s.F.State,-16}] {s.F.Plugin}  overrides {s.Hit} of {need.Count} broken record(s)"
+                : $"            [{s.F.State,-16}] {s.F.Plugin}  " + (need.Count == 0 ? "no broken record is named to check it against" : $"overrides {s.Hit} of {need.Count} broken record(s)")
                   + (s.Alt > 0 ? $", plus {s.Alt} of {alt.Count} alternative-fix record(s)" : "")
-                  + $"   [{s.F.Instance}]");
+                  + $"   [{s.F.Instance}, {s.F.Mod}]"
+                  + (OtherCopyLoaded(s.F) ? "  (not loaded: the game gets another copy of this file)" : ""));
         int zeros = ranked.Count(s => s.Readable && s.Hit == 0 && s.Alt == 0);
         if (zeros > 3) lines.Add($"            ... and {zeros - 3} more that master both and override none of them");
-        if (best.Hit == 0 && best.Alt == 0 && best.Readable)
+        if (verdict == "NO RECORDS")
+            lines.Add($"            -> the conflict names no record a patch must change, so masters alone cannot show a fix.");
+        else if (best.Hit == 0 && best.Alt == 0 && best.Readable)
             lines.Add($"            -> masters both, touches none of the broken records. Not a fix for THIS.");
 
         // The uncomfortable case, and the one most worth surfacing: the fix is already switched on
@@ -203,7 +224,7 @@ void Verify(string file)
             lines.Add($"            -> ALREADY ACTIVE here and the conflict still stands: check load order, or the cover is partial.");
         }
 
-        foreach (var s in scored.Where(s => s.Readable && s.Hit > 0 && s.F.State == Where.Installed))
+        foreach (var s in scored.Where(s => s.Readable && s.Hit > 0 && s.F.State == Where.Installed && !OtherCopyLoaded(s.F)))
         {
             var cur = differentialCandidates.GetValueOrDefault(s.F.Plugin);
             differentialCandidates[s.F.Plugin] = (cur.Hits + s.Hit, cur.Conflicts + 1);
@@ -212,10 +233,12 @@ void Verify(string file)
 
     Console.WriteLine($"   CONFIRMED (a candidate overrides every broken record) : {confirmed:N0}");
     Console.WriteLine($"   PARTIAL   (overrides some)                            : {partial:N0}");
+    Console.WriteLine($"   ALTERNATIVE (overrides only an alternative fix's)     : {alternative:N0}");
     Console.WriteLine($"   UNRELATED (masters both, touches none)                : {unrelated:N0}");
     Console.WriteLine($"   ---- not judged, and why ----");
     Console.WriteLine($"   no candidate plugin masters both                      : {noCandidate:N0}");
     Console.WriteLine($"   conflict names only one party (nothing to look up)    : {unpaired:N0}");
+    Console.WriteLine($"   conflict names no record a patch must change          : {noRecords:N0}");
     Console.WriteLine($"   candidate unreadable                                  : {unreadable:N0}");
     Console.WriteLine($"   ---- notes ----");
     Console.WriteLine($"   best candidate is ALREADY ACTIVE, conflict still stands: {alreadyActive:N0}   <- load order, or partial cover");
@@ -230,8 +253,13 @@ void Verify(string file)
             Console.WriteLine($"   {v.Hits,4} record(s) over {v.Conflicts,3} conflict(s)   {plugin}");
     }
     foreach (var l in lines.Take(listN * 10)) Console.WriteLine(l);
+    return true;
 }
 
-foreach (var v in verifyFiles) Verify(v);
+// Ticking this copy's plugin changes nothing: the name is already active, and the game gets it from elsewhere.
+bool OtherCopyLoaded(Found f) => f.State == Where.Installed && targetInst.Active.Contains(f.Plugin);
+
+int unreadInputs = 0;
+foreach (var v in verifyFiles) if (!Verify(v)) unreadInputs++;
 Console.WriteLine($"\nelapsed {sw.Elapsed.TotalSeconds:0.0}s");
-return 0;
+return unreadInputs == 0 ? 0 : 1;

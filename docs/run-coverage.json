@@ -1396,6 +1396,7 @@
         "--list": "Set list for this invocation; consult the linked parser for accepted values.",
         "--pair": "Refused in one sentence: finding the patches for a pair is SkySteward's patchfind.",
         "--roots": "Set roots for this invocation; consult the linked parser for accepted values.",
+        "--self-test": "Run the known-answer self-test over a synthetic MO2 instance; exit 0 when every case passes.",
         "--verify": "Set verify for this invocation; consult the linked parser for accepted values."
       }
     },

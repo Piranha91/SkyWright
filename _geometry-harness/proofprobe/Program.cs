@@ -450,6 +450,9 @@ Console.WriteLine("\nPROOF — the detector cores (_shared/DetectorModel.cs)\n")
        && DetectorModel.Verdict(true, 0, 3, 2) == "ALTERNATIVE"
        && DetectorModel.Verdict(false, 0, 3, 0) == "UNREADABLE",
           "all five arms");
+    Check("core: a conflict that requires no record is never CONFIRMED",
+          DetectorModel.Verdict(true, 0, 0, 0) == "NO RECORDS" && DetectorModel.Verdict(true, 0, 0, 1) == "ALTERNATIVE",
+          "0 of 0 covers nothing");
 
     // CoverageLoss — 3.5.5's candidate selector. The rule exists because E5's 26-target null
     // proved nothing: every target sat on ground where the two arms were geometrically identical.

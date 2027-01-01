@@ -1334,12 +1334,14 @@ public static partial class DetectorModel
 
     /// <summary>The record-level verify verdict. CONFIRMED means every necessary record is
     /// overridden — which is COVERAGE, not repair: content and load-order position are not judged
-    /// here, and the differential run exists precisely because a CONFIRMED patch can net to zero.</summary>
+    /// here, and the differential run exists precisely because a CONFIRMED patch can net to zero. A conflict that
+    /// requires no particular record has nothing to cover, so it is never CONFIRMED: NO RECORDS, or ALTERNATIVE.</summary>
     public static string Verdict(bool readable, int necessaryHit, int necessaryCount, int alternativeHit)
         => !readable ? "UNREADABLE"
-         : necessaryHit == necessaryCount ? "CONFIRMED"
+         : necessaryCount > 0 && necessaryHit == necessaryCount ? "CONFIRMED"
          : necessaryHit > 0 ? "PARTIAL"
          : alternativeHit > 0 ? "ALTERNATIVE"
+         : necessaryCount == 0 ? "NO RECORDS"
          : "UNRELATED";
 
     // ---- the differential credit rule (2026-09-03; handoff 2026-09-12, board Q9) ----------------------------

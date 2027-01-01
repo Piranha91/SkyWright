@@ -87,7 +87,8 @@ public sealed class PatchIndex
                 var dir = Path.GetDirectoryName(ini)!;
                 if (dir.Contains("$RECYCLE", StringComparison.OrdinalIgnoreCase)) continue;
                 string mods, profile;
-                HashSet<string> active;
+                HashSet<string> active, loaded;
+                var extra = new List<(string Dir, string Name)>();
                 try
                 {
                     var folders = SkyWright.Core.Mo2Instance.Folders(dir);
@@ -100,6 +101,18 @@ public sealed class PatchIndex
                     var composition = SkyWright.Core.Mo2LoadOrder.ReadComposition(pdir);
                     // Applicability, not an order measured: implicit always-on masters count too.
                     active = new HashSet<string>(composition.ActivePluginNames.Concat(composition.ImplicitPluginNames), StringComparer.OrdinalIgnoreCase);
+                    // Which copy of each active plugin the game gets (overwrite, then the enabled mods by priority, then the
+                    // game's Data) is Mo2LoadOrder's to say; any other copy of the same file is installed, not active.
+                    string data = SkyWright.Core.Mo2Instance.TryResolve(dir, out var resolved) ? resolved!.DataDir : "";
+                    if (data.Length == 0)
+                    {
+                        notSearched?.Invoke("game-data", dir, "the instance names no readable game folder");
+                        Console.Error.WriteLine($"The game's Data folder of MO2 instance '{dir}' could not be found, so patches in it are not listed; check the game path in MO2.");
+                    }
+                    loaded = SkyWright.Core.Mo2LoadOrder.Build(pdir, mods, data, folders.OverwriteDir).OrderedPaths
+                        .Select(Norm).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (Directory.Exists(folders.OverwriteDir)) extra.Add((folders.OverwriteDir, "overwrite"));
+                    if (data.Length > 0) extra.Add((data, "game Data"));
                 }
                 catch (Exception ex)
                 {
@@ -108,7 +121,7 @@ public sealed class PatchIndex
                     Console.Error.WriteLine($"Cannot read MO2 instance '{dir}': {ex.Message}; check its settings in MO2.");
                     continue;
                 }
-                instances.Add(new Instance(Path.GetFileName(dir), dir, mods, profile ?? "?", active));
+                instances.Add(new Instance(Path.GetFileName(dir), dir, mods, profile ?? "?", active, loaded, extra));
             }
         }
 
@@ -136,7 +149,7 @@ public sealed class PatchIndex
         foreach (var inst in instances)
         {
             run.Advance();
-            foreach (var modDir in Directory.EnumerateDirectories(inst.Mods))
+            foreach (var (modDir, modName) in Directory.EnumerateDirectories(inst.Mods).Select(d => (d, Path.GetFileName(d))).Concat(inst.Extra))
             {
                 foreach (var pl in Directory.EnumerateFiles(modDir).Where(IsPlugin))
                 {
@@ -152,9 +165,9 @@ public sealed class PatchIndex
 
                     string file = Path.GetFileName(pl);
                     var state = inst == targetInst
-                        ? (inst.Active.Contains(file) ? Where.Active : Where.Installed)
-                        : (inst.Active.Contains(file) ? Where.OtherListActive : Where.OtherListPresent);
-                    var f = new Found(file, inst.Name, Path.GetFileName(modDir), state, pl, masters);
+                        ? (inst.Loaded.Contains(Norm(pl)) ? Where.Active : Where.Installed)
+                        : (inst.Loaded.Contains(Norm(pl)) ? Where.OtherListActive : Where.OtherListPresent);
+                    var f = new Found(file, inst.Name, modName, state, pl, masters);
 
                     if (!seenPlugin.TryGetValue(file, out var lst)) seenPlugin[file] = lst = new List<Found>();
                     lst.Add(f);
@@ -232,4 +245,8 @@ public enum Where { Active = 0, Installed = 1, OtherListActive = 2, OtherListPre
 /// <param name="FullPath">Kept so --verify can reopen the candidate and read its RECORDS, not just its header.</param>
 /// <param name="Masters">The full declared master set — what --applicable is decided from.</param>
 public sealed record Found(string Plugin, string Instance, string Mod, Where State, string FullPath, string[] Masters);
-public sealed record Instance(string Name, string Dir, string Mods, string Profile, HashSet<string> Active);
+/// <param name="Active">The names of the plugins the profile loads.</param>
+/// <param name="Loaded">The one file the game gets for each of them, by full path.</param>
+/// <param name="Extra">The places outside the mods folder that hold plugins: MO2's overwrite and the game's Data.</param>
+public sealed record Instance(string Name, string Dir, string Mods, string Profile, HashSet<string> Active, HashSet<string> Loaded,
+                              IReadOnlyList<(string Dir, string Name)> Extra);
