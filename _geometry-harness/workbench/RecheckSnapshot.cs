@@ -30,6 +30,9 @@ internal static class RecheckSnapshot
     /// <summary>Null when <paramref name="un"/> and <paramref name="pa"/> measured the same load order, the patched one with exactly
     /// the patch of <paramref name="delta"/> appended (by name and content hash), the same population for that patch and the same
     /// measurement policy; else the one sentence the proof is refused with.</summary>
+    /// <summary>The probes that take no population file: each run reads the whole load order.</summary>
+    static readonly HashSet<string> WholeOrder = new(StringComparer.Ordinal) { "doorprobe" };
+
     internal static string? Unbound(ConflictFile un, ConflictFile pa, PatchDelta delta, string populationFile)
     {
         string probe = un.Probe;
@@ -50,6 +53,7 @@ internal static class RecheckSnapshot
         foreach (var (e, arm) in new[] { (un, "unpatched"), (pa, "patched") })
         {
             var pop = e.Configuration!.Population;
+            if (WholeOrder.Contains(probe) && pop == "load-time") continue;   // it read every door, the patch's cells among them
             int at = pop.IndexOf("+population:", StringComparison.Ordinal);
             if (at < 0 || pop != PopulationRules.Identity(pop[..at], popSha))
                 return $"the {arm} {probe} run measured population {pop}, not the population {Short(popSha)} written for {delta.Plugin}, so it did not measure the patch's cells; prove again.";

@@ -44,6 +44,17 @@ public sealed class RecheckSnapshotTests : IDisposable
         Assert.Null(RecheckSnapshot.Unbound(u, p, Delta, pf));
     }
 
+    /// <summary>doorprobe takes no population file: it reads every door, so its runs are bound by the order and the patch alone.
+    /// A probe that does take one is still refused without it.</summary>
+    [Theory]
+    [InlineData("doorprobe", true)]
+    [InlineData("overlapprobe", false)]
+    public void Only_a_probe_that_reads_the_whole_order_is_bound_without_a_population(string probe, bool bound)
+    {
+        var (u, p) = Pair("load-time");
+        Assert.Equal(bound, RecheckSnapshot.Unbound(u with { Probe = probe }, p with { Probe = probe }, Delta, Population()) is null);
+    }
+
     [Fact]
     public void A_patched_run_that_hashed_other_bytes_is_refused()
     {

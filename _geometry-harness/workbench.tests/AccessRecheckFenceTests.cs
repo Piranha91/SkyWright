@@ -13,7 +13,7 @@ public class AccessRecheckFenceTests
     public void The_existing_recheck_runs_no_probe_for_an_access_check()
     {
         Assert.DoesNotContain(Recheck.ProbeOfCheck.Keys, k => AccessRows.IsAccessCheck(k));
-        Assert.Equal(4, Recheck.ProbeOfCheck.Count);                           // the four checks it re-runs today, no more
+        Assert.Equal(5, Recheck.ProbeOfCheck.Count);                           // the five checks it re-runs today, no more
     }
 
     [Fact]

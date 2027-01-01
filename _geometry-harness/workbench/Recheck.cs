@@ -44,6 +44,7 @@ internal static class Recheck
     {
         [SwitchWords.CheckId] = "stateprobe",
         ["geometry.object-overlap"] = "overlapprobe", ["geometry.placement-contact"] = "contactprobe", ["geometry.fixture-empty-space"] = "contactprobe",
+        ["geometry.load-door"] = "doorprobe",
     };
 
     /// <summary>H2: which build of the probe runs. The bundle's recorded build (by digest, the run engine's package rule) when
