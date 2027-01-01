@@ -71,7 +71,7 @@ internal static class ProbeHelp
 
             Fixed objects are always listed. A loose item such as a cup or a book is listed when it lost its only measured support and nothing was measured beneath it within 128 units, or when a quest uses it. Where a loose item ends up depends on the game's physics, which the check does not predict. Something that already floated before the mod made its change is not counted against it.
 
-            Loose clutter never counts as holding up a fixed object, and outdoors the ground counts as a support. An object or ground it cannot read is counted as not judged, and so stays unconfirmed when a fix is rechecked. An item you can pick up, or a light, left more than 4 units inside something by another mod is listed here as sunk, where the mods place it; physics may move a loose one. Every other kind of sunk object is left to the {Named("geometry.object-overlap")} check.
+            Loose clutter never counts as holding up a fixed object, and outdoors the ground counts as a support. An object or ground it cannot read is counted as not judged, and stays unconfirmed on a recheck. An item you can pick up, or a light, left more than 4 units inside something by another mod is listed here as sunk, where the mods place it; physics may move a loose one. Every other kind of sunk object is left to the {Named("geometry.object-overlap")} check.
             """),
 
         ["loadability.dangling-references"] = new(
