@@ -37,7 +37,7 @@ enum PlaneProvenance { Vanilla, Inherited, Added, Moved }
 // load order (the version that wins), the checked plugins' own headers (their masters) and whether a checked plugin
 // places references in the plane's cell. PROVENANCE above is the planes report's older reading and is left as it was.
 //   added      a checked plugin defines it;
-//   moved      the last change in load order is a checked plugin's version (it wins as the checked mod placed it);
+//   moved      a checked plugin changed it (place, size, shape or switch), whether or not a later mod changed it again;
 //   inherited  defined by a master of a checked plugin, unchanged by the checked mod, in a cell the checked mod edits;
 //   standing   anything else, and every plane when no mod is checked.
 enum PlaneOrigin { Standing, Inherited, Added, Moved }
@@ -161,11 +161,11 @@ static class PlaneOrigins
 {
     /// <summary>The plane's origin against the checked mod (see the header above). <paramref name="checkedPlugins"/> and
     /// <paramref name="masters"/> by file name, any case.</summary>
-    public static PlaneOrigin Classify(string definedBy, string? lastChangedBy, IReadOnlySet<string> checkedPlugins,
+    public static PlaneOrigin Classify(string definedBy, IEnumerable<string> changedBy, IReadOnlySet<string> checkedPlugins,
                                        IReadOnlySet<string> masters, bool cellEditedByChecked)
         => checkedPlugins.Count == 0 ? PlaneOrigin.Standing
          : checkedPlugins.Contains(definedBy) ? PlaneOrigin.Added
-         : lastChangedBy is not null && checkedPlugins.Contains(lastChangedBy) ? PlaneOrigin.Moved
+         : changedBy.Any(checkedPlugins.Contains) ? PlaneOrigin.Moved
          : masters.Contains(definedBy) && cellEditedByChecked ? PlaneOrigin.Inherited
          : PlaneOrigin.Standing;
 
@@ -183,7 +183,7 @@ static class PlaneOrigins
     {
         string definedBy = history?.DefinedBy ?? plane.FormKey.ModKey.FileName.String;
         bool edited = placers.EditedBy(plane, recordCell, worldspace, interior, chk.Plugins);
-        var o = Classify(definedBy, history?.ChangedBy, chk.Plugins, chk.MasterSet, edited);
+        var o = Classify(definedBy, history?.Edits.Select(e => e.Plugin) ?? Array.Empty<string>(), chk.Plugins, chk.MasterSet, edited);
         return (o, chk.MastersUnread && chk.Plugins.Count > 0 && o == PlaneOrigin.Standing && edited);
     }
 
@@ -204,7 +204,7 @@ static class PlaneOrigins
     public static string Meaning(PlaneOrigin o, bool anyChecked) => o switch
     {
         PlaneOrigin.Added => "the checked mod adds",
-        PlaneOrigin.Moved => "the checked mod moves",
+        PlaneOrigin.Moved => "the checked mod changes",
         PlaneOrigin.Inherited => "from a master, in a cell the checked mod edits",
         _ => anyChecked ? "the checked mod leaves alone" : "(no mod is being checked)",
     };
@@ -238,12 +238,22 @@ static class PlaneOrigins
     public static string Words(PlaneRender p) => p.Origin switch
     {
         PlaneOrigin.Added => $"added by the checked mod ({p.DefinedBy})",
-        PlaneOrigin.Moved => $"moved by the checked mod ({p.ChangedBy}; defined by {p.DefinedBy})",
+        PlaneOrigin.Moved => Changes(p),
         PlaneOrigin.Inherited => $"from {p.DefinedBy}, a master of the checked mod, standing in a cell the checked mod edits",
         _ when p.MaybeFromMaster => $"left alone by the checked mod (defined by {p.DefinedBy}), unless {p.DefinedBy} is one of its masters: "
                                     + "not all of them could be read",
         _ => $"left alone by the checked mod (defined by {p.DefinedBy})",
     };
+
+    /// <summary>Who changed the plane, from the checked mod's first change on, and what each of them changed.</summary>
+    static string Changes(PlaneRender p)
+    {
+        var edits = p.Edits.SkipWhile(e => !p.CheckedPlugins.Contains(e.Plugin)).ToList();
+        if (edits.Count == 0) return $"changed by the checked mod (defined by {p.DefinedBy})";
+        return edits.Count == 1 ? $"{edits[0].What} by the checked mod ({edits[0].Plugin}; defined by {p.DefinedBy})"
+            : $"changed by {string.Join(", then by ", edits.Select(e => e.Plugin))} "
+              + $"({string.Join("; ", edits.Select(e => $"{e.Plugin}: {e.What}"))}; defined by {p.DefinedBy})";
+    }
 }
 
 /// <summary>One occlusion plane as the winning state places it, with the provenance the load walk
@@ -266,6 +276,9 @@ sealed record PlaneRender(
     /// <summary>V2-1, Codex Q8: "left alone" may be wrong: the checked mod's masters could not all be read, and this plane
     /// stands in a cell the checked mod edits, defined by a plugin not among the masters read.</summary>
     public bool MaybeFromMaster { get; init; }
+    /// <summary>Every change to it in load order, and the checked plugins: what the hover says of a changed plane.</summary>
+    public IReadOnlyList<PlaneEdit> Edits { get; init; } = Array.Empty<PlaneEdit>();
+    public IReadOnlySet<string> CheckedPlugins { get; init; } = new HashSet<string>();
     Vector3[]? _corners;
     Vector3[]? _quad;
 
@@ -345,18 +358,24 @@ static class PlanePalette
     };
 }
 
+/// <summary>One plugin's change to a plane, in the modder's words ("moved and resized").</summary>
+sealed record PlaneEdit(string Plugin, string What);
+
 /// <summary>Every plugin's version of one PlaneMarker ref, in load order, reduced to what provenance needs:
 /// who defined it, who last changed it, and the chain of plugins that carry it.</summary>
 sealed class PlaneHistory
 {
     public string DefinedBy = "";
     public readonly List<string> Chain = new();
+    /// <summary>Each version that differs from the one before it. A copy is no change.</summary>
+    public readonly List<PlaneEdit> Edits = new();
     public string? ChangedBy;
     public bool Changed;
     string _type = "";
     Vec3 _pos, _rot, _bounds;
     float _scale;
-    bool _disabled, _deleted;
+    EnableFacts _enable;
+    bool _deleted;
 
     /// <summary>Owned copy for a prepared cell. The history is built while plugin overlays are
     /// alive, then survives them; each shot gets its own copy because <see cref="Record"/> is a
@@ -373,10 +392,10 @@ sealed class PlaneHistory
             _rot = _rot,
             _bounds = _bounds,
             _scale = _scale,
-            _disabled = _disabled,
+            _enable = _enable,
             _deleted = _deleted,
         };
-        copy.Chain.AddRange(Chain);
+        copy.Chain.AddRange(Chain); copy.Edits.AddRange(Edits);
         return copy;
     }
 
@@ -392,21 +411,32 @@ sealed class PlaneHistory
     {
         string type = r.Primitive?.Type ?? "";
         var bounds = r.Primitive?.Bounds ?? default;
+        var enable = new EnableFacts(r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite);
         if (!hist.TryGetValue(r.FormKey, out var h))
         {
             h = new PlaneHistory { DefinedBy = plugin };
             hist[r.FormKey] = h;
         }
-        else if (!Same(r.Position, h._pos, 0.01f) || !Same(r.Rotation, h._rot, 1e-4f) || !Same(bounds, h._bounds, 0.01f)
-                 || type != h._type || MathF.Abs(r.Scale - h._scale) > 1e-4f
-                 || r.InitiallyDisabled != h._disabled || r.Deleted != h._deleted)
+        else
         {
-            h.Changed = true;
-            h.ChangedBy = plugin;
+            var what = new List<string>();
+            if (r.Deleted != h._deleted) what.Add(r.Deleted ? "deleted" : "restored");
+            if (!Same(r.Position, h._pos, 0.01f)) what.Add("moved");
+            if (!Same(r.Rotation, h._rot, 1e-4f)) what.Add("turned");
+            if (!Same(bounds, h._bounds, 0.01f) || MathF.Abs(r.Scale - h._scale) > 1e-4f) what.Add("resized");
+            if (type != h._type) what.Add("given another shape");
+            if (enable.Parent != h._enable.Parent || (enable.Parent is not null && enable.Opposite != h._enable.Opposite)) what.Add("given another enable parent");
+            else if (!EnableFacts.Same(enable, h._enable)) what.Add(r.InitiallyDisabled ? "switched off" : "switched on");
+            if (what.Count > 0)
+            {
+                h.Changed = true;
+                h.ChangedBy = plugin;
+                h.Edits.Add(new(plugin, what.Count == 1 ? what[0] : string.Join(", ", what.SkipLast(1)) + " and " + what[^1]));
+            }
         }
         h.Chain.Add(plugin);
         h._type = type; h._pos = r.Position; h._rot = r.Rotation; h._bounds = bounds;
-        h._scale = r.Scale; h._disabled = r.InitiallyDisabled; h._deleted = r.Deleted;
+        h._scale = r.Scale; h._enable = enable; h._deleted = r.Deleted;
     }
 
     public PlaneProvenance Classify(bool cellContested)

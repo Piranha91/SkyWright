@@ -4499,7 +4499,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     new System.Numerics.Vector3(prim.Bounds.X, prim.Bounds.Y, prim.Bounds.Z),
                     new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z),
                     r.Rotation, r.Scale, prov, definedBy, h?.ChangedBy,
-                    h?.Chain ?? new List<string> { definedBy }, RuntimeId(r.FormKey)) { Origin = origin, MaybeFromMaster = maybeFromMaster });
+                    h?.Chain ?? new List<string> { definedBy }, RuntimeId(r.FormKey)) { Origin = origin, MaybeFromMaster = maybeFromMaster,
+                        Edits = h?.Edits.ToArray() ?? Array.Empty<ViewProbe.PlaneEdit>(), CheckedPlugins = checkedScope.Plugins });
             }
             int nPortal = planes.Count(p => p.Kind == ViewProbe.PlaneKind.PortalBox), nBox = planes.Count - nPortal;
             int Prov(ViewProbe.PlaneProvenance pv) => planes.Count(p => p.Provenance == pv);

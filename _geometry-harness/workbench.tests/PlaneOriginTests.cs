@@ -38,7 +38,7 @@ public class PlaneOriginTests
     static readonly HashSet<string> Masters = new(StringComparer.OrdinalIgnoreCase) { "Skyrim.esm", "Lands.esp" };
 
     static PlaneOrigin O(Dictionary<FormKey, PlaneHistory> h, FormKey k, bool cellEdited, IReadOnlySet<string>? chk = null)
-        => PlaneOrigins.Classify(h[k].DefinedBy, h[k].ChangedBy, chk ?? Checked, Masters, cellEdited);
+        => PlaneOrigins.Classify(h[k].DefinedBy, h[k].Edits.Select(e => e.Plugin), chk ?? Checked, Masters, cellEdited);
 
     [Fact]
     public void A_planes_origin_comes_from_who_defines_it_who_wins_it_and_the_checked_plugins_masters_never_from_a_name()
@@ -48,11 +48,37 @@ public class PlaneOriginTests
         Assert.Equal(PlaneOrigin.Moved, O(h, B, cellEdited: true));
         Assert.Equal(PlaneOrigin.Inherited, O(h, C, cellEdited: true));
         Assert.Equal(PlaneOrigin.Standing, O(h, C, cellEdited: false));   // a master's plane in a cell the checked mod does not edit
-        Assert.Equal(PlaneOrigin.Inherited, O(h, D, cellEdited: true));    // the checked mod's move does not win
+        Assert.Equal(PlaneOrigin.Moved, O(h, D, cellEdited: true));        // the checked mod moved it, and a later mod again
         Assert.Equal("Later.esp", h[D].ChangedBy);
         Assert.Equal(PlaneOrigin.Standing, O(h, E, cellEdited: true));     // defined by a plugin that is no master of the checked one
         var none = new HashSet<string>();
         Assert.All(new[] { A, B, C, D, E }, k => Assert.Equal(PlaneOrigin.Standing, O(h, k, true, none)));   // no mod checked
+    }
+
+    [Fact]
+    public void A_changed_planes_hover_names_every_mod_that_changed_it_and_what_each_changed()
+    {
+        string Hover(params (string Plugin, Func<PlacedRef, PlacedRef> Edit)[] later)
+        {
+            var h = new Dictionary<FormKey, PlaneHistory>(); var r = Plane(D, 30f);
+            PlaneHistory.Record(h, r, "Lands.esp");
+            foreach (var (plugin, edit) in later) PlaneHistory.Record(h, r = edit(r), plugin);
+            var x = h[D].Copy();
+            var origin = PlaneOrigins.Classify(x.DefinedBy, x.Edits.Select(e => e.Plugin), Checked, Masters, cellEditedByChecked: false);
+            return PlaneOrigins.Words(new PlaneRender(D, PlaneKind.PortalBox, default, default, default, 1f, PlaneProvenance.Vanilla,
+                x.DefinedBy, x.ChangedBy, x.Chain, "01000D01") { Origin = origin, Edits = x.Edits, CheckedPlugins = Checked });
+        }
+        PlacedRef Move(PlacedRef r) => r with { Position = new Vec3(r.Position.X + 5, 0, 0) };
+        PlacedRef Grow(PlacedRef r) => r with { Primitive = new PlacedPrimitiveInfo("PortalBox", new Vec3(300, 2, 100)) };
+        PlacedRef Hang(PlacedRef r) => r with { EnableParent = A };
+        PlacedRef Copy(PlacedRef r) => r;
+        const string M = "Dawnguard.esm", L = "Later.esp";
+        Assert.Equal($"moved by the checked mod ({M}; defined by Lands.esp)", Hover((M, Move)));
+        Assert.Equal($"resized by the checked mod ({M}; defined by Lands.esp)", Hover((M, Grow), (L, Copy)));
+        Assert.Equal($"given another enable parent by the checked mod ({M}; defined by Lands.esp)", Hover((M, Hang)));
+        Assert.Equal($"moved and resized by the checked mod ({M}; defined by Lands.esp)", Hover((M, r => Grow(Move(r)))));
+        Assert.Equal($"changed by {M}, then by {L} ({M}: moved; {L}: resized; defined by Lands.esp)", Hover((M, Move), (L, Grow)));
+        Assert.Equal("left alone by the checked mod (defined by Lands.esp)", Hover((M, Copy), (L, Move)));
     }
 
     /// <summary>R63: the scene draws the target cell and a ring of cells round it, and each plane is judged against the cell
@@ -473,7 +499,7 @@ public class PlaneOriginTests
         var two = new Dictionary<PlaneOrigin, int> { [PlaneOrigin.Standing] = 3, [PlaneOrigin.Moved] = 1 };
         var e = PlaneKey.Entries(two, through: true, filled: false, anyChecked: true);
         Assert.Equal(new[] { PlaneKey.Swatch.ThickDashedWhite, PlaneKey.Swatch.ThinGrey, PlaneKey.Swatch.HiddenDashes }, e.Select(x => x.Swatch));
-        Assert.Equal("thick dashed white edge: occlusion plane the checked mod moves", e[0].Words);
+        Assert.Equal("thick dashed white edge: occlusion plane the checked mod changes", e[0].Words);
         Assert.StartsWith("1 occlusion plane that a plugin of the checked mod changes", e[0].Tip);
         Assert.Equal("thin grey edge: occlusion plane the checked mod leaves alone", e[1].Words);
         Assert.Equal("3 occlusion planes the checked mod has nothing to do with", e[1].Tip);
@@ -504,7 +530,7 @@ public class PlaneOriginTests
         var all = new[] { PlaneOrigin.Added, PlaneOrigin.Moved, PlaneOrigin.Inherited, PlaneOrigin.Standing };
         var key = PlaneKey.Entries(all.ToDictionary(o => o, _ => 1), false, false, anyChecked: true);
         var caption = PlaneOrigins.Caption(all.ToDictionary(o => o, _ => 1), anyChecked: true);
-        Assert.Equal(new[] { "thick white edge: occlusion plane the checked mod adds", "thick dashed white edge: occlusion plane the checked mod moves",
+        Assert.Equal(new[] { "thick white edge: occlusion plane the checked mod adds", "thick dashed white edge: occlusion plane the checked mod changes",
                              "thin white edge: occlusion plane from a master, in a cell the checked mod edits", "thin grey edge: occlusion plane the checked mod leaves alone" },
                      key.Select(e => e.Words));
         foreach (var e in key) Assert.Contains(e.Words.Replace(": occlusion plane ", ": ") + " 1", caption);

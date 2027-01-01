@@ -32,7 +32,7 @@ internal static class PlaneKey
                 $"{Count(PlaneOrigin.Added)} that a plugin of the checked mod defines"));
         if (N(PlaneOrigin.Moved) > 0)
             list.Add(new(Swatch.ThickDashedWhite, Words(PlaneOrigin.Moved),
-                $"{Count(PlaneOrigin.Moved)} that a plugin of the checked mod changes (where it stands, its size or shape, or whether it is enabled), and its version wins"));
+                $"{Count(PlaneOrigin.Moved)} that a plugin of the checked mod changes (where it stands, its size or shape, or whether it is enabled). A later mod may have changed it again"));
         if (N(PlaneOrigin.Inherited) > 0)
             list.Add(new(Swatch.ThinWhite, Words(PlaneOrigin.Inherited),
                 $"{Count(PlaneOrigin.Inherited)} that a master of the checked mod defines and the checked mod leaves as it is, standing in a cell where the checked mod places objects"));
