@@ -18,7 +18,8 @@ static class ContactCredit
     /// v6 (2026-12-31): the outdoor ground holds things up; loose clutter holds up no fixture; a bounds box is no contact; a base is
     /// judged by its flag and collision, never its editor id; an object switched off through its parent is set aside; loose items with
     /// nothing measured beneath them, or that a quest names, are emitted.
-    public const string SweepPolicyVersion = "placement_contact_v6";
+    /// v7 (2026-12-31): a deeply sunk item of a type the overlap check does not compare is emitted.
+    public const string SweepPolicyVersion = "placement_contact_v7";
 
     public static string SweepPolicy(float eps, float reach, bool radius, bool bos, bool allRows, IEnumerable<string> forceEnable)
     {
@@ -69,6 +70,14 @@ static class ContactCredit
         => verdict is ContactVerdict.Stranded or ContactVerdict.Orphaned && population != DependencyPopulation.BethesdaFloor
            && (motion == DependentMotion.Fixed || motion == DependentMotion.Movable && (nothingBeneath || questObject));
 
+    /// <summary>A sunk item the emit carries: one a mod's change left more than <paramref name="eps"/> deeper inside something than it
+    /// was authored, of a record type the overlap check does not compare (<see cref="OverlapIndex.ComparedTypes"/>), and only
+    /// where the two come from different plugins. The overlap check lists the other types, so nothing is listed twice.</summary>
+    public static bool EmittedSunk(DependentMotion motion, ContactVerdict verdict, DependencyPopulation population, string type,
+                                   float depth, float authored, float eps, bool crossPlugin)
+        => verdict == ContactVerdict.Sunk && motion != DependentMotion.Unknown && population != DependencyPopulation.BethesdaFloor && crossPlugin
+           && !OverlapIndex.ComparedTypes.Contains(type) && depth - MathF.Max(authored, 0f) > eps;
+
     /// <summary>How far the nearest measured thing is, in the emit's words. Null: nothing was measured within reach.</summary>
     public static string Nearest(float? nearest, float reach)
         => nearest is { } d ? $"nearest thing now {d:0.#}u" : $"nothing measured within {reach:0.#} u";
@@ -87,24 +96,54 @@ static class ContactCredit
         return (PhysicalState.Holds, $"touches nothing within {eps:0.#}u (nearest {dist:0.#}u)");
     }
 
+    /// <summary>A sunk row's own predicate: the item still sits more than ε inside something, past what was authored. Never a statement
+    /// about where the game's physics puts it. <paramref name="against"/>, the object it was listed in, has to be readable or
+    /// measurably not there, or "clear" would only mean that nothing was measured.</summary>
+    public static (PhysicalState State, string Detail) SunkPredicate(ContactIndex cidx, BoxHash<FormKey> winHash, FormKey dep, FormKey? against,
+                                                                   float eps, Func<FormKey, string> baseLabel)
+    {
+        var (c, refusal) = WinnerContact(cidx, winHash, dep, eps, "sunk");
+        if (refusal is { } r) return r;
+        if (c is not null && c.Contact.EffectivePenetration - MathF.Max(c.PreexistingDepth, 0f) > eps)
+            return (PhysicalState.Holds, $"sunk {c.Contact.EffectivePenetration:0.#}u into {baseLabel(cidx.WinnerBase(c.Against))}");
+        if (against is { } host && !cidx.Index.IsDeletedNow(host))
+        {
+            var en = cidx.WinnerEnable(host);
+            if (!en.Resolved) return (PhysicalState.Unmeasured, "the enable chain of the object it was sunk in cannot be followed in this order");
+            if (en.Enabled && cidx.Summary(cidx.WinnerBase(host)) is not { CanHost: true, StandIn: false })
+                return (PhysicalState.Unmeasured, "the object it was sunk in could not be read under this order");
+        }
+        return (PhysicalState.Gone, $"no longer sunk more than {eps:0.#}u into anything measured");
+    }
+
+    /// <summary>What the dependent touches under the order the index holds, or the answer that needs no contact.</summary>
+    static (ArmContact? Contact, (PhysicalState, string)? Refusal) WinnerContact(ContactIndex cidx, BoxHash<FormKey> winHash, FormKey dep, float eps, string what)
+    {
+        var idx = cidx.Index;
+        var snaps = idx.History.Of(dep);
+        if (snaps is null || snaps.Count == 0) return (null, (PhysicalState.Unmeasured, "the dependent is not placed in this order"));
+        var win = snaps[^1];
+        if (win.Deleted || idx.IsDeletedNow(dep)) return (null, (PhysicalState.Gone, $"the dependent is deleted under this order — nothing is {what}"));
+        var en = cidx.WinnerEnable(dep);
+        if (!en.Resolved) return (null, (PhysicalState.Unmeasured, "the dependent's enable chain cannot be followed in this order"));
+        if (!en.Enabled) return (null, (PhysicalState.Gone, $"the dependent is disabled at runtime under this order — nothing is {what}"));
+        var b = cidx.WinnerBase(dep);
+        if (cidx.Summary(b) is not { CanDepend: true } g) return (null, (PhysicalState.Unmeasured, "the dependent has no solid to test under this order"));
+        if (g.StandIn) return (null, (PhysicalState.Unmeasured, "the dependent's mesh could not be read under this order"));
+        var box = cidx.WorldBox(b, win);
+        if (box.IsEmpty) return (null, (PhysicalState.Unmeasured, "the dependent has no geometry under this order"));
+        return (cidx.BestContact(dep, snaps.Count - 1, b, win, box, winHash, cidx.WinnerPlacement, (k, _) => cidx.WinnerBase(k), out _), null);
+    }
+
     /// <summary>The predicate re-measured for one dependent under the order <paramref name="cidx"/> holds.</summary>
     public static (PhysicalState State, string Detail) Predicate(ContactIndex cidx, BoxHash<FormKey> winHash, FormKey dep, float eps,
                                                                Func<FormKey, string> baseLabel, Func<FormKey, bool>? questObject = null)
     {
-        var idx = cidx.Index;
-        var snaps = idx.History.Of(dep);
-        if (snaps is null || snaps.Count == 0) return (PhysicalState.Unmeasured, "the dependent is not placed in this order");
+        var (c, refusal) = WinnerContact(cidx, winHash, dep, eps, "floating");
+        if (refusal is { } r) return r;
+        var snaps = cidx.Index.History.Of(dep)!;
         var win = snaps[^1];
-        if (win.Deleted || idx.IsDeletedNow(dep)) return (PhysicalState.Gone, "the dependent is deleted under this order — nothing floats");
-        var en = cidx.WinnerEnable(dep);
-        if (!en.Resolved) return (PhysicalState.Unmeasured, "the dependent's enable chain cannot be followed in this order");
-        if (!en.Enabled) return (PhysicalState.Gone, "the dependent is disabled at runtime under this order — nothing floats");
         var b = cidx.WinnerBase(dep);
-        if (cidx.Summary(b) is not { CanDepend: true } g) return (PhysicalState.Unmeasured, "the dependent has no solid to test under this order");
-        if (g.StandIn) return (PhysicalState.Unmeasured, "the dependent's mesh could not be read under this order");
-        var box = cidx.WorldBox(b, win);
-        if (box.IsEmpty) return (PhysicalState.Unmeasured, "the dependent has no geometry under this order");
-        var c = cidx.BestContact(dep, snaps.Count - 1, b, win, box, winHash, cidx.WinnerPlacement, (k, _) => cidx.WinnerBase(k), out _);
         if (c is not null && ContactIndex.Touches(c.Contact.EffectivePenetration, c.Contact.FacingDistance, eps))
             return Physical(true, c.Contact.FacingDistance, c.Contact.EffectivePenetration, eps, baseLabel(cidx.WinnerBase(c.Against)));
         if (cidx.GroundUnder(dep, snaps.Count - 1, b, win) is { } ground)

@@ -1204,7 +1204,9 @@ List<Predicate> MeasureBasePredicates(string path)
         foreach (var rec in c.Necessary)
         {
             if (c.Kind != "CONTACT") { list.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, PhysicalState.Unmeasured, "not a contact row")); continue; }
-            var (st, why) = ContactPredicate(FormKey.Factory(rec.FormKey));
+            var (st, why) = rec.Depth is not null
+                ? ContactCredit.SunkPredicate(cidx!, winHash, FormKey.Factory(rec.FormKey), other is null ? null : FormKey.Factory(other), eps, BaseLabel)
+                : ContactPredicate(FormKey.Factory(rec.FormKey));
             list.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, st, why));
         }
     }
@@ -1728,7 +1730,14 @@ bool Listed(ContactRow r) => ContactCredit.Emitted(r.Motion, r.Verdict, Pop(r), 
     && (Fixed(r) || ContactCredit.Emitted(r.Motion, r.Verdict, Pop(r), !Look(r.Dependent).Beneath, questRefs.Contains(r.Dependent)));
 string Loose(ContactRow r) => Fixed(r) ? "" : questRefs.Contains(r.Dependent) ? "a loose item a quest names lost its only measured support; " : "a loose item lost its only measured support; ";
 var listed = rel.Where(Listed).ToList();
-Console.WriteLine($"\n   listed: {listed.Count(Fixed):N0} Fixed and {listed.Count(r => !Fixed(r)):N0} loose (nothing measured beneath within {cidx.Reach:0.#}u, or named by a quest); "
+// Deeply sunk items of the types the overlap check does not compare, once per item and the object it is in. The other plugin is the
+// one that moved the support it is now inside, or the one that placed whatever else it ended up in.
+int SunkBy(ContactRow r) => r.Facts.WinnerContactIsHost ? r.Host.Mover : idx.History.Of(r.Winner!.Against) is { Count: > 0 } s ? s[^1].Plugin : r.Host.Mover;
+var sunkItems = rel.Where(r => r.Verdict == ContactVerdict.Sunk && r.Winner is not null
+        && ContactCredit.EmittedSunk(r.Motion, r.Verdict, Pop(r), TypeOf(r.DepBase), r.Facts.WinnerPenetration, r.Facts.WinnerPreexistingPenetration, eps,
+                                     SunkBy(r) != r.DepAuthor))
+    .GroupBy(r => (r.Dependent, r.Winner!.Against)).Select(g => g.OrderByDescending(r => r.Facts.WinnerContactIsHost).First()).ToList();
+Console.WriteLine($"\n   listed: {listed.Count(Fixed):N0} Fixed and {listed.Count(r => !Fixed(r)):N0} loose (nothing measured beneath within {cidx.Reach:0.#}u, or named by a quest), {sunkItems.Count:N0} sunk more than {eps:0.#}u into another plugin's object; "
                 + $"loose items left out because something measured lies beneath them: {rel.Count(r => r.Motion == DependentMotion.Movable && IsClass(r) && Pop(r) != DependencyPopulation.BethesdaFloor) - listed.Count(r => !Fixed(r)):N0}");
 
 // --emit: the class only — Fixed Stranded + Orphaned with a mod or USSEP mover, and the loose items above; the Bethesda floor withheld. The
@@ -1746,6 +1755,17 @@ if (emitPath is not null)
             $"{r.Verdict}: {BaseLabel(r.DepBase)} {r.Relation} on {BaseLabel(r.Host.PrevBase)} which {PluginName(r.Host.Mover)} {r.Host.Change}; {Loose(r)}{ContactCredit.Nearest(nearest, cidx!.Reach)}  {r.Dependent} / {r.Host.Key} in {CellOf(r.DepAuthoring.Cell)}",
             new List<ConflictRecord> { new(r.Dependent.ToString(), "placed-ref", CellOf(r.DepAuthoring.Cell), st, why, Wind: WindNoteOf(r.DepBase)) },
             new List<ConflictRecord> { new(r.Host.Key.ToString(), "placed-ref", null) }));
+    }
+    foreach (var r in sunkItems)
+    {
+        var against = r.Winner!.Against;
+        string into = BaseLabel(cidx!.WinnerBase(against)), by = PluginName(SunkBy(r));
+        conflicts.Add(new Conflict("CONTACT", PluginName(r.DepAuthor), by,
+            $"Sunk: {BaseLabel(r.DepBase)} sits {r.Facts.WinnerPenetration:0.#}u inside {into}, placed by {by}; "
+            + (Fixed(r) ? "" : "a loose item, so the game's physics may move it when the area loads; where it ends up was not measured")
+            + $"  {r.Dependent} / {against} in {CellOf(r.DepAuthoring.Cell)}",
+            new List<ConflictRecord> { new(r.Dependent.ToString(), "placed-ref", CellOf(r.DepAuthoring.Cell), PhysicalState.Holds, $"sunk {r.Facts.WinnerPenetration:0.#}u into {into}", Wind: WindNoteOf(r.DepBase)) { Depth = r.Facts.WinnerPenetration } },
+            new List<ConflictRecord> { new(against.ToString(), "placed-ref", null) }));
     }
     foreach (var (r, o, depSide) in meshClass)
     {

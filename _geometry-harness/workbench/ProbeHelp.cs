@@ -50,18 +50,22 @@ internal static class ProbeHelp
 
         ["geometry.object-overlap"] = new(
             "Finds objects one mod placed or moved into another mod's objects. Inspect the overlap to see whether it is visible or intentional.",
-            """
+            $"""
             The unmodded game is full of deliberate overlaps, like a rock sunk into a hillside, so the check looks only for overlaps between objects from different mods that were not made with each other in view.
 
             For each placed object that is present when the area loads, it takes the visible surface of the object's 3D model at its real position, turn and size, and tests it against nearby objects' surfaces. It tells apart surfaces that cross, lie flat against each other, just touch, or stay apart. Rough boxes are used only to skip pairs that are clearly far apart.
 
             For each overlap between two mods, it finds the last plugin to place, move, turn or resize either object and rebuilds the scene without that mod's change. If the overlap was not there before, that mod brought it in. It then asks whether that mod could have seen the other object when it was made, because the other object comes from one of its masters. The findings are the overlaps a mod brought in without being able to see the other object.
 
+            An overlap that was already there is listed too when the later mod pushed it more than 4 units deeper. Swapping an object's model counts as a change, like moving it. Each finding says how deep the two reach into each other, the deepest come first, and those that barely touch, 4 units or less, are listed last.
+
+            It compares buildings and scenery, trees, plants, furniture, doors, containers and activators. Doors and containers that open are judged closed, as they stand when the area loads; one that starts open is not judged. Cups, books, weapons and other items you can pick up, and lights, belong to the {Named("geometry.placement-contact")} check.
+
             An overlap is a measurement, not a verdict: in the game it may be hidden or harmless. Objects whose models cannot be read are counted as not judged.
             """),
 
         ["geometry.placement-contact"] = new(
-            "Looks for objects left floating when another mod moves or removes their support.",
+            "Looks for objects left floating when another mod moves or removes their support, and for small items left sunk inside something.",
             $"""
             Nothing in the game's data says that a plate sits on a table or a lantern hangs on a wall, so the check works it out from the shapes.
 
@@ -69,7 +73,7 @@ internal static class ProbeHelp
 
             Fixed objects are always listed. A loose item such as a cup or a book is listed when it lost its only measured support and nothing was measured beneath it within 128 units, or when a quest uses it. Where a loose item ends up depends on the game's physics, which the check does not predict. Something that already floated before the mod made its change is not counted against it.
 
-            Loose clutter never counts as holding up a fixed object, and outdoors the ground counts as a support. An object or ground it cannot read is counted as not judged, and so stays unconfirmed when a fix is rechecked. An object that now sits inside another one is left to the {Named("geometry.object-overlap")} check.
+            Loose clutter never counts as holding up a fixed object, and outdoors the ground counts as a support. An object or ground it cannot read is counted as not judged, and so stays unconfirmed when a fix is rechecked. An item you can pick up, or a light, that another mod's change left more than 4 units inside something is listed here as sunk. For a loose item that is where the mods place it; the game's physics may move it when the area loads. Every other kind of object that ends up inside another is left to the {Named("geometry.object-overlap")} check.
             """),
 
         ["loadability.dangling-references"] = new(
@@ -212,7 +216,7 @@ internal static class ProbeHelp
             $"""
             Many places change during play. A quest finishes and a burnt-out house is replaced by a rebuilt one, or a camp appears after a certain conversation. The game does this with a marker object: every object tied to the marker (its enable parent) appears or disappears when the marker is switched, and some are tied the other way round, so that as one group arrives another leaves.
 
-            The check finds every such marker, follows the ties (including chains of markers) to list both groups and the areas they reach, and notes which plugin placed the marker and each object. Then it looks for what can flip each marker: a script setting or quest role that names it. It turns that script back into readable form to see whether it switches the marker on or off, and from which quest stage, scene or event. Each switch is marked as triggered, linked but unread, or unknown.
+            The check finds every such marker, follows the ties (including chains of markers) to list both groups and the areas they reach, and notes which plugin placed the marker and each object. Then it looks for what can flip each marker: a script setting or quest role that names it. It turns that script back into readable form to see whether it switches the marker on or off, and from which quest stage, scene or event. Each switch is marked as triggered, "linked, no switching call found", or unknown.
 
             This is an inventory, not a verdict; its list is what the {Named("state.conditional-geometry")} check works from. Switches flipped by the console, by script extender (SKSE) plugins or by scripts it cannot follow are listed as unknown, never ruled out.
             """),
