@@ -26,6 +26,7 @@
     <Compile Include="..\_shared\PopulationReadFeed.cs" Link="PopulationReadFeed.cs" />
     <Compile Include="..\_shared\MeshResponsibility.cs" Link="MeshResponsibility.cs" />
     <Compile Include="..\_shared\PlacedMeshReach.cs" Link="PlacedMeshReach.cs" />
+    <Compile Include="..\_shared\UnchangedMeshes.cs" Link="UnchangedMeshes.cs" />
     <Compile Include="..\_shared\PopulationRules.cs" Link="PopulationRules.cs" />
     <Compile Include="..\_shared\LargeReferenceLists.cs" Link="LargeReferenceLists.cs" />
     <Compile Include="..\_shared\PopulationFixture.cs" Link="PopulationFixture.cs" />

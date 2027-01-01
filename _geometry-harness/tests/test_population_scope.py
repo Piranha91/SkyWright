@@ -440,6 +440,15 @@ def mesh_reach_counts_are_the_tables():
     assert doc["credited"] == 15 and doc["complete"] is True, (doc["credited"], doc["complete"], doc["why"])
 
 
+def unchanged_meshes_are_proven_ones():
+    """Rejects: a list that holds a reshaped mesh, one with no copy below it (dnew), or one whose copy below cannot be read
+    (mshv, slabv, cupv), or that misses the two with equal bytes (mshe loose, mshz in PpBase.bsa)."""
+    doc = json.loads((lab().tmp / "mesh-reach-with.json").read_text(encoding="utf-8"))["unchanged"]
+    assert doc["meshes"] == ["meshes\\pp\\mshe.nif", "meshes\\pp\\mshz.nif"], doc
+    assert doc["kept"].get("no copy below it") == 1 and doc["kept"].get("a copy could not be read") == 3, doc["kept"]
+    assert doc["compared"] == 2 + sum(doc["kept"].values()) and doc["note"] is None, doc
+
+
 def mesh_reach_needs_a_population():
     L = lab()
     r = L.probe("overlapprobe", "with", ["--mesh-reach", L.tmp / "no-population.json"])
@@ -490,6 +499,7 @@ TESTS = [
     ("C441 contact, arm without, whole: nothing credited, nothing unjudged", contact_mesh_pass_counts_the_unjudged("without", "whole")),
     ("C442 overlapprobe --mesh-reach: per folder, the placed references its meshes reach and the ones it wins with and changes",
      mesh_reach_counts_are_the_tables),
+    ("C443 overlapprobe --mesh-reach lists the meshes proven the same as the copies below them, and only those", unchanged_meshes_are_proven_ones),
     ("C442 overlapprobe --mesh-reach is refused without --population", mesh_reach_needs_a_population),
 ]
 

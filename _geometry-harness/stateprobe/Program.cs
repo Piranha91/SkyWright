@@ -692,7 +692,7 @@ string? RuleOf(FormKey k)
 }
 if (population is not null)
 {
-    population.Bind(idx);
+    population.Bind(idx, questSwitches: true);
     population.BindRoute(idx);
     Console.WriteLine("   " + population.Describe() + $"; route ring {population.RouteRingUsed}, delta terrain/navmesh cells {population.FileGeometryInterior.Count + population.FileGeometryExterior.Count:N0}, listed large {population.FileListedLarge.Count:N0}");
     ev.KeyInScope = k => RuleOf(k) is not null;

@@ -445,7 +445,9 @@ public static class Plan
         var (tableRecord, tableBytes, tableRefusal) = PrimitiveTable.Read(a.PrimitiveSolidity);
         if (tableRefusal != null) throw new Refusal(tableRefusal);
         object? targets = scopeOr.ContainsKey("targets") ? scopeOr["targets"] : new List<object?>();
-        var (populationBlock, populationText) = PlanPopulation.Plan(checks, arms, targets, population, instance);
+        var (populationBlock, populationText) = PlanPopulation.Plan(checks, arms, targets, population, instance,
+            Py.ListOrEmpty(Py.DictOrEmpty(meshReach?.Get("unchanged")).Get("meshes")).Select(PyText.Str).ToList(),
+            Py.ListOrEmpty(Py.DictOrEmpty(scopeOr.Get("selectionReach")).Get("questSwitches")).Select(PyText.Str).ToList());
         if (!string.IsNullOrEmpty(a.PopulationFrom))
         {
             var (block, text, why) = PlanPopulation.Adopt(a.PopulationFrom, populationBlock, populationText, population);

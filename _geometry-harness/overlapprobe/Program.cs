@@ -764,7 +764,10 @@ if (meshReachPath is not null)
     // the reach of this arm, from the same index, BOS bases, asset view and credited folders a full run's MeshRule reads
     var reach = PlacedMeshReach.Measure(idx, population!, new MeshResponsibility(assets, population!.Mods), cfg, assets, unreadablePlugins,
                                   orderFile is not null ? Path.GetFileNameWithoutExtension(orderFile) : profileName);
+    var same = UnchangedMeshes.Measure(idx, population, assets);
+    reach["unchanged"] = new Dictionary<string, object?> { ["meshes"] = same.Proven, ["compared"] = same.Compared, ["kept"] = same.Kept, ["note"] = same.Note };
     PlacedMeshReach.Write(meshReachPath, reach);
+    Console.WriteLine($"\nunchanged meshes: {same.Proven.Count} of {same.Compared} placed mesh(es) the folders provide are proven the same as the copies below them{(same.Note is { } n ? "; " + n : "")}");
     Console.WriteLine($"\nmesh reach:{reach["references"]} placed reference(s) use a mesh a population folder provides, {reach["credited"]} of them one "
                     + $"it wins with and changes; complete {reach["complete"]} -> {meshReachPath}");
     __run.Artifact(meshReachPath);

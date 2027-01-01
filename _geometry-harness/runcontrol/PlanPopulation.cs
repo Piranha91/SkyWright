@@ -61,7 +61,7 @@ public static class PlanPopulation
     /// why the delta cannot be scoped. What unfits a delta is PopulationRules, the probes' own statement of it.</summary>
     public static (string? refusal, string text, string sha256, List<PyDict> plugins, List<PyDict> mods, List<string> raceCarriers)
         PopulationFile(List<PyDict> plugins, List<string> modNames, List<string> targetNames, string? instance,
-            SkyWright.Core.Mo2FolderPaths? paths = null)
+            SkyWright.Core.Mo2FolderPaths? paths = null, IReadOnlyList<string>? unchangedMeshes = null, IReadOnlyList<string>? questSwitches = null)
     {
         var outPlugins = new List<PyDict>();
         var raceCarriers = new List<string>();
@@ -91,10 +91,14 @@ public static class PlanPopulation
                 return ($"mod folder {name} ships a Base Object Swapper ini ({PyPath.Name(swap)}), whose swaps the population does not model", "", "", [], [], []);
             mods.Add(new PyDict { ["name"] = name, ["path"] = folder });
         }
-        string text = PyJson.PopulationText(new PyDict
+        var doc = new PyDict
         {
             ["schema"] = 1L, ["plugins"] = outPlugins.Cast<object?>().ToList(), ["mods"] = mods.Cast<object?>().ToList(), ["targets"] = Py.Objs(targetNames),
-        });
+        };
+        // what the scope stage measured once for every arm: meshes S2 may skip, switches the state arm must reach
+        if (unchangedMeshes is { Count: > 0 }) doc["unchangedMeshes"] = Py.Objs(PyOrder.SortedByCodePoint(unchangedMeshes));
+        if (questSwitches is { Count: > 0 }) doc["questSwitches"] = Py.Objs(PyOrder.SortedByCodePoint(questSwitches));
+        string text = PyJson.PopulationText(doc);
         return (null, text, Hashing.Sha256Text(text), outPlugins, mods, raceCarriers);
     }
 
@@ -103,7 +107,8 @@ public static class PlanPopulation
 
     /// <summary>(the plan's population block, the population file's text or null). A population is planned only when
     /// every file it names can be stated; anything less leaves every check on the whole order, and the block says why.</summary>
-    public static (PyDict block, string? text) Plan(List<PyDict> checks, List<PyDict> arms, object? targets, string basePopulation, string? instance)
+    public static (PyDict block, string? text) Plan(List<PyDict> checks, List<PyDict> arms, object? targets, string basePopulation, string? instance,
+        IReadOnlyList<string>? unchangedMeshes = null, IReadOnlyList<string>? questSwitches = null)
     {
         var planned = checks.Where(c => Adapter(c).Get("kind") as string == "ordersweep-probe" && Planned(c)).ToList();
         var scopedProbes = PyOrder.SortedByCodePoint(planned.Where(c => Py.Truthy(Adapter(c).Get("populationFlag"))).Select(c => Py.S(Adapter(c)["exe"])).Distinct());
@@ -147,7 +152,7 @@ public static class PlanPopulation
                                 + (stated.Count == 0 ? "no copy of it" : $"{stated.Count} different copies"));
             statedPlugins.Add(new PyDict { ["name"] = name, ["path"] = stated[0].path, ["sha256"] = stated[0].sha });
         }
-        var made = PopulationFile(statedPlugins, modNames, targetNames, instance);
+        var made = PopulationFile(statedPlugins, modNames, targetNames, instance, null, unchangedMeshes, questSwitches);
         if (made.refusal != null) return Unscoped(made.refusal);
         var scopedChecks = planned.Where(c => Py.Truthy(Adapter(c).Get("populationFlag"))).Select(c => Py.S(c["checkId"])).ToList();
         foreach (var c in emitScoped)
@@ -198,6 +203,12 @@ public static class PlanPopulation
         foreach (var x in Py.L(mine["mods"]).Select(Py.D))
             if (!mods.Contains(PyText.Lower(Py.S(x["name"]))))
                 return (null, null, $"--population-from {p} does not name mod folder {x["name"]}, which this plan's arms differ by");
+        // an adopted file may skip only what this plan's own measurement proved, and must reach every switch it found
+        static HashSet<string> Of(PyDict d, string key) => Py.ListOrEmpty(d.Get(key)).Select(x => PyText.Lower(PyText.Str(x))).ToHashSet(StringComparer.Ordinal);
+        if (!Of(doc, "unchangedMeshes").IsSubsetOf(Of(mine, "unchangedMeshes")))
+            return (null, null, $"--population-from {p} skips a mesh this plan has not proven unchanged; plan without it");
+        if (!Of(mine, "questSwitches").IsSubsetOf(Of(doc, "questSwitches")))
+            return (null, null, $"--population-from {p} leaves out a switch this plan's target changes; plan without it");
         string sha = Hashing.Sha256Text(text);
         var block = new PyDict(own)
         {

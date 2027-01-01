@@ -3,6 +3,8 @@ using SkyWright.Core;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
+using NiflySharp.Blocks;
+using SkyWright.Engine;
 using F = HarnessShared.PopulationFixture;
 
 // overlapprobe --self-test, P25 part: _shared/PopulationFixture.cs written, the scope (_shared/PopulationScope.cs) derived on
@@ -60,6 +62,7 @@ static class PopulationSelfTest
         t.Check("C408 the equal-bytes mesh is equal: PpMeshMod's mshe is PpBase's byte for byte",
                 File.ReadAllBytes(Path.Combine(w.ModsDir, F.MeshModName, "meshes", "pp", "mshe.nif")).AsSpan()
                     .SequenceEqual(File.ReadAllBytes(Path.Combine(w.ModsDir, "PpBase", "meshes", "pp", "mshe.nif"))), "");
+        UnchangedCases(t, w, pop, idx, expected);
         Snap S(FormKey k) => idx.History.Winning(k)!.Value;
         t.Check("C407 the contact region holds c2 (E50, the ring of the delta's ds2) in an arm where ds2 does not exist; not c3 (E600)",
                 scope.PlaceInScope(S(F.C2)) && !scope.PlaceInScope(S(F.C3)) && !scope.PlaceInScope(S(F.Hs3)), "");
@@ -92,6 +95,72 @@ static class PopulationSelfTest
         File.WriteAllText(emptyPop, "{\"schema\": 1, \"plugins\": [], \"mods\": []}");
         var r4 = Refused(() => PopulationScope.Load(emptyPop));
         t.Check("C400 refused: a population naming nothing", r4?.Contains("names no plugin") == true, r4 ?? "(not refused)");
+    }
+
+    // S2's exception: a mesh proven the same as the copy the game uses without the delta. Both arms read one list.
+    static void UnchangedCases(ProbeSelfTest t, F.Written w, string pop, OverlapIndex idx, HashSet<FormKey> before)
+    {
+        var listed = Path.Combine(t.Root, "pp", "population-unchanged.json");
+        File.WriteAllText(listed, File.ReadAllText(pop).Replace("\"schema\": 1,", "\"schema\": 1, \"unchangedMeshes\": [\"Meshes/pp/mshe.nif\", \"meshes\\\\pp\\\\mshz.nif\"], \"questSwitches\": [\"" + F.A2 + "\"],"));
+        var scope = PopulationScope.Load(listed);
+        scope.Bind(idx);
+        t.Check("C443 S2 skips exactly the references of the meshes the population lists as unchanged (e1, e3); every other seed stands",
+                scope.Seeds.SetEquals(before.Except(new[] { F.E1, F.E3 })), "missing " + string.Join(", ", before.Except(scope.Seeds)) + "; extra " + string.Join(", ", scope.Seeds.Except(before)));
+        var state = PopulationScope.Load(listed);
+        state.Bind(idx, questSwitches: true);
+        t.Check("C443 S5: a switch a quest newly reaches is a seed for the state arm, and for no other",
+                state.Seeds.Contains(F.A2) && !scope.Seeds.Contains(F.A2), "");
+
+        // two ticked mods with the same wider mesh over a third mod's: the change is theirs, it does not cancel out between them
+        var two = Path.Combine(t.Root, "two-ticked");
+        foreach (var (mod, half) in new[] { ("Upper", 60f), ("Lower", 60f), ("Below", 20f) })
+        {
+            var at = Path.Combine(two, "mods", mod, "meshes", "pp"); Directory.CreateDirectory(at);
+            File.WriteAllBytes(Path.Combine(at, "wide.nif"), F.Mesh(half, true));
+        }
+        Directory.CreateDirectory(Path.Combine(two, "overwrite")); Directory.CreateDirectory(Path.Combine(two, "Data"));
+        using (var assets = AssetResolver.Build(Path.Combine(two, "overwrite"), Path.Combine(two, "mods"), Path.Combine(two, "Data"), ["Upper", "Lower", "Below"], []))
+        {
+            MeshOwner Of(params string[] ticked) => new MeshResponsibility(assets, ticked).Of("meshes\\pp\\wide.nif");
+            var both = Of("Upper", "Lower"); var one = Of("Upper");
+            t.Check("C445 two ticked mods with the same new mesh: measured against the mod below both, and the winner is credited",
+                    both is { Shape: MeshShape.Credited, Folder: "Upper", Fallback.ProviderName: "Below" }, $"{both.Shape} {both.Folder} over {both.Fallback?.ProviderName}");
+            t.Check("C445 control: with one of them ticked, the other is what wins without it, and nothing changes",
+                    one is { Shape: MeshShape.EqualBytes, Fallback.ProviderName: "Lower" }, $"{one.Shape} over {one.Fallback?.ProviderName}");
+        }
+
+        // the comparison itself: only the same collision and the same visible geometry count as the same
+        var box = F.Mesh(20, true);
+        byte[] Changed(Action<NiflySharp.NifFile> edit) { var f = NifBoxFixture.Load(box); edit(f); return NifBoxFixture.Save(f); }
+        string? Diff(byte[] b) => MeshEquivalence.Difference(box, b);
+        var renamed = Changed(f => f.Blocks.OfType<BSTriShape>().First().Name = new("another name"));
+        t.Check("C444 the same geometry in different bytes is the same mesh", !renamed.AsSpan().SequenceEqual(box) && Diff(renamed) is null, Diff(renamed) ?? "");
+        // the box cut into two parts of six triangles, then the same with one triangle of the second part left out
+        byte[] Cut(int second) => Changed(f =>
+        {
+            var soup = NifGeometry.Measure(box, includeTriangles: true).Model!.Soup!;
+            var all = soup.Indices.Chunk(3).Select(i => new NiflySharp.Structs.Triangle((ushort)i[0], (ushort)i[1], (ushort)i[2])).ToList();
+            var version = new NiflySharp.NiVersion { FileVersion = NiflySharp.NiVersion.ToFile("20.2.0.7"), UserVersion = 12, StreamVersion = 100 };
+            f.Blocks.OfType<BSTriShape>().First().Create(version, soup.Vertices.ToList(), all.Take(6).ToList(), new(), new());
+            var part = new BSTriShape { Name = new("second part"), Flags_ui = 0xEu, Scale = 1f };
+            part.Create(version, soup.Vertices.ToList(), all.Skip(6).Take(second).ToList(), new(), new());
+            part.IsSkinned = false;
+            f.GetRootNodes().First().Children.AddBlockRef(f.AddBlock(part));
+        });
+        t.Check("C444 the same triangles cut into more parts are the same mesh", Diff(Cut(6)) is null, Diff(Cut(6)) ?? "");
+        t.Check("C444 never skipped: cut into parts with one triangle gone", Diff(Cut(5)) is not null, "proven the same");
+        foreach (var (what, bytes) in new (string, byte[])[]
+        {
+            ("a changed visible shape inside the same collision", F.Mesh(20, true, true)),
+            ("a visible part moved one unit", Changed(f => f.Blocks.OfType<BSTriShape>().First().Translation = new(1, 0, 0))),
+            ("a visible part hidden", Changed(f => f.Blocks.OfType<BSTriShape>().First().Flags_ui |= 1)),
+            ("another collision layer", Changed(f => { var b = f.Blocks.OfType<bhkRigidBody>().First(); var x = b.HavokFilter; x.Layer_SL = NiflySharp.Enums.SkyrimLayer.SKYL_WEAPON; b.HavokFilter = x; })),
+            ("collision moved", Changed(f => f.Blocks.OfType<NiNode>().Last().Translation = new(0, 0, 5))),
+            ("no collision", F.Mesh(20, false)),
+            ("another size", F.Mesh(21, true)),
+            ("a file that cannot be read", F.NotANif),
+        })
+            t.Check($"C444 never skipped: {what}", Diff(bytes) is not null && MeshEquivalence.Difference(bytes, box) is not null, "proven the same");
     }
 
     static string FileSha(string path)

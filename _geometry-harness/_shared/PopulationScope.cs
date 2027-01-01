@@ -19,9 +19,13 @@ namespace HarnessShared;
 // lacks a plugin cannot see the references that plugin overrides, and a per-arm derivation would credit a scope change.
 //   S1 every placed reference a delta plugin file contains (new, override or deletion), read from the file by path;
 //      and the cells those records sit in (a worldspace's persistent cell is never a region: its references count by key)
-//   S2 every reference whose base's model is a file a delta mod folder provides (loose, or in an archive in the folder)
+//   S2 every reference whose base's model is a file a delta mod folder provides (loose, or in an archive in the folder),
+//      except a mesh the population file lists as unchanged: proven the same as the copy the game uses without the delta
+//      (_shared/UnchangedMeshes.cs, measured once in the scope stage, so every arm reads the one list)
 //   S3 every reference whose enable parent (any parent its XESP history names) is a seed, to a fixpoint
 //   S4 every reference whose base record a delta plugin contains
+//   S5 for the state arm only: every switch a delta quest's scripts newly reach or no longer reach (the population file's
+//      list, measured by scopeprobe); S3 brings the objects it switches
 // A delta that reaches references by a route this file does not model is REFUSED, by name: a collision-layer record
 // (COLL) in a delta plugin, or a Base Object Swapper ini (*_SWAP.ini) in a delta mod folder.
 //
@@ -44,6 +48,11 @@ public sealed class PopulationScope
     public IReadOnlyList<string> Plugins { get; }
     public IReadOnlyList<string> PluginPaths { get; }
     public IReadOnlyList<string> Mods { get; }
+
+    /// <summary>The meshes of the delta folders proven the same as the copies the game uses without the delta (<see cref="NormalMesh"/>).</summary>
+    public HashSet<string> Unchanged { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The switches whose links from a quest's scripts the delta changes.</summary>
+    public HashSet<FormKey> QuestSwitches { get; } = new();
 
     // From the files (arm-independent).
     public HashSet<FormKey> FileRefs { get; } = new();
@@ -111,6 +120,9 @@ public sealed class PopulationScope
 
             var scope = new PopulationScope(Path.GetFullPath(path), sha, plugins.Select(p => p.Name).ToList(),
                 plugins.Select(p => Path.GetFullPath(p.Path)).ToList(), mods.Select(m => m.Name).ToList());
+            foreach (var m in Strings(root, "unchangedMeshes")) scope.Unchanged.Add(NormalMesh(m));
+            foreach (var k in Strings(root, "questSwitches"))
+                scope.QuestSwitches.Add(FormKey.TryFactory(k, out var fk) ? fk : throw new PopulationRefused($"--population {path} names the switch {k}, which is not a record id; re-plan the evaluation."));
             foreach (var (name, ppath, psha) in plugins)
             {
                 if (!File.Exists(ppath)) throw new PopulationRefused($"the population names {name} at {ppath}, which does not exist; re-plan the evaluation.");
@@ -126,6 +138,9 @@ public sealed class PopulationScope
             return scope;
         }
     }
+
+    static IEnumerable<string> Strings(JsonElement root, string key) =>
+        root.TryGetProperty(key, out var l) && l.ValueKind == JsonValueKind.Array ? l.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : [];
 
     void ReadPlugin(string name, string path)
     {
@@ -193,11 +208,14 @@ public sealed class PopulationScope
         }
     }
 
-    /// <summary>S2's test for one base: its model (or an armour's female model) is a file a delta mod folder provides.</summary>
+    /// <summary>S2's test for one base: its model (or an armour's female model) is a file a delta mod folder provides and
+    /// is not proven unchanged.</summary>
     public bool ModelFromDeltaFolder(OverlapIndex idx, FormKey b) =>
         ModFiles.Count > 0
-        && ((idx.BaseMesh.TryGetValue(b, out var m) && ModFiles.Contains(NormalMesh(m)))
-         || (idx.BaseMeshFemale.TryGetValue(b, out var mf) && ModFiles.Contains(NormalMesh(mf))));
+        && ((idx.BaseMesh.TryGetValue(b, out var m) && Changed(NormalMesh(m)))
+         || (idx.BaseMeshFemale.TryGetValue(b, out var mf) && Changed(NormalMesh(mf))));
+
+    bool Changed(string mesh) => ModFiles.Contains(mesh) && !Unchanged.Contains(mesh);
 
     // The same S3 closure for binding and conservative acquisition. The acquisition directory includes old bases
     // and parents as well as current ones; extra seeds may read extra spaces but cannot change Bind's population.
@@ -234,8 +252,9 @@ public sealed class PopulationScope
     }
 
     /// <summary>Derive this arm's seeds and the contact region from the index. Arm-independent by construction: every input
-    /// is either a delta file or a record the delta does not touch (whose state is the same in every arm).</summary>
-    public void Bind(OverlapIndex idx)
+    /// is either a delta file or a record the delta does not touch (whose state is the same in every arm).
+    /// <paramref name="questSwitches"/> adds S5, which only a state after load can use.</summary>
+    public void Bind(OverlapIndex idx, bool questSwitches = false)
     {
         Seeds.Clear(); SeedCounts.Clear(); _regionInterior.Clear(); _regionExterior.Clear(); _largeBoxes.Clear();
         void Seed(FormKey k, string why) { if (Seeds.Add(k)) SeedCounts[why] = SeedCounts.GetValueOrDefault(why) + 1; }
@@ -246,6 +265,7 @@ public sealed class PopulationScope
             if (FileRecords.Contains(b)) { Seed(key, "S4 base record in a delta plugin"); continue; }
             if (ModelFromDeltaFolder(idx, b)) Seed(key, "S2 model from a delta mod folder");
         }
+        if (questSwitches) foreach (var k in QuestSwitches) Seed(k, "S5 switch a delta quest reaches");
         // S3: a reference any of whose XESP parents is a seed, to a fixpoint (the chain's own untouched links are the same
         // records in every arm; a touched link is itself a seed).
         var children = idx.EnableChanges.SelectMany(kv => kv.Value.Where(c => c.Parent is not null)
@@ -429,7 +449,7 @@ public sealed class PopulationScope
 
     public string Describe() =>
         $"population {Short} ({FilePath}): {Plugins.Count} plugin(s), {Mods.Count} mod folder(s); {FileRefs.Count:N0} delta references, "
-      + $"{FileCells.Count:N0} cells, {FileRecords.Count:N0} other records, {ModFiles.Count:N0} mod files; seeds {Seeds.Count:N0} ("
+      + $"{FileCells.Count:N0} cells, {FileRecords.Count:N0} other records, {ModFiles.Count:N0} mod files ({Unchanged.Count:N0} meshes proven unchanged); seeds {Seeds.Count:N0} ("
       + string.Join(", ", SeedCounts.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Key} {k.Value:N0}")) + ")";
 }
 
