@@ -51,7 +51,9 @@ static class DepthCoverage
             if (upload.Positions.Any(p => !float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z))
                 || upload.Indices.Length % 3 != 0 || upload.Indices.Any(i => i < 0 || i >= upload.Positions.Length))
                 issues.Add($"{upload.ShapeName}: invalid uploaded vertices or triangles");
-            if (upload.TexturePaths.TryGetValue(0, out var diffuse) && diffuse.EndsWith("_n.dds", StringComparison.OrdinalIgnoreCase))
+            // heat haze only bends what is behind it, so leaving it out hides nothing
+            if (upload.TexturePaths.TryGetValue(0, out var diffuse) && diffuse.EndsWith("_n.dds", StringComparison.OrdinalIgnoreCase)
+                && !(sourceNames.Contains(upload.ShapeName) && sourceNames[upload.ShapeName].All(s => s.Refraction)))
                 issues.Add($"{upload.ShapeName}: non-effect geometry omitted for an unrenderable material");
         }
         return issues.Distinct().ToArray();

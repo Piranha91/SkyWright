@@ -47,6 +47,7 @@ static class DepthCoverageSelfTest
             || Complete(Source(shape), Upload(indices: new[] { 0, 1, 3 })) || Complete(Source(shape), Upload(indices: new[] { 0, 1, -1 }))
             || Complete(Source(shape), Upload(indices: new[] { 0, 1, 2, 0 })), false);
         check("DC11 an omitted non-effect material stays unknown", Complete(Source(shape), Upload(diffuse: "effects/warp_n.dds")), false);
+        check("DC15 heat haze left out of the picture hides nothing", Complete(Source(shape with { Refraction = true }), Upload(diffuse: "effects/warp_n.dds")), true);
         check("DC12 additional or wrongly excluded renderer geometry stays unknown", Complete(Source(shape), Upload(), Upload("extra"))
             || Complete(Source(shape), Upload(effect: true)) || Complete(Source(shape with { Hidden = true }), Upload())
             || Complete(Source(shape with { Effect = true }), Upload()), false);
