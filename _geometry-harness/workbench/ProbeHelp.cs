@@ -51,15 +51,13 @@ internal static class ProbeHelp
         ["geometry.object-overlap"] = new(
             "Finds objects one mod placed or moved into another mod's objects. Inspect the overlap to see whether it is visible or intentional.",
             $"""
-            The unmodded game is full of deliberate overlaps, like a rock sunk into a hillside, so the check looks only for overlaps between objects from different mods that were not made with each other in view.
+            The unmodded game is full of deliberate overlaps, like a rock sunk into a hillside, so the check looks only for overlaps between mods that were not made with each other in view.
 
-            For each placed object that is present when the area loads, it takes the visible surface of the object's 3D model at its real position, turn and size, and tests it against nearby objects' surfaces. It tells apart surfaces that cross, lie flat against each other, just touch, or stay apart. Rough boxes are used only to skip pairs that are clearly far apart.
+            It tests the visible surface of each object present when the area loads, at its real position, turn and size, against its neighbours' surfaces.
 
-            For each overlap between two mods, it finds the last plugin to place, move, turn or resize either object and rebuilds the scene without that mod's change. If the overlap was not there before, that mod brought it in. It then asks whether that mod could have seen the other object when it was made, because the other object comes from one of its masters. The findings are the overlaps a mod brought in without being able to see the other object.
+            For each overlap it finds the last plugin to place, move, turn or resize either object, or swap its model, and rebuilds the scene without that change. If the overlap was not there before, or is now more than 4 units deeper, that mod caused it. It is listed unless the other object comes from one of that mod's masters, where its author could see it. Each finding says how deep the objects reach into each other. The deepest come first, and those that barely touch, 4 units or less, come last.
 
-            An overlap that was already there is listed too when the later mod pushed it more than 4 units deeper. Swapping an object's model counts as a change, like moving it. Each finding says how deep the two reach into each other, the deepest come first, and those that barely touch, 4 units or less, are listed last.
-
-            It compares buildings and scenery, trees, plants, furniture, doors, containers and activators. Doors and containers that open are judged closed, as they stand when the area loads; one that starts open is not judged. Cups, books, weapons and other items you can pick up, and lights, belong to the {Named("geometry.placement-contact")} check.
+            It compares buildings, scenery, trees, plants, furniture, doors, containers and activators. Doors and containers are judged closed, as they stand when the area loads; one that starts open is not judged. Items you can pick up, and lights, belong to the {Named("geometry.placement-contact")} check.
 
             An overlap is a measurement, not a verdict: in the game it may be hidden or harmless. Objects whose models cannot be read are counted as not judged.
             """),
@@ -69,11 +67,11 @@ internal static class ProbeHelp
             $"""
             Nothing in the game's data says that a plate sits on a table or a lantern hangs on a wall, so the check works it out from the shapes.
 
-            For every placed object that a mod moved, turned, resized, sent to another area or removed, it rebuilds the scene as it was without that mod and finds what was touching the object there: things resting on it or fixed against it, judged by their solid shapes. Then it looks at the same things in your load order. Is the object still holding them up, has something else taken its place, or is there nothing within a hair's breadth? Nothing means the thing is left floating where its support used to be.
+            For every placed object that a mod moved, turned, resized, sent to another area or removed, it rebuilds the scene as it was without that mod and finds what was touching the object there: things resting on it or fixed against it, judged by their solid shapes. Then it looks at the same things in your load order. A thing with nothing left within 4 units is floating where its support used to be.
 
             Fixed objects are always listed. A loose item such as a cup or a book is listed when it lost its only measured support and nothing was measured beneath it within 128 units, or when a quest uses it. Where a loose item ends up depends on the game's physics, which the check does not predict. Something that already floated before the mod made its change is not counted against it.
 
-            Loose clutter never counts as holding up a fixed object, and outdoors the ground counts as a support. An object or ground it cannot read is counted as not judged, and so stays unconfirmed when a fix is rechecked. An item you can pick up, or a light, that another mod's change left more than 4 units inside something is listed here as sunk. For a loose item that is where the mods place it; the game's physics may move it when the area loads. Every other kind of object that ends up inside another is left to the {Named("geometry.object-overlap")} check.
+            Loose clutter never counts as holding up a fixed object, and outdoors the ground counts as a support. An object or ground it cannot read is counted as not judged, and so stays unconfirmed when a fix is rechecked. An item you can pick up, or a light, left more than 4 units inside something by another mod is listed here as sunk, where the mods place it; physics may move a loose one. Every other kind of sunk object is left to the {Named("geometry.object-overlap")} check.
             """),
 
         ["loadability.dangling-references"] = new(

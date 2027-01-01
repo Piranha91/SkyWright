@@ -169,7 +169,7 @@ public static class NifOverlapGeometry
     }
 
     /// <summary>The visible triangles with the model's own opening parts shut, or why that pose is not settled. Only NIF sequences may
-    /// move the model, and one must be a clamped Open: a direct controller runs from load, and a behaviour graph, a switch or a skin
+    /// move the model, and there must be a clamped Open with its Close: a direct controller runs from load, and a behaviour graph, a switch or a skin
     /// is placed by the game. The first key of Open was measured in game for doors, so any model is read there only where that key
     /// also agrees with the pose the file stores.</summary>
     static (TriangleSoup? Soup, string? Why) Shut(byte[] bytes, NifGeometryModel model)
