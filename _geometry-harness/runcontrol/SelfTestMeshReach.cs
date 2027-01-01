@@ -69,6 +69,32 @@ public static partial class SelfTest
         foreach (var (name, scope, reach, want) in rows)
             Case($"mesh reach: placedMeshes, {name}", () => Same("applicability", Answer(scope, reach), want));
 
+        // what a target reaches without placing anything, over the triggers the real registry carries
+        PyDict Placing(PyDict? reach)
+        {
+            var s = new PyDict(placesNothing);
+            if (reach != null) s["selectionReach"] = reach;
+            return s;
+        }
+        PyDict Selection(bool complete, long onBases, long behindSwitches) => new()
+        {
+            ["complete"] = complete, ["changedBases"] = Py.Objs(onBases > 0 ? ["000801:M.esm"] : []), ["placedOnChangedBases"] = onBases,
+            ["questSwitches"] = Py.Objs(behindSwitches > 0 ? ["000901:M.esm"] : []), ["switchedByQuestSwitches"] = behindSwitches,
+        };
+        var real = Registry.Load(Checkout.Registry);
+        string Of(PyDict scope, string check) => S(D(Registry.Applicability(real, scope, ReachDoc(true, 0))[check])["applicability"]);
+        string Four(PyDict scope) => string.Join(" ", new[] { "geometry.object-overlap", "geometry.placement-contact", "state.switch-census", "state.conditional-geometry" }.Select(c => Of(scope, c)));
+        foreach (var (name, scope, want) in new (string, PyDict, string)[]
+        {
+            ("an override that gives placed objects another model runs overlap and contact", Placing(Selection(true, 4, 0)), "yes yes no no"),
+            ("a quest that reaches another switch runs the two state checks", Placing(Selection(true, 0, 3)), "no no yes yes"),
+            ("a target that changes neither runs none of them", Placing(Selection(true, 0, 0)), "no no no no"),
+            ("a plugin that could not be read leaves all four unknown", Placing(Selection(false, 0, 0)), "unknown unknown unknown unknown"),
+            ("a found change stands in an incomplete reach", Placing(Selection(false, 4, 3)), "yes yes yes yes"),
+            ("a scope from before this was measured leaves all four unknown", Placing(null), "unknown unknown unknown unknown"),
+        })
+            Case("selection reach: " + name, () => Same("overlap, contact, census, conditional geometry", Four(scope), want));
+
         Case("mesh reach: the registry accepts placedMeshes and refuses it with any value but true", () =>
         {
             var bad = new PyDict(registry);

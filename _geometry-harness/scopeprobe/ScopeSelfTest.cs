@@ -20,6 +20,8 @@ static class ScopeSelfTest
         t.Check("PD2-F0 the fixtures write: MovedRefFixture, the broken MrA copy, the door plugin",
                 mr.All(File.Exists) && File.Exists(broken) && File.Exists(door), string.Join(", ", mr.Append(broken).Append(door).Select(Path.GetFileName)));
 
+        SelectionReachSelfTest.Run(t);
+
         // The configuration holds the targets and MrMaster.esm, the master MrA.esp and the broken copy name: a walk
         // checks a target's masters against the configuration, so a case about something else loads them.
         var master = mr.Single(p => Path.GetFileName(p) == "MrMaster.esm");

@@ -482,6 +482,11 @@ var locationContributors = new
     worldspaceHeaderAudit = worldHeaderAudit,
 };
 
+// What the targets reach without placing anything (SelectionReach.cs): another model on objects already placed, a quest's link
+// to a switch. A plugin it cannot read makes this part incomplete, never the footprint.
+__run.Stage("reach", "reading which existing objects the targets change", 1, "walk");
+var selectionReach = SelectionReach.Measure(cfg.Plugins.Select(p => (p.Name, p.Path)).ToList(), targetNames.ToHashSet(StringComparer.OrdinalIgnoreCase), dataDir);
+
 // The extents this probe does not read. Stated, never blank (PLAN D2, amended A-1): each is a key from the CLOSED
 // extent vocabulary with one sentence saying why. A registry check that declares `dependsOnExtents` naming one of
 // these answers UNKNOWN, whatever its trigger says — and unknown never becomes "not applicable".
@@ -505,6 +510,7 @@ var scope = new
     unreadableRecords,
     targets = targetJson,
     locationContributors,
+    selectionReach = selectionReach.ToJson(),
     nearby,
     expansion = new
     {
@@ -549,6 +555,9 @@ foreach (var s in summaries)
                     + $"cells {s.Cells:N0}   exterior grid cells {s.ExteriorCells.Count:N0}   "
                     + $"worldspaces {s.Worldspaces}");
 }
+Console.WriteLine($"  existing objects the targets change without placing them: {selectionReach.PlacedOnThem:N0} on {selectionReach.Bases.Count:N0} record(s) given another model; "
+                + $"{selectionReach.SwitchedByThem:N0} behind {selectionReach.QuestSwitches.Count:N0} switch(es) a quest newly reaches or no longer reaches");
+foreach (var f in selectionReach.Failures) Console.WriteLine("  REACH FAILURE: " + f);
 Console.WriteLine($"  door destinations: {doorsResolved} resolved, {doorsUnresolved} unresolved");
 Console.WriteLine($"  four-neighbour expansion: {neighbours.Count} exterior cell(s) adjacent to the footprint");
 Console.WriteLine($"  unmeasured extents stated: {unmeasured.Count}");

@@ -28,7 +28,7 @@ public static class Registry
         EvidenceStrengths: new HashSet<string>(["record-fact", "calibrated-inference", "engine-observation"]));
 
     static readonly HashSet<string> TriggerKeys = ["always", "anyType", "placed", "exterior", "land", "navmesh", "overlays", "nexusId",
-        "masters", "placedMeshes", "anyOf", "allOf"];
+        "masters", "placedMeshes", "changedBases", "questSwitches", "anyOf", "allOf"];
     static readonly HashSet<string> Extents = ["script-placement", "alias-fill", "bos-swaps", "asset-replacers", "door-destinations",
         "generated-output"];
 
@@ -511,6 +511,7 @@ public static class Registry
                 return totals.Masters > 0 ? ("yes", $"the target(s) declare {totals.Masters} master(s).")
                     : ("no", "the target(s) declare no masters.");
         }
+        if (key is "changedBases" or "questSwitches") return SelectionReach(key, scope);
         return ("unknown", $"unknown trigger operator {PyText.Repr(key)}.");
     }
 
@@ -524,6 +525,23 @@ public static class Registry
         foreach (var r in results)
             if (r.verdict == "unknown") return r;
         return (lose, string.Join("; ", results.Select(r => r.evidence)));
+    }
+
+    /// <summary>The two triggers over what a target reaches without placing anything (scope.json's selectionReach, scopeprobe's):
+    /// objects already placed that it gives another model, and the objects behind a switch whose links from a quest it changes. A
+    /// found yes stands even when the reach is incomplete, a no needs it complete.</summary>
+    static (string verdict, string evidence) SelectionReach(string key, PyDict scope)
+    {
+        bool bases = key == "changedBases";
+        string what = bases ? "whether the target gives an object already placed another model" : "whether the target changes which switches a quest reaches";
+        if (scope.Get("selectionReach") is not PyDict reach) return ("unknown", $"the scope does not say {what}; scan again.");
+        BigInteger n = PyValue.Int(reach[bases ? "placedOnChangedBases" : "switchedByQuestSwitches"]);
+        int of = PyValue.Len(reach[bases ? "changedBases" : "questSwitches"]);
+        if (n > 0)
+            return ("yes", bases ? $"{n} object(s) already placed use {of} record(s) the target gives another model."
+                                 : $"{n} object(s) follow {of} switch(es) a quest newly reaches or no longer reaches.");
+        if (reach.Get("complete") is not true) return ("unknown", $"a plugin could not be read, so {what} is not known.");
+        return ("no", bases ? "the target gives no object already placed another model." : "the target changes no quest's link to a switch.");
     }
 
     /// <summary>The placedMeshes trigger: does a selected folder provide a mesh that wins for a placed reference and differs from
