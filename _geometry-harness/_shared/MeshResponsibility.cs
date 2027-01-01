@@ -7,8 +7,8 @@ namespace HarnessShared;
 // WHICH MOD FOLDER IS RESPONSIBLE FOR A SHAPE (mesh-responsibility/GATE-A.md 2.1, GATE-B.md). A folder is responsible for
 // the shape of a model path in an arm when its copy wins in that arm's asset view (AssetResolver, winner first), the
 // folder is one the run may credit, another copy would win without the folders the run credits (the fallback, the first
-// source in the same list that belongs to none of them; where only credited folders have the path, the next one's), and the
-// two copies' bytes differ. Two ticked mods with the same new mesh are so both measured against what the game had before. An archive entry is read decompressed
+// source in the same list that belongs to none of them; where only credited folders have the path there is none, and the mesh
+// is new), and the two copies' bytes differ. Two ticked mods with the same new mesh are so both measured against what the game had before. An archive entry is read decompressed
 // (AssetResolver.ReadPlacementSource -> Mutagen's BsaFileRecord.GetBytes), so a file stored compressed in one archive and
 // loose elsewhere compares equal. The game's own files (the Data layer) are never a folder. Nothing here lists a directory.
 //
@@ -22,7 +22,7 @@ public enum MeshShape
     GameOrMissing,
     /// <summary>The winner is a folder this run does not credit.</summary>
     NotCredited,
-    /// <summary>A credited folder's copy wins and no other folder's copy exists: a new mesh, not a replacement.</summary>
+    /// <summary>A credited folder's copy wins and no copy exists outside the credited folders: a new mesh, not a replacement.</summary>
     NoFallback,
     /// <summary>A credited folder's copy wins and its bytes are the fallback's.</summary>
     EqualBytes,
@@ -77,8 +77,8 @@ public sealed class MeshResponsibility
         if (_credited is not null && !_credited.Contains(folder))
             return new(fullPath, MeshShape.NotCredited, folder, winner, null, null, null, "the winning folder is not one this run credits");
         var others = res.Sources.Skip(1).Where(s => !string.Equals(FolderOf(s), folder, StringComparison.OrdinalIgnoreCase)).ToList();
-        var fallback = others.FirstOrDefault(s => _credited is null || !_credited.Contains(FolderOf(s))) ?? others.FirstOrDefault();
-        if (fallback is null) return new(fullPath, MeshShape.NoFallback, folder, winner, null, null, null, "no other folder has this path");
+        var fallback = others.FirstOrDefault(s => _credited is null || !_credited.Contains(FolderOf(s)));
+        if (fallback is null) return new(fullPath, MeshShape.NoFallback, folder, winner, null, null, null, others.Count == 0 ? "no other folder has this path" : "only the folders this run credits have this path");
         if (res.ReadIncomplete && (winner.Kind == AssetKind.Bsa || fallback.Kind == AssetKind.Bsa))
             return new(fullPath, MeshShape.Unreadable, folder, winner, fallback, null, null, "an active archive could not be scanned, so precedence is not established");
         var (wb, we) = AssetResolver.ReadPlacementSource(winner);

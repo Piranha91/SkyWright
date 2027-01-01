@@ -117,6 +117,9 @@ static class PopulationSelfTest
         {
             var at = Path.Combine(two, "mods", mod, "meshes", "pp"); Directory.CreateDirectory(at);
             File.WriteAllBytes(Path.Combine(at, "wide.nif"), F.Mesh(half, true));
+            if (mod == "Below") continue;   // two new meshes only the ticked mods ship
+            File.WriteAllBytes(Path.Combine(at, "newdiffers.nif"), F.Mesh(mod == "Upper" ? 60 : 30, true));
+            File.WriteAllBytes(Path.Combine(at, "newsame.nif"), F.Mesh(60, true));
         }
         Directory.CreateDirectory(Path.Combine(two, "overwrite")); Directory.CreateDirectory(Path.Combine(two, "Data"));
         using (var assets = AssetResolver.Build(Path.Combine(two, "overwrite"), Path.Combine(two, "mods"), Path.Combine(two, "Data"), ["Upper", "Lower", "Below"], []))
@@ -125,6 +128,15 @@ static class PopulationSelfTest
             var both = Of("Upper", "Lower"); var one = Of("Upper");
             t.Check("C445 two ticked mods with the same new mesh: measured against the mod below both, and the winner is credited",
                     both is { Shape: MeshShape.Credited, Folder: "Upper", Fallback.ProviderName: "Below" }, $"{both.Shape} {both.Folder} over {both.Fallback?.ProviderName}");
+            foreach (var file in new[] { "newdiffers", "newsame" })
+            {
+                var owner = new MeshResponsibility(assets, ["Upper", "Lower"]).Of($"meshes\\pp\\{file}.nif");
+                t.Check($"C446 a mesh only the two ticked mods ship ({(file == "newsame" ? "the same file twice" : "two versions")}) is new: one ticked mod is never what the other replaced",
+                        owner is { Shape: MeshShape.NoFallback, Folder: "Upper", Fallback: null }, $"{owner.Shape} over {owner.Fallback?.ProviderName}");
+            }
+            var alone = new MeshResponsibility(assets, ["Upper"]).Of("meshes\\pp\\newdiffers.nif");
+            t.Check("C446 control: with one of them ticked, the other's version is what it replaces",
+                    alone is { Shape: MeshShape.Credited, Fallback.ProviderName: "Lower" }, $"{alone.Shape} over {alone.Fallback?.ProviderName}");
             t.Check("C445 control: with one of them ticked, the other is what wins without it, and nothing changes",
                     one is { Shape: MeshShape.EqualBytes, Fallback.ProviderName: "Lower" }, $"{one.Shape} over {one.Fallback?.ProviderName}");
         }
