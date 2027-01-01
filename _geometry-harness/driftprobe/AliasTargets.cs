@@ -45,6 +45,9 @@ sealed class AliasTargets
         return null;
     }
 
+    /// <summary>The plugin whose deletion is the winning state of <paramref name="refKey"/>, or null when it is not deleted.</summary>
+    public int? DeletedBy(FormKey refKey) => Break(refKey) is { Kind: "DELETED" } b ? b.Plugin : null;
+
     /// <summary>SKYWRIGHT_WINSTATE_DUMP: every reference CHECK 1 would call deleted, for an independent reader.</summary>
     public void Dump(Func<int, string> pluginName)
     {

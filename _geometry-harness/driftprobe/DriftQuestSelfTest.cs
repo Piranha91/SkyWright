@@ -46,15 +46,15 @@ static class DriftQuestSelfTest
 
         // The pairs the quest states (AliasStated): its four scenes' actor pairs, and nothing else.
         var stated = AliasStated.Of(x.Scenes, x.Quests, x.PackageTargets);
-        string Stated() => string.Join(" ", stated.SelectMany(kv => kv.Value.OrderBy(v => v).Select(v => $"{v.Item1}+{v.Item2}")));
+        string Stated() => string.Join(" ", stated.SelectMany(kv => kv.Value.Keys.OrderBy(v => v).Select(v => $"{v.Item1}+{v.Item2}")));
         t.Check("PD3-D-S0 the stated pairs are exactly 1+2, 3+4, 5+6 and 7+8 (the scenes); 1+10 is not stated",
-                stated.Count == 1 && stated[F.Q].SetEquals(new[] { (1, 2), (3, 4), (5, 6), (7, 8) }), Stated());
+                stated.Count == 1 && stated[F.Q].Keys.ToHashSet().SetEquals(new[] { (1, 2), (3, 4), (5, 6), (7, 8) }), Stated());
 
         // The split test at 600 u (AliasSplits.Find), reach filter on. PatchExists is a stub (no patch): the fixture has none,
         // and Patched decides nothing these cases read.
         var closure = DetectorModel.MasterClosure(x.MasterIdx);
         AliasSplits Splitter() => new(x.Quests, x.NpcPlaced, stated, true, reach, a => AliasStated.AliasRef(a, x.NpcPlaced),
-                                      (k, p) => x.History.AsSeenBy(k, p, closure), x.History.Winning, (_, _) => false,
+                                      (k, p) => x.History.AsSeenBy(k, p, closure), x.History.Winning, x.AliasTargets.DeletedBy, (_, _) => false,
                                       p => x.PluginKey[p].FileName.String, k => k.ToString(), c => c.ToString());
         var (found, sp) = Splitter().Find(600f);
         string Pairs(IEnumerable<Split> s) => string.Join(" ", s.Select(v => $"{v.Alias1}+{v.Alias2}{(v.Stated ? "(stated)" : "")}[{string.Join(",", v.MovedRefs.Select(r => r.ID.ToString("X")))}]"));
@@ -86,14 +86,14 @@ static class DriftQuestSelfTest
                 $"resolved {main.AliasesResolved}, judged {main.PairsJudged}, noView {main.SkipNoAuthoringView}, nonPos {main.SkipNonPositional}, "
               + $"multi {main.SkipMultiPlacement}, noWin {main.SkipNoWinning}, dropped {main.ReachDropped.Values.Sum()}, overlap {main.ReachOverlap}");
 
-        // The two Coverage lines the emit writes for that call (SplitCoverage.Lines, which Program.cs's emit calls).
+        // The Coverage lines the emit writes for that call (SplitCoverage.Lines, which Program.cs's emit calls).
         var lines = main.Lines(true, mainSplit);
         string Line(CoverageLine c) => $"{c.Population}: {c.Judged}"
             + (c.Unjudgeable is { } u ? " unjudgeable " + string.Join(",", u.Select(kv => $"{kv.Key} {kv.Value}")) : "")
             + (c.SetAside is { } a ? " set aside " + string.Join(",", a.Select(kv => $"{kv.Key} {kv.Value}")) : "") + $" ({c.Note})";
         t.Check("DC-222 the emit's lines: quest aliases judged 9 (NonPositional 1, MultiPlacement 1, NoAuthoringView 1, NoWinning 0); "
               + "alias pairs judged 36 (ReachFilterDropped 1, overlap 1, readings disagree 0; 3 split, 2 stated)",
-                lines.Length == 2 && lines[0].Population == "quest aliases (positional resolution)" && lines[0].Judged == 9
+                lines.Length == 3 && lines[0].Population == "quest aliases (positional resolution)" && lines[0].Judged == 9
                 && lines[0].Unjudgeable!["NonPositionalArm"] == 1 && lines[0].Unjudgeable!["MultiPlacementUniqueActor"] == 1
                 && lines[0].Unjudgeable!["NoAuthoringView"] == 1 && lines[0].Unjudgeable!["NoWinningPlacement"] == 0
                 && lines[1].Population == "alias pairs (split test)" && lines[1].Judged == 36 && lines[1].Unjudgeable is null
@@ -124,9 +124,26 @@ static class DriftQuestSelfTest
         var reachF = new ActorReach(xf.PackFacts, xf.History.Winning, xf.RefBase, xf.NpcPackages, xf.NpcTemplated);
         var fixedSplits = new AliasSplits(xf.Quests, xf.NpcPlaced, AliasStated.Of(xf.Scenes, xf.Quests, xf.PackageTargets), true, reachF,
                                           a => AliasStated.AliasRef(a, xf.NpcPlaced), (k, p) => xf.History.AsSeenBy(k, p, closureF), xf.History.Winning,
-                                          (_, _) => false, p => xf.PluginKey[p].FileName.String, k => k.ToString(), c => c.ToString()).Find(600f).Split;
+                                          xf.AliasTargets.DeletedBy, (_, _) => false, p => xf.PluginKey[p].FileName.String, k => k.ToString(), c => c.ToString()).Find(600f).Split;
         t.Check("PD3-D-F with DfFix loaded, no pair is split", fixedSplits.Count == 0, Pairs(fixedSplits));
+
+        DriftParticipantSelfTest.Run(t, w);
     });
+
+    /// <summary>What --emit writes for <paramref name="order"/>: its rows and its alias coverage lines.</summary>
+    internal static (List<Conflict> Conflicts, CoverageLine[] Coverage) Emit(IReadOnlyList<string> order)
+    {
+        var x = new Walked(order);
+        var closure = DetectorModel.MasterClosure(x.MasterIdx);
+        var reach = new ActorReach(x.PackFacts, x.History.Winning, x.RefBase, x.NpcPackages, x.NpcTemplated);
+        string Plugin(int p) => x.PluginKey[p].FileName.String;
+        var (split, cov) = new AliasSplits(x.Quests, x.NpcPlaced, AliasStated.Of(x.Scenes, x.Quests, x.PackageTargets), true, reach,
+                                           a => AliasStated.AliasRef(a, x.NpcPlaced), (k, p) => x.History.AsSeenBy(k, p, closure), x.History.Winning,
+                                           x.AliasTargets.DeletedBy, (_, _) => false, Plugin, k => k.ToString(), c => c.ToString()).Find(600f);
+        var deleted = DeletedTarget.Of(x.Quests.Values, a => AliasStated.AliasRef(a, x.NpcPlaced), x.AliasTargets.DeletedBy,
+                                       (p, seen) => p == seen || closure[p].Contains(seen), Plugin, k => k.ToString());
+        return (DriftEmit.Conflicts(split, deleted), cov.Lines(true, split));
+    }
 
     /// <summary>Pass 1 of a real run over <paramref name="order"/>: the tables Program.cs declares, filled by DriftIndex.</summary>
     sealed class Walked
@@ -136,7 +153,7 @@ static class DriftQuestSelfTest
         public readonly Dictionary<FormKey, FormKey> RefBase = new(); public readonly Dictionary<FormKey, List<FormKey>> NpcPlaced = new();
         public readonly Dictionary<FormKey, (string Type, string? Edid)> BaseName = new(); public readonly Dictionary<FormKey, (string? Edid, bool Interior)> CellName = new();
         public readonly Dictionary<FormKey, QuestInfo> Quests = new(); public readonly Dictionary<FormKey, (FormKey Quest, int[] Actors)> Scenes = new();
-        public readonly Dictionary<FormKey, int[]> PackageTargets = new(); public readonly Dictionary<FormKey, PackFacts> PackFacts = new();
+        public readonly Dictionary<FormKey, PackTargets> PackageTargets = new(); public readonly Dictionary<FormKey, PackFacts> PackFacts = new();
         public readonly Dictionary<FormKey, FormKey[]> NpcPackages = new(); public readonly HashSet<FormKey> NpcTemplated = new();
         public long Placements, QuestRecords;
         public Walked(IReadOnlyList<string> order)

@@ -149,7 +149,7 @@ var refEz = new Dictionary<FormKey, FormKey>();          // ref -> its own XEZN,
 string PluginName(int p) => p == bosPlugin ? BosApplyReport.PseudoPluginName : pluginKey[p].FileName.String;
 var quests = new Dictionary<FormKey, QuestInfo>();
 var scenes = new Dictionary<FormKey, (FormKey Quest, int[] Actors)>();
-var packageTargets = new Dictionary<FormKey, int[]>();          // package -> alias ids it targets
+var packageTargets = new Dictionary<FormKey, PackTargets>();          // package -> alias ids it targets
 
 // WHERE AN ACTOR LIVES (2026-08-31). CHECK 2 measures the distance between two AUTHORED
 // placements, and the field test showed that only predicts runtime position for actors whose
@@ -411,9 +411,12 @@ foreach (var q in quests.Values)
             broken.Add($"   DELETED   {q.Label} [{PluginName(q.Plugin)}] alias '{a.Name}' -> {NameOf(rk)} deleted by {PluginName(d.Plugin)}{(objTarget ? "   OBJECTIVE" : "")}");
     }
 
+// The ones another mod than the quest's own side broke, one per object: these are the rows --emit writes.
+var deletedTargets = DeletedTarget.Of(quests.Values, AliasRef, aliasTargets.DeletedBy, (p, seen) => p == seen || masterClosure[p].Contains(seen), PluginName, NameOf);
+
 aliasTargets.Dump(PluginName);
 Console.WriteLine($"\n==== CHECK 1: alias anchored to a reference that is gone ====");
-Console.WriteLine($"   findings: {broken.Count:N0}");
+Console.WriteLine($"   findings: {broken.Count:N0}, of them deleted objects written to --emit: {deletedTargets.Count:N0}");
 foreach (var b in broken.Take(listN)) Console.WriteLine(b);
 
 // ---------------------------------------------------------------------------------------
@@ -432,16 +435,19 @@ foreach (var b in broken.Take(listN)) Console.WriteLine(b);
 // at other settings over the same indexed data. The review showed the shortlist is threshold-
 // sensitive and non-monotonic (no-patch count 7 / 4 / 8 at 300 / 600 / 1200), which no single
 // number reveals. Each call returns its own counts; the console and the emit print this call's.
-var splits = new AliasSplits(quests, npcPlaced, statedPairs, reachFilter, reach, AliasRef, AsSeenBy, Winning, PatchExists, PluginName, NameOf, CellOf);
+var splits = new AliasSplits(quests, npcPlaced, statedPairs, reachFilter, reach, AliasRef, AsSeenBy, Winning, aliasTargets.DeletedBy, PatchExists, PluginName, NameOf, CellOf);
 var (split, splitCoverage) = splits.Find(near);
 
 Console.WriteLine();
-Console.WriteLine($"==== CHECK 2: a quest's own aliases came apart (were within {near:0}u, same cell) ====");
+Console.WriteLine($"==== CHECK 2: a quest's own aliases came apart (were within {near:0}u in one interior or outdoor world) ====");
 Console.WriteLine($"   ---- aliases the check could not judge (counted, not cleared) ----");
 Console.WriteLine($"   non-positional arm (runtime-resolved, location, flags-only, player) : {splitCoverage.SkipNonPositional:N0}");
 Console.WriteLine($"   UniqueActor with several placements (no single answer)              : {splitCoverage.SkipMultiPlacement:N0}");
 Console.WriteLine($"   no authoring-view position (quest plugin + closure contributed none): {splitCoverage.SkipNoAuthoringView:N0}");
 Console.WriteLine($"   no winning placement at all                                         : {splitCoverage.SkipNoWinning:N0}");
+Console.WriteLine($"   the object is deleted (CHECK 1 lists it)                            : {splitCoverage.SkipDeleted:N0}");
+Console.WriteLine($"   ---- the pairs quests name ----");
+Console.WriteLine($"   {splitCoverage.Named.Words}");
 if (reachFilter)
 {
     Console.WriteLine($"   ---- pairs the REACH filter removed (2026-08-31; --no-reach to see them) ----");
@@ -459,6 +465,7 @@ Console.WriteLine($"   ...the quest STATES belong together: {split.Count(s => s.
 Console.WriteLine($"   ...of those, NO patch reconciles   : {split.Count(s => s.Stated && !s.Patched):N0}   <- the shortlist");
 Console.WriteLine($"   ...into DIFFERENT CELLS            : {split.Count(s => s.DifferentCell):N0}");
 Console.WriteLine($"   ...where one is an objective target: {split.Count(s => s.IsObjectiveTarget):N0}");
+Console.WriteLine($"   ...whose objective's object was left behind: {split.Count(s => s.Left is not null):N0}   <- written to --emit, in weaker words");
 
 foreach (var s in split.OrderByDescending(s => s.Stated && !s.Patched).ThenByDescending(s => s.Stated)
                        .ThenByDescending(s => s.IsObjectiveTarget).ThenByDescending(s => s.DifferentCell)
@@ -647,23 +654,13 @@ if (generic)
 // ---------------------------------------------------------------------------------------
 // --emit — hand the exact broken records to the patch verifier.
 // ---------------------------------------------------------------------------------------
-// Only the STATED splits are emitted. A proximity-only pair is a guess about what the author meant;
-// a stated one is the quest's own scenes and packages saying these two aliases belong together, and
-// that is the population the shortlist was built from.
+// A STATED split is the quest's own scenes and packages saying these two aliases belong together. A
+// proximity-only pair is a guess about what the author meant, and is written only where the quest's own
+// objective points at the object that was left behind; its row says that nothing asks for the two
+// together. An object of a quest that another mod deletes is a row of its own. (DriftEmit.cs)
 if (emitPath is not null)
 {
-    var conflicts = new List<Conflict>();
-    foreach (var (s, necessary) in AliasSplits.Emitted(split))
-    {
-        var alternative = new List<ConflictRecord> { new(s.QuestKey.ToString(), "quest", s.Quest) };
-
-        foreach (var mover in s.MoverList.DefaultIfEmpty(""))
-            conflicts.Add(new Conflict(
-                "SPLIT", s.QuestPlugin, mover,
-                $"quest '{s.Quest}' aliases '{s.Alias1}' and '{s.Alias2}' were {s.WasApart:N0}u apart in {s.CellThen}, "
-              + (s.DifferentCell ? $"now in different cells ({s.CellNow1} vs {s.CellNow2})" : $"now {s.NowApart:N0}u apart"),
-                necessary, alternative));
-    }
+    var conflicts = DriftEmit.Conflicts(split, deletedTargets);
 
     // What this run judged and what it could not, in the shape every other emitting probe writes (Part B of the
     // 2026-09-12 handoff). Without it an empty Conflicts list is indistinguishable from a run that judged nothing,
@@ -715,7 +712,11 @@ record Split(string Quest, string QuestPlugin, string? Alias1, string? Alias2, s
              FormKey QuestKey, IReadOnlyList<string> MoverList,
              // For the intent join (3.5.3): the movers as plugin INDICES, and the cells the pair
              // occupied/occupies — authoring cell FIRST (its interior flag feeds scope mismatch).
-             IReadOnlyList<int> MoverIdxList, IReadOnlyList<FormKey> AffectedCells);
+             IReadOnlyList<int> MoverIdxList, IReadOnlyList<FormKey> AffectedCells)
+{
+    /// <summary>On a pair no scene or routine names: the objective's object that stayed behind, else null.</summary>
+    public LeftObject? Left { get; init; }
+}
 
 // PackFacts — the package location-slot extraction — moved to _shared/PackFacts.cs (2026-09-02),
 // shared with navownprobe's needs-witness join. AnchorOf above stays here: it is bound to this
@@ -724,10 +725,20 @@ record Split(string Quest, string QuestPlugin, string? Alias1, string? Alias2, s
 sealed record AliasInfo(int Id, string? Name, string Arm, FormKey? Forced, FormKey? UniqueNpc, FormKey[] Packages);
 sealed record ObjectiveInfo(string? Text, int[] TargetAliasIds);
 
+/// <summary>The roles a winning package targets, and the plugin that gave it those targets.</summary>
+sealed record PackTargets(int[] Aliases, int Plugin);
+
+/// <summary>A winning quest. <paramref name="Plugin"/>: the plugin that gave its roles their winning form, which a later
+/// unchanged copy is not (DriftIndex).</summary>
 sealed record QuestInfo(FormKey Key, string? Edid, string? Name, int Plugin,
                         IReadOnlyList<AliasInfo> Aliases, IReadOnlyList<ObjectiveInfo> Objectives)
 {
     public string Label => Name ?? Edid ?? Key.ToString();
+
+    /// <summary>What fills each role and which routines it carries: two versions with one form have the same roles. A role's
+    /// name is left out, since renaming it changes nobody's part.</summary>
+    public string RolesForm => string.Join("|", Aliases.OrderBy(a => a.Id)
+        .Select(a => $"{a.Id};{a.Arm};{a.Forced};{a.UniqueNpc};{string.Join(",", a.Packages)}"));
 
     /// <summary>Flatten a quest to the parts that decide fragility. The overlay is disposed with its plugin,
     /// so nothing may be held by reference past this call.</summary>

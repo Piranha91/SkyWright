@@ -12,17 +12,22 @@ sealed class DriftIndex
     readonly Dictionary<FormKey, (string Type, string? Edid)> baseName; readonly Dictionary<FormKey, (string? Edid, bool Interior)> cellName;
     readonly Dictionary<FormKey, string> refArm; readonly Dictionary<FormKey, FormKey> refEz;
     readonly Dictionary<FormKey, QuestInfo> quests; readonly Dictionary<FormKey, (FormKey Quest, int[] Actors)> scenes;
-    readonly Dictionary<FormKey, int[]> packageTargets; readonly Dictionary<FormKey, PackFacts> packFacts;
+    readonly Dictionary<FormKey, PackTargets> packageTargets; readonly Dictionary<FormKey, PackFacts> packFacts;
     readonly Dictionary<FormKey, FormKey[]> npcPackages; readonly HashSet<FormKey> npcTemplated;
     readonly Dictionary<int, HashSet<FormKey>> narrativeQuests; readonly int[] narrativeCount;
     readonly Dictionary<int, Dictionary<string, int>> recordCensus; readonly Dictionary<int, Dictionary<FormKey, int>> cellEdits;
+
+    // WHO REALLY WROTE IT. A plugin often carries a quest or a package it did not change. The first plugin in the order that
+    // gave the roles (or the package's targets) their winning form wrote them; a later plugin with the same form copied them.
+    readonly Dictionary<(FormKey Record, string Form), int> firstWith = new();
+    int WriterOf(FormKey record, string form, int p) => firstWith.TryAdd((record, form), p) ? p : firstWith[(record, form)];
 
     public DriftIndex(ModKey[] pluginKey, HashSet<int>[] masterIdx, BosFeed bos, AliasTargets aliasTargets,
                       Dictionary<FormKey, FormKey> refBase, Dictionary<FormKey, List<FormKey>> npcPlaced,
                       Dictionary<FormKey, (string Type, string? Edid)> baseName, Dictionary<FormKey, (string? Edid, bool Interior)> cellName,
                       Dictionary<FormKey, string> refArm, Dictionary<FormKey, FormKey> refEz,
                       Dictionary<FormKey, QuestInfo> quests, Dictionary<FormKey, (FormKey Quest, int[] Actors)> scenes,
-                      Dictionary<FormKey, int[]> packageTargets, Dictionary<FormKey, PackFacts> packFacts,
+                      Dictionary<FormKey, PackTargets> packageTargets, Dictionary<FormKey, PackFacts> packFacts,
                       Dictionary<FormKey, FormKey[]> npcPackages, HashSet<FormKey> npcTemplated,
                       Dictionary<int, HashSet<FormKey>> narrativeQuests, int[] narrativeCount,
                       Dictionary<int, Dictionary<string, int>> recordCensus, Dictionary<int, Dictionary<FormKey, int>> cellEdits)
@@ -103,7 +108,12 @@ sealed class DriftIndex
             var census = recordCensus.TryGetValue(p, out var cd) ? cd : recordCensus[p] = new Dictionary<string, int>();
             Bump(census, rec.GetType().Name.Replace("BinaryOverlay", ""));
 
-            if (rec is IQuestGetter q) { quests[q.FormKey] = QuestInfo.From(q, p); questRecords++; Narrative(q.FormKey); }
+            if (rec is IQuestGetter q) 
+            {
+                var qi = QuestInfo.From(q, p);
+                quests[q.FormKey] = qi with { Plugin = WriterOf(q.FormKey, qi.RolesForm, p) };
+                questRecords++; Narrative(q.FormKey);
+            }
             else if (rec is ISceneGetter sc)
             {
                 scenes[sc.FormKey] = (sc.Quest.FormKeyNullable ?? FormKey.Null,
@@ -121,8 +131,10 @@ sealed class DriftIndex
                 // and of those only the alias arm names a thing this analysis can follow.
                 var t = pk.Data.Values.OfType<IPackageDataTargetGetter>()
                           .Select(d => d.Target).OfType<IPackageTargetAliasGetter>()
-                          .Select(x => x.Alias).Distinct().ToArray();
-                if (t.Length > 0) packageTargets[pk.FormKey] = t;
+                          .Select(x => x.Alias).Distinct().Order().ToArray();
+                // The winning package alone says which roles it targets: one that targets none any more takes the old ones out.
+                if (t.Length > 0) packageTargets[pk.FormKey] = new PackTargets(t, WriterOf(pk.FormKey, string.Join(",", t), p));
+                else packageTargets.Remove(pk.FormKey);
                 packFacts[pk.FormKey] = PackFacts.From(pk);      // winner wins: later plugins overwrite
             }
             else if (rec is INpcGetter npc)
