@@ -6,8 +6,9 @@ namespace HarnessShared;
 
 // WHICH MOD FOLDER IS RESPONSIBLE FOR A SHAPE (mesh-responsibility/GATE-A.md 2.1, GATE-B.md). A folder is responsible for
 // the shape of a model path in an arm when its copy wins in that arm's asset view (AssetResolver, winner first), the
-// folder is one the run may credit, another folder's copy would win without it (the fallback, the first source in the
-// same list that is not the folder's), and the two copies' bytes differ. An archive entry is read decompressed
+// folder is one the run may credit, another copy would win without the folders the run credits (the fallback, the first
+// source in the same list that belongs to none of them; where only credited folders have the path, the next one's), and the
+// two copies' bytes differ. Two ticked mods with the same new mesh are so both measured against what the game had before. An archive entry is read decompressed
 // (AssetResolver.ReadPlacementSource -> Mutagen's BsaFileRecord.GetBytes), so a file stored compressed in one archive and
 // loose elsewhere compares equal. The game's own files (the Data layer) are never a folder. Nothing here lists a directory.
 //
@@ -31,7 +32,7 @@ public enum MeshShape
     Credited,
 }
 
-/// <summary>One model path's answer. <paramref name="Fallback"/> is the mesh that wins without <paramref name="Folder"/>.</summary>
+/// <summary>One model path's answer. <paramref name="Fallback"/> is the mesh that wins without the folders the run credits.</summary>
 public sealed record MeshOwner(string Path, MeshShape Shape, string? Folder, PlacementSource? Winner, PlacementSource? Fallback,
                                string? WinnerSha256, string? FallbackSha256, string? Reason);
 
@@ -75,7 +76,8 @@ public sealed class MeshResponsibility
         if (IsGame(folder)) return new(fullPath, MeshShape.GameOrMissing, null, winner, null, null, null, "the game's own copy wins");
         if (_credited is not null && !_credited.Contains(folder))
             return new(fullPath, MeshShape.NotCredited, folder, winner, null, null, null, "the winning folder is not one this run credits");
-        var fallback = res.Sources.Skip(1).FirstOrDefault(s => !string.Equals(FolderOf(s), folder, StringComparison.OrdinalIgnoreCase));
+        var others = res.Sources.Skip(1).Where(s => !string.Equals(FolderOf(s), folder, StringComparison.OrdinalIgnoreCase)).ToList();
+        var fallback = others.FirstOrDefault(s => _credited is null || !_credited.Contains(FolderOf(s))) ?? others.FirstOrDefault();
         if (fallback is null) return new(fullPath, MeshShape.NoFallback, folder, winner, null, null, null, "no other folder has this path");
         if (res.ReadIncomplete && (winner.Kind == AssetKind.Bsa || fallback.Kind == AssetKind.Bsa))
             return new(fullPath, MeshShape.Unreadable, folder, winner, fallback, null, null, "an active archive could not be scanned, so precedence is not established");
