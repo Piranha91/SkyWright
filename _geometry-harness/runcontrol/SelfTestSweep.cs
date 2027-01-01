@@ -155,6 +155,24 @@ public static class SelfTestSweep
         Case("sweep: read_identity", () => Rows(emits, e => SameJson("identity", OrderSweep.ReadIdentity(At(S(e["name"]))), e["identity"])));
         Case("sweep: created_breakdown", () => Rows(L(ka["created"]).Select(D), row =>
             SameJson("breakdown", OrderSweep.CreatedBreakdown(At(S(row["base"])), At(S(row["candidate"])), row["reverse"] is string r ? At(r) : null), row["want"])));
+        // A new landscape step and a new water loss, measured again in the order without the mod. Ground that order cannot read says
+        // nothing about either, so they are unmeasured there, neither new nor already present.
+        Case("sweep: created_breakdown never counts ground it could not read", () =>
+        {
+            const string Kinds = "LAND-SEAM WATER-MISSING WATER-SEAM";
+            string Emit(string name, string list, string row) => t.Write($"emits/{name}.json", "{\"Conflicts\": [" + (list == "Conflicts" ? row : "") + "], \"Predicates\": [" + (list == "Predicates" ? row : "") + "]}");
+            string Each(Func<string, string> one) => string.Join(", ", Kinds.Split(' ').Select(one));
+            string none = Emit("ground-base", "", "");
+            string made = Emit("ground-with", "Conflicts", Each(k => "{\"Kind\": \"" + k + "\", \"A\": \"Skyrim.esm\", \"B\": \"ModA.esp\", \"Necessary\": [{\"FormKey\": \"000901:Skyrim.esm\", \"Physical\": \"Holds\"}]}"));
+            foreach (var (state, want) in new[] { ("Unmeasured", "0 new, 3 unmeasured"), ("Gone", "3 new, 0 unmeasured") })
+            {
+                string back = Emit("ground-" + state, "Predicates", Each(k => "{\"Kind\": \"" + k + "\", \"A\": \"Skyrim.esm\", \"FormKey\": \"000901:Skyrim.esm\", \"Physical\": \"" + state + "\"}"));
+                var got = OrderSweep.CreatedBreakdown(none, made, back);
+                string said = $"{PyText.Str(got["newDefect"])} new, {PyText.Str(got["unmeasured"])} unmeasured";
+                if (said != want) return $"{state}: {said}, expected {want}";
+            }
+            return null;
+        });
     }
 
     // ---- the memory route

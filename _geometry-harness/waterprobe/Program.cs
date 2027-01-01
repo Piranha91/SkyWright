@@ -16,12 +16,13 @@ using SkyWright.RunLog;
 // is missing. The published fixers restore the truth source's tuple on the winning override.
 //
 // Per CELL: the TRUTH tuple (the last Bethesda-or-USSEP contributor's), the FIRST tuple (the earliest
-// contributor's — the pre-Update state on a vanilla cell), a water mod's tuple as a second truth when
-// one is present (a rule over the records, never a name), the WINNER's tuple and the winner's kind.
+// contributor's — the pre-Update state on a vanilla cell), the WINNER's tuple, and the plugin that last
+// CHANGED it. Every cell is replayed in load order (CellBoundaryIndex.JudgeWater), so a row names the plugin
+// whose change hid or removed the water, in the cell, its worldspace or its ground, never one that copied it.
 // The verdict names how the winner differs (DetectorModel.ClassifyWater); the seam rule reads every
 // edge-adjacent pair, truth arm against winner arm, with the surface resolved the way the engine
-// resolves it (DetectorModel.WaterSeam); the missing-water rule reads the winning LAND under the
-// resolved surface (DetectorModel.MissingWater). Everything here is I/O and tallies.
+// resolves it (DetectorModel.WaterSeam), and needs water on both sides, showing at the border on one;
+// the missing-water rule compares how much of the cell the water shows over before and after. Everything here is I/O and tallies.
 //
 // Standing rules applied: the floor and the same-defect control before any count is read (rule 12 —
 // Bethesda ships a vanilla harbour line whose grid points carry TWO CELL records, and vanilla cells
@@ -31,7 +32,7 @@ using SkyWright.RunLog;
 //
 // NOT verified in game. A Dropped, Reverted or Seam row is a candidate; Part C looks.
 //
-// usage: waterprobe [--list N] [--near X,Y] [--worldspace EDID] [--eps U] [--min-visible F] [--water-mod-cells N]
+// usage: waterprobe [--list N] [--near X,Y] [--worldspace EDID] [--eps U] [--min-visible F]
 //                   [--cell EDID|X,Y] [--json FILE] [--emit FILE] [--base EMIT] [--no-land]
 //                   [--enable X.esp]* [--disable X.esp]* [--instance DIR] [--game DIR] [--profile NAME]
 
@@ -61,7 +62,6 @@ int listN = 25;
 string? worldFilter = null;
 float eps = 0.5f;
 float minVisible = 0.05f;
-int waterModCells = 10;
 string? cellQuery = null;
 string? jsonPath = null, emitPath = null, basePath = null;
 bool readLand = true;
@@ -75,7 +75,6 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--worldspace" && i + 1 < args.Length) worldFilter = args[++i];
     else if (args[i] == "--eps" && i + 1 < args.Length) eps = float.Parse(args[++i]);
     else if (args[i] == "--min-visible" && i + 1 < args.Length) minVisible = float.Parse(args[++i]);
-    else if (args[i] == "--water-mod-cells" && i + 1 < args.Length) waterModCells = int.Parse(args[++i]);
     else if (args[i] == "--cell" && i + 1 < args.Length) cellQuery = args[++i];
     else if (args[i] == "--json" && i + 1 < args.Length) jsonPath = args[++i];
     else if (args[i] == "--emit" && i + 1 < args.Length) emitPath = args[++i];
@@ -97,7 +96,7 @@ var cfg = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, ove
 if (cfg.Refused) { Console.Error.WriteLine(cfg.RefusedReason); return 2; }
 var paths = cfg.OrderedPaths;
 Console.WriteLine($"waterprobe — {Instance} / {profileName}");
-Console.WriteLine($"load order: {paths.Count} plugins ({sw.ElapsedMilliseconds} ms)   seam eps {eps:0.##} u; visible floor {minVisible:P0}; water-mod rule: ≥1 foreign WATR override or own WATR on ≥{waterModCells} cells\n");
+Console.WriteLine($"load order: {paths.Count} plugins ({sw.ElapsedMilliseconds} ms)   seam eps {eps:0.##} u; visible floor {minVisible:P0}\n");
 HarnessOrderCli.Print(cfg);
 
 // ---------------------------------------------------------------------------------------
@@ -124,7 +123,7 @@ Console.WriteLine($"   LAND provisions declaring no heights: {idx.LandDeclaresNo
                 + $"so the winner's visible share is not measured): {idx.Cells.Values.Count(c => c.LandWinnerDeclaresNone):N0}");
 Console.WriteLine($"   plugins that could not be read (contribute nothing, counted per rule 6): {unreadable.Count:N0}" + (unreadable.Count > 0 ? "  — " + string.Join(", ", unreadable) : ""));
 
-PluginKind Kind(int p) => idx.KindOf(p, waterModCells);
+PluginKind Kind(int p) => idx.KindOf(p);
 string PluginName(int p) => idx.PluginName(p);
 string WsName(FormKey ws) => ws.IsNull ? "(interior)" : idx.WorldEditorId.TryGetValue(ws, out var e) && e is { Length: > 0 } ? e : ws.ToString();
 string WatrName(string? key) => key is null ? "(none)" : FormKey.TryFactory(key, out var fk) && idx.WatrEditorId.TryGetValue(fk, out var e) ? $"{e} ({key})" : key;
@@ -136,9 +135,7 @@ string CellLabel(CellInfo c) => c.Interior ? $"{c.EditorId ?? c.Key.ToString()} 
 var kindsSeen = Enumerable.Range(0, paths.Count).Where(p => idx.PluginName(p) != "(none)").Select(p => (P: p, K: Kind(p))).ToList();
 Console.WriteLine($"\n==== PLUGIN KINDS (the truth rule's inputs) ====");
 foreach (var g in kindsSeen.GroupBy(x => x.K).OrderBy(g => g.Key))
-    Console.WriteLine($"   {g.Key,-9} {g.Count(),4}" + (g.Key is PluginKind.WaterMod or PluginKind.Generated
-        ? "  — " + string.Join(", ", g.Select(x => { var (f, o) = idx.WaterModFacts(x.P); return g.Key == PluginKind.WaterMod ? $"{PluginName(x.P)} [{f} foreign WATR, own WATR on {o} cells]" : PluginName(x.P); }))
-        : ""));
+    Console.WriteLine($"   {g.Key,-9} {g.Count(),4}" + (g.Key is PluginKind.Generated ? "  — " + string.Join(", ", g.Select(x => PluginName(x.P))) : ""));
 
 // ---------------------------------------------------------------------------------------
 // Worldspace water — winner vs the last Bethesda statement, always reported.
@@ -178,8 +175,7 @@ if (cellQuery is not null)
         Console.WriteLine($"\n==== {CellLabel(r.Cell)} {r.Cell.Key} — {r.Verdict} ({r.Why}) ====");
         foreach (var s in r.Cell.Water)
             Console.WriteLine($"   {PluginName(s.Plugin),-48} {Kind(s.Plugin),-9} {Describe(s.Tuple)}");
-        Console.WriteLine($"   record winner: {PluginName(r.Cell.Winner)} ({r.WinnerKind}); truth: {PluginName(r.TruthPlugin)}{(r.AuthorTruth ? " (author)" : "")}"
-                        + (r.WaterMod is { } wm ? $"; water mod: {PluginName(wm.Plugin)}" : ""));
+        Console.WriteLine($"   record winner: {PluginName(r.Cell.Winner)}; water last changed by: {PluginName(r.Changer)} ({r.WinnerKind}); truth: {PluginName(r.TruthPlugin)}{(r.AuthorTruth ? " (author)" : "")}");
         Console.WriteLine($"   resolved: truth {Res(r.RTruth)} visible {Pct(r.VisTruth)}; winner {Res(r.RWin)} visible {Pct(r.VisWin)} — {r.MissingWhy}");
         if (r.Cell.Land.Count > 0) Console.WriteLine($"   LAND statements: {string.Join(", ", r.Cell.Land.Select(l => PluginName(l.Plugin)))}");
         // The floor under the surface, so a Part C reading (the player's settled z) can be told from swimming.
@@ -213,7 +209,7 @@ var gridlessW = rows.Where(r => !r.Cell.Interior && !r.Cell.HasGrid && (r.Truth.
 var seEdits = ext.Where(r => !r.AuthorTruth && DetectorModel.WaterDiff(r.First, r.Truth).Count > 0).ToList();
 Console.WriteLine($"\n==== THE SE WATER EDITS — exterior cells whose Bethesda/USSEP truth differs from the earliest contributor's tuple: {seEdits.Count:N0} ====");
 Console.WriteLine("   (the Update.esm additions the mechanism is about; won by, top winners)");
-foreach (var g in seEdits.GroupBy(r => r.Cell.Winner).OrderByDescending(g => g.Count()).Take(listN))
+foreach (var g in seEdits.GroupBy(r => r.Changer).OrderByDescending(g => g.Count()).Take(listN))
     Console.WriteLine($"   {g.Count(),6}  {PluginName(g.Key),-52} {Kind(g.Key),-9} " + VerdictSplit(g));
 string VerdictSplit(IEnumerable<Row> g) => string.Join(", ", g.GroupBy(r => r.Verdict).OrderBy(x => x.Key).Select(x => $"{x.Key} {x.Count():N0}"));
 
@@ -232,7 +228,7 @@ Console.WriteLine($"   worldspace persistent cells, set aside: {gridlessW.Count:
                 + (gridlessW.Count > 0 ? " (" + string.Join(", ", gridlessW.Select(r => $"{CellLabel(r.Cell)} {r.Verdict}")) + ")" : ""));
 
 Console.WriteLine($"\n==== NON-FORWARDING WINNERS (exterior; who carries the changed tuples) ====");
-foreach (var g in watered.Where(r => r.Verdict is not (WaterVerdict.Forwarded or WaterVerdict.Unjudgeable)).GroupBy(r => r.Cell.Winner).OrderByDescending(g => g.Count()).Take(listN))
+foreach (var g in watered.Where(r => r.Verdict is not (WaterVerdict.Forwarded or WaterVerdict.Unjudgeable)).GroupBy(r => r.Changer).OrderByDescending(g => g.Count()).Take(listN))
     Console.WriteLine($"   {g.Count(),6}  {PluginName(g.Key),-52} {Kind(g.Key),-9} " + VerdictSplit(g));
 
 // Bethesda on Bethesda: what the DLC, CC and USSEP did to the tuple before them (the floor's own edits).
@@ -269,15 +265,18 @@ foreach (var d in idx.DuplicateGridPoints().OrderBy(d => WsName(d.Grid.Ws)).Then
 // ---------------------------------------------------------------------------------------
 // Seams — every edge-adjacent pair, truth arm against winner arm.
 // ---------------------------------------------------------------------------------------
-var seams = WaterFindings.Seams(ext, idx, byKey, eps, Res);
+var pass = WaterFindings.Seams(ext, idx, byKey, eps);
+var seams = pass.Rows;
 Console.WriteLine($"\n==== WATER SEAMS — edge-adjacent pairs, truth arm vs winner arm (eps {eps:0.##} u) ====");
 foreach (var g in seams.GroupBy(s => s.Verdict).OrderBy(g => g.Key))
-    Console.WriteLine($"   {g.Key,-10} {g.Count(),6:N0}   " + string.Join(", ", g.GroupBy(s => DetectorModel.ClassifyWaterPopulation(s.A.Verdict != WaterVerdict.Forwarded ? s.A.WinnerKind : s.B.WinnerKind)).OrderBy(x => x.Key).Select(x => $"{x.Key} {x.Count():N0}")));
-Console.WriteLine($"   the floor: {seams.Count(s => s.Verdict == WaterSeamVerdict.Inherited):N0} pair(s) apart in both arms (Bethesda ships them); {seams.Count(s => s.Verdict == WaterSeamVerdict.Joined):N0} joined by a later plugin (a fixer's shape)");
+    Console.WriteLine($"   {g.Key,-10} {g.Count(),6:N0}");
+Console.WriteLine($"   borders judged {pass.Judged:N0}; not judged: " + (pass.Unjudged.Count == 0 ? "none" : string.Join(", ", pass.Unjudged.Select(u => $"{u.Key} {u.Value:N0}"))));
+Console.WriteLine($"   the floor: {seams.Count(s => s.Verdict == WaterSeamVerdict.Inherited):N0} pair(s) visibly apart in both arms (Bethesda ships them); {seams.Count(s => s.Verdict == WaterSeamVerdict.Joined):N0} joined by a later plugin (a fixer's shape)");
 var seamRows = WaterFindings.SeamRows(seams).OrderBy(s => Rank(s.A.Cell)).ThenBy(s => Rank(s.B.Cell)).ToList();
 foreach (var s in seamRows.Take(listN))
-    Console.WriteLine($"   SEAM {CellLabel(s.A.Cell)} {s.Dir} {CellLabel(s.B.Cell)}: {s.Why}\n"
-                    + $"        A {s.A.Verdict} won by {PluginName(s.A.Cell.Winner)}; B {s.B.Verdict} won by {PluginName(s.B.Cell.Winner)}");
+    Console.WriteLine($"   SEAM {CellLabel(s.A.Cell)} {s.Dir} {CellLabel(s.B.Cell)}: {Res(s.A.RWin)} | {Res(s.B.RWin)}\n        {SeamSentence(s)}");
+string SeamSentence(SeamRow s) => WaterFindings.SeamSentence(s, CellLabel, PluginName, WatrWords, eps);
+string WatrWords(string? key) => key is null ? "the default" : FormKey.TryFactory(key, out var fk) && idx.WatrEditorId.TryGetValue(fk, out var e) ? e : key;
 double Rank(CellInfo c) => WaterFindings.Rank(c, near,
     worldFilter is not null && !string.Equals(WsName(c.Worldspace), worldFilter, StringComparison.OrdinalIgnoreCase),
     WsName(c.Worldspace) == "Tamriel");
@@ -287,20 +286,22 @@ double Rank(CellInfo c) => WaterFindings.Rank(c, near,
 // ---------------------------------------------------------------------------------------
 var missing = WaterFindings.Missing(ext).OrderBy(r => Rank(r.Cell)).ToList();
 var control = ext.Where(r => r.RTruth.Has && r.VisTruth is { } v && v < minVisible).ToList();
-Console.WriteLine($"\n==== MISSING-WATER CANDIDATES: {missing.Count:N0} (exterior; the truth's surface shows over ≥{minVisible:P0} of the cell, the winner's does not) ====");
+// Watered cells whose loss could not be judged, by the reason.
+var gaps = watered.Where(r => r.Physical == PhysicalState.Unmeasured).GroupBy(r => r.Dup ? "DuplicateCell" : r.J.Steps[^1].HeightUnknown ? "NoWaterHeight" : "NoReadableGround").ToDictionary(g => g.Key, g => (long)g.Count());
+Console.WriteLine($"\n==== MISSING-WATER CANDIDATES: {missing.Count:N0} (exterior; water that showed over ≥{minVisible:P0} of the cell and no longer does) ====");
 Console.WriteLine($"   the same-defect control: {control.Count:N0} cell(s) whose TRUTH surface is already under the ground everywhere (Bethesda ships them; never a candidate) — "
                 + string.Join(", ", control.GroupBy(r => Kind(r.TruthPlugin)).Select(g => $"{g.Key} {g.Count():N0}")));
-Console.WriteLine($"   unmeasured: {ext.Count(r => r.Physical == PhysicalState.Unmeasured && r.Verdict is not (WaterVerdict.Forwarded or WaterVerdict.Unjudgeable)):N0} non-forwarding cell(s) without a LAND to measure against");
+Console.WriteLine($"   unmeasured: " + string.Join(", ", gaps.Select(g => $"{g.Key} {g.Value:N0}")));
 foreach (var g in missing.GroupBy(r => r.Verdict)) Console.WriteLine($"   by verdict: {g.Key} {g.Count():N0}");
 foreach (var r in missing.Take(listN))
-    Console.WriteLine($"   {CellLabel(r.Cell),-44} {r.Verdict,-9} won by {PluginName(r.Cell.Winner)} ({r.WinnerKind}); truth {PluginName(r.TruthPlugin)}: {Res(r.RTruth)} vis {Pct(r.VisTruth)} -> winner {Res(r.RWin)} vis {Pct(r.VisWin)}\n"
-                    + $"        {r.Why}; {r.MissingWhy}");
+    Console.WriteLine($"   {CellLabel(r.Cell),-44} {r.Verdict,-9} truth {PluginName(r.TruthPlugin)}: {Res(r.RTruth)} vis {Pct(r.VisTruth)} -> winner {Res(r.RWin)} vis {Pct(r.VisWin)}\n"
+                    + $"        {WaterFindings.MissingSentence(r, CellLabel, PluginName)} {r.MissingWhy}");
 
 // The non-forwarding rows themselves, ranked — the search's raw material.
 var nonFwd = ext.Where(r => r.Verdict is WaterVerdict.Dropped or WaterVerdict.Reverted or WaterVerdict.Retyped or WaterVerdict.Altered).OrderBy(r => Rank(r.Cell)).ToList();
 Console.WriteLine($"\n==== NON-FORWARDING CELLS, ranked{(near is { } nn ? $" by distance to ({nn.X},{nn.Y})" : "")}: {nonFwd.Count:N0} ====");
 foreach (var r in nonFwd.Take(listN))
-    Console.WriteLine($"   {CellLabel(r.Cell),-44} {r.Verdict,-9} {PluginName(r.Cell.Winner)} ({r.WinnerKind}) — {r.Why}");
+    Console.WriteLine($"   {CellLabel(r.Cell),-44} {r.Verdict,-9} {PluginName(r.Changer)} ({r.WinnerKind}) — {r.Why}");
 
 // ---------------------------------------------------------------------------------------
 // --emit / --base / --json
@@ -309,34 +310,33 @@ if (emitPath is not null)
 {
     var conflicts = new List<Conflict>();
     foreach (var r in missing)
-        conflicts.Add(new Conflict("WATER-MISSING", PluginName(r.TruthPlugin), PluginName(r.Cell.Winner),
-            $"{CellLabel(r.Cell)}: {r.Verdict} — {r.Why}; {r.MissingWhy}",
+        conflicts.Add(new Conflict("WATER-MISSING", PluginName(r.J.Loss!.Owner), PluginName(r.J.Loss.By),
+            WaterFindings.MissingSentence(r, CellLabel, PluginName),
             new List<ConflictRecord> { new(r.Cell.Key.ToString(), "cell", CellLabel(r.Cell), r.Physical, r.MissingWhy) }));
     foreach (var s in seamRows)
     {
         var (attributed, other) = WaterFindings.Attribute(s);
-        conflicts.Add(new Conflict("WATER-SEAM", PluginName(other.Cell.Winner), PluginName(attributed.Cell.Winner),
-            $"{CellLabel(s.A.Cell)} {s.Dir} {CellLabel(s.B.Cell)}: {s.Why}",
-            new List<ConflictRecord> { new(attributed.Cell.Key.ToString(), "cell", CellLabel(attributed.Cell), s.Physical, s.Detail) },
+        conflicts.Add(new Conflict("WATER-SEAM", PluginName(idx.WaterOwner(other.Cell)), PluginName(s.By),
+            SeamSentence(s),
+            new List<ConflictRecord> { new(attributed.Cell.Key.ToString(), "cell", CellLabel(attributed.Cell), s.Physical, $"{Res(s.A.RWin)} | {Res(s.B.RWin)}") },
             new List<ConflictRecord> { new(other.Cell.Key.ToString(), "cell", CellLabel(other.Cell)) }));
     }
     List<Predicate>? predicates = null;
     if (basePath is not null)
     {
         var baseFile = ConflictIo.Read(basePath);
-        predicates = WaterFindings.Predicates(baseFile.Conflicts, byKey, minVisible, eps, Res);
+        predicates = WaterFindings.Predicates(baseFile.Conflicts, byKey, eps, WatrWords);
         Console.WriteLine($"\n   --base {Path.GetFileName(basePath)}: {predicates.Count:N0} base-row predicate(s) re-measured under this order — "
                         + string.Join(", ", predicates.GroupBy(p => p.Physical).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count():N0}")));
     }
     var coverage = new List<CoverageLine>
     {
         new("plugins", paths.Count - unreadable.Count, new Dictionary<string, long> { ["UnreadablePlugin"] = unreadable.Count }),
-        new("exterior cells with water", watered.Count(r => r.Verdict != WaterVerdict.Unjudgeable),
-            watered.Where(r => r.Verdict == WaterVerdict.Unjudgeable).GroupBy(r => r.Blocker.ToString()).ToDictionary(g => g.Key, g => (long)g.Count()),
+        new("exterior cells with water", watered.Count - (int)gaps.Values.Sum(), gaps,
             new Dictionary<string, long> { ["Interior"] = interiorW.Count, ["PersistentCell"] = gridlessW.Count },
-            $"same-defect control {control.Count:N0} (truth surface under the ground); no LAND to measure {ext.Count(r => r.Physical == PhysicalState.Unmeasured && r.Verdict is not (WaterVerdict.Forwarded or WaterVerdict.Unjudgeable)):N0}; winning LAND declares no heights {ext.Count(r => r.Cell.LandWinnerDeclaresNone):N0}"),
-        new("edge-adjacent pairs", seams.Count + 0, new Dictionary<string, long>(), null,
-            $"seam {seamRows.Count:N0}; inherited {seams.Count(s => s.Verdict == WaterSeamVerdict.Inherited):N0}; joined {seams.Count(s => s.Verdict == WaterSeamVerdict.Joined):N0} (pairs with no disagreement in either arm are not listed)"),
+            $"same-defect control {control.Count:N0} (truth surface under the ground); winning LAND declares no heights {ext.Count(r => r.Cell.LandWinnerDeclaresNone):N0}"),
+        new("borders between cells with water", pass.Judged, pass.Unjudged, null,
+            $"seam {seamRows.Count:N0}; inherited {seams.Count(s => s.Verdict == WaterSeamVerdict.Inherited):N0}; joined {seams.Count(s => s.Verdict == WaterSeamVerdict.Joined):N0} (pairs with no visible mismatch in either arm are not listed)"),
     };
     // CELL water records carry no placed references, so no enable population applies; said rather than left null.
     ConflictIo.Write(emitPath, new ConflictFile("waterprobe", Instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage, predicates, basePath,
@@ -349,19 +349,19 @@ if (jsonPath is not null)
 {
     var dump = new
     {
-        instance = Instance, profile = profileName, plugins = paths.Count, unreadable, eps, minVisible, waterModCells,
-        kinds = kindsSeen.Select(x => new { plugin = PluginName(x.P), kind = x.K.ToString(), facts = idx.WaterModFacts(x.P) }),
+        instance = Instance, profile = profileName, plugins = paths.Count, unreadable, eps, minVisible,
+        kinds = kindsSeen.Select(x => new { plugin = PluginName(x.P), kind = x.K.ToString() }),
         cells = rows.Select(r => new
         {
             key = r.Cell.Key.ToString(), label = CellLabel(r.Cell), worldspace = WsName(r.Cell.Worldspace), x = r.Cell.GX, y = r.Cell.GY, interior = r.Cell.Interior,
-            verdict = r.Verdict.ToString(), blocker = r.Blocker.ToString(), why = r.Why, winner = PluginName(r.Cell.Winner), winnerKind = r.WinnerKind.ToString(),
+            verdict = r.Verdict.ToString(), blocker = r.Blocker.ToString(), why = r.Why, winner = PluginName(r.Cell.Winner), changer = PluginName(r.Changer), winnerKind = r.WinnerKind.ToString(),
             truthPlugin = PluginName(r.TruthPlugin), authorTruth = r.AuthorTruth, duplicate = r.Dup,
-            truth = r.Truth, first = r.First, winnerTuple = r.Winner, waterMod = r.WaterMod?.Tuple,
+            truth = r.Truth, first = r.First, winnerTuple = r.Winner,
             resolvedTruth = r.RTruth, resolvedWinner = r.RWin, visibleTruth = r.VisTruth, visibleWinner = r.VisWin,
-            missing = r.Missing, physical = r.Physical.ToString(), missingWhy = r.MissingWhy,
+            missing = r.Missing, lostBy = r.J.Loss is { } loss ? PluginName(loss.By) : null, physical = r.Physical.ToString(), missingWhy = r.MissingWhy,
             contributors = r.Contributors.Select(PluginName),
         }),
-        seams = seams.Select(s => new { a = s.A.Cell.Key.ToString(), b = s.B.Cell.Key.ToString(), aLabel = CellLabel(s.A.Cell), bLabel = CellLabel(s.B.Cell), dir = s.Dir, verdict = s.Verdict.ToString(), why = s.Why, physical = s.Physical.ToString() }),
+        seams = seams.Select(s => new { a = s.A.Cell.Key.ToString(), b = s.B.Cell.Key.ToString(), aLabel = CellLabel(s.A.Cell), bLabel = CellLabel(s.B.Cell), dir = s.Dir, verdict = s.Verdict.ToString(), by = PluginName(s.By), why = SeamSentence(s), physical = s.Physical.ToString() }),
         duplicates = idx.DuplicateGridPoints().Select(d => new { worldspace = WsName(d.Grid.Ws), d.Grid.X, d.Grid.Y, keys = d.Keys.Select(k => k.ToString()) }),
     };
     File.WriteAllText(jsonPath, JsonSerializer.Serialize(dump, new JsonSerializerOptions { WriteIndented = true }));
@@ -374,11 +374,13 @@ return 0;
 sealed record Row(CellBoundaryIndex.CellWaterJudgement J, int[] Contributors)
 {
     public CellInfo Cell => J.Cell; public DetectorModel.WaterTuple First => J.First; public DetectorModel.WaterTuple Truth => J.Truth;
-    public int TruthPlugin => J.TruthPlugin; public WaterSnap? WaterMod => J.WaterMod; public DetectorModel.WaterTuple Winner => J.Winner;
+    public int TruthPlugin => J.TruthPlugin; public int Changer => J.Changer; public DetectorModel.WaterTuple Winner => J.Winner;
     public PluginKind WinnerKind => J.WinnerKind; public bool AuthorTruth => J.AuthorTruth; public bool Dup => J.Duplicate;
     public WaterVerdict Verdict => J.Verdict; public WaterBlocker Blocker => J.Blocker; public string Why => J.Why;
     public DetectorModel.ResolvedWater RTruth => J.RTruth; public DetectorModel.ResolvedWater RWin => J.RWin;
     public float? VisTruth => J.VisTruth; public float? VisWin => J.VisWin;
     public bool Missing => J.Missing; public PhysicalState Physical => J.Physical; public string MissingWhy => J.MissingWhy;
 }
-sealed record SeamRow(Row A, Row B, string Dir, WaterSeamVerdict Verdict, string Why, PhysicalState Physical, string Detail);
+/// <summary><paramref name="By"/>: the plugin whose change made the seam (-1 for a pair that is not one); <paramref name="SideA"/>: it
+/// changed A's side; <paramref name="Ground"/>: it changed only the ground.</summary>
+sealed record SeamRow(Row A, Row B, string Dir, WaterSeamVerdict Verdict, int By, bool SideA, bool Ground, PhysicalState Physical);

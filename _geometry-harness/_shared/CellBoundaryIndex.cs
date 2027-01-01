@@ -10,16 +10,14 @@ namespace HarnessShared;
 // changed-only history the way PlacementHistory keeps placements (2026-09-04, roadmap 4.9).
 //
 // Two classes read it. The water pass (waterprobe) wants, per cell, the truth tuple (the last Bethesda
-// or USSEP contributor), the pre-Update tuple (the earliest contributor), a water mod's tuple when one
-// exists, and the winner's — and the winning LAND to say whether the winner's surface is under the
-// ground. The seam pass (seamprobe) wants, per pair of edge-adjacent cells, the two winning heightmaps
-// and the authoring view of the later plugin (PlacementHistory's rule applied to LAND). One walk fills
-// both; the decisions are DetectorModel's.
+// or USSEP contributor), the pre-Update tuple (the earliest contributor) and the winner's — and the
+// winning LAND to say whether the winner's surface is under the ground. The seam pass (seamprobe) wants,
+// per pair of edge-adjacent cells, the two winning heightmaps and which plugin's heights put them apart.
+// Both replay the histories in load order, so the plugin named is the one whose change did it, never a
+// later one that copied it. One walk fills both; the decisions are DetectorModel's.
 //
 // Who a plugin IS is settled after the walk, not during it: Bethesda, USSEP and the generated outputs
-// are filenames (PluginKinds.ByName); a WATER MOD is a rule over what the plugin's records do — it
-// overrides WATR records it does not define, or points cells at WATR records of its own on many cells —
-// and both counts are tallied here so KindOf can apply the rule with a stated threshold.
+// are filenames (PluginKinds.ByName).
 //
 // Values are COPIED out of the getters. Every overlay is opened in a `using` by the caller and disposed
 // at the end of its iteration; a retained getter is a use-after-free that happens to work until it doesn't.
@@ -33,13 +31,13 @@ public static class PluginKinds
     static readonly HashSet<string> Generated = new(StringComparer.OrdinalIgnoreCase)
     { "DynDOLOD.esm", "DynDOLOD.esp", "Occlusion.esp", "PGPatcher.esp", "PG_1.esp", "Synthesis.esp", "Requiem for the Indifferent.esp", "TexGen_Output.esp" };
 
-    /// <summary>The base-game files (<see cref="BaseGamePlugins"/>) plus Creation Club (`cc*.es*`): Bethesda-on-Bethesda is a
+    /// <summary>The base-game files (<see cref="BaseGamePlugins"/>) plus the published Creation Club plugins: Bethesda-on-Bethesda is a
     /// population of its own (rule 12), reported apart.</summary>
     public static bool IsBethesda(string fileName) => BaseGamePlugins.IsBaseGame(fileName) || BaseGamePlugins.IsCreationClub(fileName);
     public static bool IsUssep(string fileName) => BaseGamePlugins.IsUssep(fileName);
     public static bool IsGenerated(string fileName) => Generated.Contains(fileName);
 
-    /// <summary>By name alone: Bethesda / Ussep / Generated / Other. WaterMod is the index's call (KindOf).</summary>
+    /// <summary>By name alone: Bethesda / Ussep / Generated / Other.</summary>
     public static PluginKind ByName(string fileName)
         => IsBethesda(fileName) ? PluginKind.Bethesda : IsUssep(fileName) ? PluginKind.Ussep : IsGenerated(fileName) ? PluginKind.Generated : PluginKind.Other;
 }
@@ -119,11 +117,16 @@ public sealed class CellInfo
     /// <summary>The last LAND statement for this cell declares no heights, so <see cref="Land"/>'s last entry is NOT the
     /// winner's ground: the winner has none, and a rule reading heights must not measure against the earlier ones.</summary>
     public bool LandWinnerDeclaresNone { get; set; }
-    /// <summary>Some LAND statement for this cell exists: heights, or one that declares none.</summary>
-    public bool HasLandStatement => Land.Count > 0 || LandDeclaresNone > 0;
+    /// <summary>The last LAND statement for this cell could not be read, so <see cref="Land"/>'s last entry is an older plugin's
+    /// ground and not the winner's.</summary>
+    public bool LandWinnerUnreadable => LandStatements.Count > 0 && LandStatements[^1].Kind == LandHeight.LandKind.Unreadable;
+    /// <summary>The winning ground, or null when the cell has none, its winner declares none, or its winner cannot be read.</summary>
+    public LandSnap? WinningLand => LandStatements.Count > 0 && LandStatements[^1].Kind == LandHeight.LandKind.Heights ? Land[^1] : null;
+    /// <summary>Some LAND statement for this cell exists: heights, one that declares none, or one that cannot be read.</summary>
+    public bool HasLandStatement => LandStatements.Count > 0;
     /// <summary>Every LAND provision for this cell in load order, with what it says (heights, none, unreadable) and why when
     /// unreadable. <see cref="Land"/> keeps only the heights and drops repeats; this keeps who declared no ground and who wrote a
-    /// map no reader can trust, which the terrain-support pass attributes (TerrainContactIndex). Nothing else reads it.</summary>
+    /// map no reader can trust, which the terrain-support pass attributes (TerrainContactIndex). Its last entry says whether the winning ground can be used.</summary>
     public List<(int Plugin, LandHeight.LandKind Kind, string? Reason)> LandStatements { get; } = new(1);
 }
 
@@ -137,8 +140,6 @@ public sealed class CellBoundaryIndex
     readonly Dictionary<FormKey, bool> _worldPartial = new();
     readonly Dictionary<FormKey, string> _watrEdid = new();
     readonly Dictionary<FormKey, int> _watrDefiner = new();
-    readonly Dictionary<int, int> _foreignWatrOverrides = new();
-    readonly Dictionary<int, int> _ownWatrCells = new();
     readonly Dictionary<int, string> _pluginName = new();
     readonly Dictionary<int, ModKey> _pluginKey = new();
     readonly Dictionary<int, HashSet<int>> _closure = new();
@@ -156,21 +157,8 @@ public sealed class CellBoundaryIndex
 
     public string PluginName(int p) => p >= 0 && _pluginName.TryGetValue(p, out var n) ? n : "(none)";
 
-    /// <summary>WATR records the plugin overrides without defining, and cells it points at WATR records of its own.</summary>
-    public (int ForeignWatrOverrides, int OwnWatrCells) WaterModFacts(int p)
-        => (_foreignWatrOverrides.TryGetValue(p, out var f) ? f : 0, _ownWatrCells.TryGetValue(p, out var o) ? o : 0);
-
-    /// <summary>Who plugin <paramref name="p"/> is, for the truth rule. Names first (Bethesda / USSEP / generated), then
-    /// the water-mod rule: at least one foreign WATR override, or its own WATR on at least
-    /// <paramref name="ownWatrCells"/> cells. The threshold is the caller's, printed.</summary>
-    public PluginKind KindOf(int p, int ownWatrCells = 10)
-    {
-        if (p < 0) return PluginKind.Other;
-        var byName = PluginKinds.ByName(PluginName(p));
-        if (byName != PluginKind.Other) return byName;
-        var (foreign, own) = WaterModFacts(p);
-        return foreign >= 1 || own >= ownWatrCells ? PluginKind.WaterMod : PluginKind.Other;
-    }
+    /// <summary>Who plugin <paramref name="p"/> is, by its file name (<see cref="PluginKinds.ByName"/>).</summary>
+    public PluginKind KindOf(int p) => p < 0 ? PluginKind.Other : PluginKinds.ByName(PluginName(p));
 
     public IReadOnlyList<FormKey>? AtGrid(FormKey ws, int x, int y) => _byGrid.TryGetValue((ws, x, y), out var l) ? l : null;
 
@@ -197,12 +185,11 @@ public sealed class CellBoundaryIndex
         catch { }
         _closure[p] = closure;
 
-        // WATR: the definer of each, and the plugin's foreign overrides.
+        // WATR: the definer of each.
         foreach (var w in mod.Waters.Records)
         {
             if (!string.IsNullOrEmpty(w.EditorID)) _watrEdid[w.FormKey] = w.EditorID!;
             if (w.FormKey.ModKey == mod.ModKey) _watrDefiner.TryAdd(w.FormKey, p);
-            else _foreignWatrOverrides[p] = (_foreignWatrOverrides.TryGetValue(p, out var f) ? f : 0) + 1;
         }
 
         // Worldspaces and their exterior cells.
@@ -297,8 +284,6 @@ public sealed class CellBoundaryIndex
         if (c.Name?.String is { Length: > 0 } nm) info.Name = nm;
 
         var waterKey = c.Water.FormKeyNullable;
-        if (waterKey is { } wk && !wk.IsNull && wk.ModKey == mod.ModKey)
-            _ownWatrCells[p] = (_ownWatrCells.TryGetValue(p, out var o) ? o : 0) + 1;
         var tuple = new DetectorModel.WaterTuple(
             c.Flags.HasFlag(Mutagen.Bethesda.Skyrim.Cell.Flag.HasWater), c.Flags.HasFlag(Mutagen.Bethesda.Skyrim.Cell.Flag.NoLodWater),
             Key(waterKey), c.WaterHeight,
@@ -410,93 +395,257 @@ public sealed class CellBoundaryIndex
     // The DECISIONS are DetectorModel's; this is where the index turns a cell's history into the facts
     // those decisions take, so that waterprobe, seamprobe and proofprobe cannot assemble them three ways.
 
-    /// <summary>One cell judged: the tuples, the verdict, the resolved surfaces under both arms, the visible shares, the
-    /// missing-water call and its physical predicate.</summary>
-    public sealed record CellWaterJudgement(CellInfo Cell, DetectorModel.WaterTuple First, DetectorModel.WaterTuple Truth, int TruthPlugin, WaterSnap? WaterMod,
-        DetectorModel.WaterTuple Winner, PluginKind WinnerKind, bool AuthorTruth, bool Duplicate,
+    /// <summary>A cell's water and ground once plugin <paramref name="Plugin"/> has loaded. <paramref name="Ground"/> is null when
+    /// the cell has no ground or the ground there cannot be read; <paramref name="Shown"/> is the share of the cell the water
+    /// shows over (0 with none), null when it cannot be measured.</summary>
+    public sealed record WaterStep(int Plugin, DetectorModel.WaterTuple Tuple, WorldWaterSnap? World, DetectorModel.ResolvedWater Water, LandSnap? Ground, float? Shown)
+    {
+        /// <summary>The height is not known: the cell defers to a worldspace default no record states (a parent worldspace's).</summary>
+        public bool HeightUnknown => Water.Has && Water.Z is null;
+    }
+
+    /// <summary>Water that showed and no longer does: the cell just before (<paramref name="Before"/>) and just after
+    /// (<paramref name="After"/>) the plugin that hid or removed it, and the plugin whose water it was.</summary>
+    public sealed record WaterLoss(WaterStep Before, WaterStep After, int Owner) { public int By => After.Plugin; }
+
+    /// <summary>One cell judged: the tuples, the verdict, the cell replayed in load order, the resolved surfaces under both arms,
+    /// the visible shares, and the water it lost, if any. <paramref name="Changer"/> is the plugin that last changed the water
+    /// fields; the record's winner may only have copied them. <paramref name="Touched"/>: a mod changed the cell's water or ground.</summary>
+    public sealed record CellWaterJudgement(CellInfo Cell, DetectorModel.WaterTuple First, DetectorModel.WaterTuple Truth, int TruthPlugin,
+        DetectorModel.WaterTuple Winner, int Changer, PluginKind WinnerKind, bool AuthorTruth, bool Duplicate,
         WaterVerdict Verdict, WaterBlocker Blocker, string Why,
+        IReadOnlyList<WaterStep> Steps, WaterStep TruthStep, bool Touched,
         DetectorModel.ResolvedWater RTruth, DetectorModel.ResolvedWater RWin, float? VisTruth, float? VisWin,
-        bool Missing, PhysicalState Physical, string MissingWhy);
+        WaterLoss? Loss, PhysicalState Physical, string MissingWhy)
+    {
+        public bool Missing => Loss is not null;
+    }
+
+    static LandSnap? GroundAt(CellInfo c, int p)
+    {
+        int i = c.LandStatements.FindLastIndex(s => s.Plugin <= p);
+        return i < 0 || c.LandStatements[i].Kind != LandHeight.LandKind.Heights ? null : c.Land.FindLast(l => l.Plugin <= p);
+    }
+
+    static WaterStep Step(int p, DetectorModel.WaterTuple t, WorldWaterSnap? ws, LandSnap? ground, bool exterior)
+    {
+        var r = Resolve(t, ws, exterior);
+        // HasWater with a height the engine reads as no surface (int-min) shows no water.
+        if (!DetectorModel.HasSurface(t.Height)) r = r with { Has = false };
+        float? below = ground is not null && r.Has && r.Z is { } z ? VisibleShare(ground.Heights, z) : null;
+        return new WaterStep(p, t, ws, r, ground, DetectorModel.WaterShown(r, below));
+    }
+
+    /// <summary>The cell replayed in load order: one step per plugin that changed its water, its worldspace's water or its ground.</summary>
+    List<WaterStep> Steps(CellInfo c)
+    {
+        var world = c.Interior ? null : _worlds.GetValueOrDefault(c.Worldspace);
+        IEnumerable<int> at = c.Water.Select(s => s.Plugin);
+        if (world is not null) at = at.Concat(world.Select(w => w.Plugin));
+        at = at.Concat(c.LandStatements.Select(l => l.Plugin));
+        var steps = new List<WaterStep>();
+        foreach (int p in at.Where(p => p >= c.Water[0].Plugin).Distinct().OrderBy(p => p))
+        {
+            var ground = GroundAt(c, p);
+            var tuple = c.Water.FindLast(s => s.Plugin <= p).Tuple;
+            int w = world?.FindLastIndex(x => x.Plugin <= p) ?? -1;
+            WorldWaterSnap? ws = w < 0 ? null : world![w];
+            var s = Step(p, tuple, ws, ground, !c.Interior);
+            if (steps.Count == 0 || steps[^1].Water != s.Water || !SameGround(steps[^1].Ground, s.Ground)) steps.Add(s);
+        }
+        return steps;
+        static bool SameGround(LandSnap? a, LandSnap? b) => ReferenceEquals(a, b) || a is not null && b is not null && a.SameHeightsAs(b);
+    }
+
+    /// <summary>The plugin whose water stands in the cell once <paramref name="upTo"/> has loaded: the last to change its flag,
+    /// height or type, or the worldspace's default where the cell uses it.</summary>
+    public int WaterOwner(CellInfo c, int upTo = int.MaxValue)
+    {
+        int owner = c.Water[0].Plugin; var t = c.Water[0].Tuple;
+        foreach (var s in c.Water.Skip(1).Where(s => s.Plugin <= upTo))
+        {
+            if (DetectorModel.WaterDiff(t, s.Tuple).Any(f => f is "HasWater" or "Height" or "Water")) owner = s.Plugin;
+            t = s.Tuple;
+        }
+        bool defers = DetectorModel.HasSurface(t.Height) && DetectorModel.HeightKind(t.Height) != WaterHeightKind.Real;
+        if (c.Interior || !defers && t.Water is not null || !_worlds.TryGetValue(c.Worldspace, out var world)) return owner;
+        for (int i = 1; i < world.Count && world[i].Plugin <= upTo; i++)
+            if (defers && !DetectorModel.HeightsEqual(world[i].DefaultWaterHeight, world[i - 1].DefaultWaterHeight)
+                || t.Water is null && !string.Equals(world[i].Water ?? "", world[i - 1].Water ?? "", StringComparison.OrdinalIgnoreCase))
+                owner = Math.Max(owner, world[i].Plugin);
+        return owner;
+    }
 
     /// <summary>Judge one cell's water. Null when the cell carries no water statement at all.</summary>
     public CellWaterJudgement? JudgeWater(CellInfo c, Func<int, PluginKind> kindOf, float minVisible, ISet<(FormKey, int, int)>? duplicateGrid = null)
     {
         var h = c.Water;
         if (h.Count == 0) return null;
+        bool Base(int p) => kindOf(p) is PluginKind.Bethesda or PluginKind.Ussep;
         var first = h[0].Tuple;
-        var truthSnap = LastOfKind(h, kindOf, PluginKind.Bethesda, PluginKind.Ussep);
-        bool authorTruth = truthSnap is null;
-        var truth = truthSnap?.Tuple ?? first;
-        int truthPlugin = truthSnap?.Plugin ?? h[0].Plugin;
-        var wm = LastOfKind(h, kindOf, PluginKind.WaterMod);
+        int t = h.FindLastIndex(s => Base(s.Plugin));
+        bool authorTruth = t < 0;
+        var truthSnap = h[Math.Max(t, 0)];
+        var truth = truthSnap.Tuple;
         var winner = h[^1].Tuple;
-        var wKind = kindOf(c.Winner);
+        var wKind = kindOf(h[^1].Plugin);
         bool dup = !c.Interior && c.GX != int.MinValue
                 && (duplicateGrid?.Contains((c.Worldspace, c.GX, c.GY)) ?? (AtGrid(c.Worldspace, c.GX, c.GY)?.Count ?? 0) > 1);
-        var facts = new DetectorModel.WaterFacts(truth, first, wm?.Tuple, winner, wKind, authorTruth, dup);
-        var (verdict, blocker, why) = DetectorModel.ClassifyWater(facts);
+        var (verdict, blocker, why) = DetectorModel.ClassifyWater(
+            new DetectorModel.WaterFacts(truth, first, winner, wKind, authorTruth, dup, PutBack: h[^1].Plugin != truthSnap.Plugin));
 
-        // Resolved surfaces, each arm through its own worldspace statement.
-        var wsTruth = c.Interior ? null : WorldOfKind(c.Worldspace, kindOf, PluginKind.Bethesda, PluginKind.Ussep) ?? WorldWinner(c.Worldspace);
-        var wsWin = c.Interior ? null : WorldWinner(c.Worldspace);
-        var rTruth = Resolve(truth, wsTruth, !c.Interior);
-        var rWin = Resolve(winner, wsWin, !c.Interior);
-        float? visTruth = null, visWin = null;
-        if (c.Land.Count > 0)
-        {
-            // The winning LAND under each arm: the truth arm's is the last Bethesda/USSEP LAND, the winner's the last.
-            var landTruth = c.Land.LastOrDefault(l => kindOf(l.Plugin) is PluginKind.Bethesda or PluginKind.Ussep) ?? c.Land[0];
-            // A winner whose LAND declares no heights has no ground here: its share is not measured from earlier heights.
-            var landWin = c.LandWinnerDeclaresNone ? null : c.Land[^1];
-            if (rTruth.Has && rTruth.Z is { } zt) visTruth = VisibleShare(landTruth.Heights, zt);
-            if (landWin is not null && rWin.Has && rWin.Z is { } zw) visWin = VisibleShare(landWin.Heights, zw);
-        }
-        var (missing, physical, missingWhy) = DetectorModel.MissingWater(verdict, rTruth.Has, visTruth, rWin.Has, visWin, minVisible);
-        return new CellWaterJudgement(c, first, truth, truthPlugin, wm, winner, wKind, authorTruth, dup, verdict, blocker, why,
-                                      rTruth, rWin, visTruth, visWin, missing, physical, missingWhy);
+        // The truth arm: the base game's water, worldspace and ground (the definer's, where the base game has none).
+        var landTruth = c.Land.FindLast(l => Base(l.Plugin)) ?? c.Land.FirstOrDefault();
+        WorldWaterSnap? wsTruth = c.Interior ? null : WorldOfKind(c.Worldspace, kindOf, PluginKind.Bethesda, PluginKind.Ussep)
+                                                     ?? (_worlds.TryGetValue(c.Worldspace, out var wh) && wh.Count > 0 ? wh[0] : null);
+        var truthStep = Step(truthSnap.Plugin, truth, wsTruth, landTruth, !c.Interior);
+        var steps = Steps(c);
+        var last = steps[^1];
+        bool touched = steps.Skip(1).Any(s => !Base(s.Plugin));
+        var (loss, physical, missingWhy) = Lost(c, steps, touched, dup, Base, minVisible);
+        return new CellWaterJudgement(c, first, truth, truthSnap.Plugin, winner, h[^1].Plugin, wKind, authorTruth, dup, verdict, blocker, why,
+                                      steps, truthStep, touched, truthStep.Water, last.Water,
+                                      truthStep.Water.Has ? truthStep.Shown : null, last.Water.Has ? last.Shown : null, loss, physical, missingWhy);
     }
 
-    /// <summary>One edge-adjacent pair measured: the winners' edge, the later plugin's view, the state before its edit,
-    /// the textures along the edge, and the rule's verdict.</summary>
-    public sealed record LandPairMeasure(CellInfo A, CellInfo B, CellEdge EdgeOfA, CellInfo LaterCell, CellInfo OtherCell, int Later,
-        float MaxDelta, int OverEps, float ViewDelta, float? PrevDelta, bool OtherSeen,
+    /// <summary>Whether the cell's water showed at some point in the load order and no longer does, and which plugin did it.</summary>
+    (WaterLoss? Loss, PhysicalState Physical, string Why) Lost(CellInfo c, List<WaterStep> steps, bool touched, bool dup, Func<int, bool> isBase, float min)
+    {
+        var now = steps[^1];
+        if (dup) return (null, PhysicalState.Unmeasured, "Two cell records share this grid square, so which one the game uses is not known.");
+        if (now.Shown >= min) return (null, PhysicalState.Gone, $"The water shows over {now.Shown:P0} of the cell.");
+        if (now.HeightUnknown) return (null, PhysicalState.Unmeasured, "No record states the height of this cell's water.");
+        if (now.Shown is null && !touched) return (null, PhysicalState.Gone, "No mod changes this cell's water or ground.");
+        if (now.Shown is null)
+            return (null, PhysicalState.Unmeasured, c.LandWinnerUnreadable ? "The winning landscape cannot be read, so whether the water shows is not known."
+                                                  : "There is no landscape here to measure the water against.");
+        // Water over a cell with no ground to hide it counts as showing when what went is the water itself.
+        bool Showed(WaterStep s) => s.Shown is { } v ? v >= min : !now.Water.Has && s.Water.Has && !s.HeightUnknown;
+        bool Hidden(WaterStep s) => s.Shown is { } v && v < min;
+        int i = steps.FindLastIndex(Showed);
+        if (i < 0)
+            return steps.Any(s => s.Shown is null)
+                ? (null, PhysicalState.Unmeasured, "Whether the water showed here before is not known.")
+                : (null, PhysicalState.Gone, "No plugin's water shows here, so there is none to lose.");
+        var after = steps.Skip(i + 1).First(Hidden);
+        if (isBase(after.Plugin)) return (null, PhysicalState.Gone, "The base game itself leaves no water showing here.");
+        return (new WaterLoss(steps[i], after, WaterOwner(c, steps[i].Plugin)), PhysicalState.Holds,
+                now.Water.Has ? $"The water shows over {now.Shown:P0} of the cell." : "The cell has no water.");
+    }
+
+    /// <summary>How the water of A and B (across <paramref name="edgeOfA"/>) meets, in one state of each.</summary>
+    public static WaterBorder BorderOf(WaterStep a, WaterStep b, CellEdge edgeOfA, float eps)
+        => DetectorModel.Border(a.Water, b.Water, ShowsAt(a, edgeOfA), ShowsAt(b, Across(edgeOfA)), eps);
+
+    static bool? ShowsAt(WaterStep s, CellEdge e)
+        => !s.Water.Has || s.Water.Z is not { } z || s.Ground is null ? null : LandHeight.Edge(s.Ground.Heights, e).Any(g => g < z);
+
+    static CellEdge Across(CellEdge e) => e switch { CellEdge.East => CellEdge.West, CellEdge.North => CellEdge.South, CellEdge.West => CellEdge.East, _ => CellEdge.North };
+
+    /// <summary>The plugin whose change last turned the border of A and B into a visible mismatch, and the side it changed: the
+    /// one whose water it changed, else the one whose ground. Null when the border never became one.</summary>
+    public static (int Plugin, bool SideA, bool Ground)? BorderBrokenBy(CellWaterJudgement a, CellWaterJudgement b, CellEdge edgeOfA, float eps)
+    {
+        (int, bool, bool)? made = null; var was = WaterBorder.Dry;
+        WaterStep? pa = null, pb = null;
+        foreach (int p in a.Steps.Concat(b.Steps).Select(s => s.Plugin).Distinct().OrderBy(p => p))
+        {
+            var na = a.Steps.LastOrDefault(s => s.Plugin <= p); var nb = b.Steps.LastOrDefault(s => s.Plugin <= p);
+            if (na is not null && nb is not null)
+            {
+                var now = BorderOf(na, nb, edgeOfA, eps);
+                if (now == WaterBorder.Apart && was != WaterBorder.Apart)
+                {
+                    bool aw = na.Water != pa?.Water, bw = nb.Water != pb?.Water;
+                    made = (p, aw || !bw && !ReferenceEquals(na, pa), !aw && !bw);
+                }
+                was = now;
+            }
+            (pa, pb) = (na, nb);
+        }
+        return made;
+    }
+
+    /// <summary>One edge-adjacent pair measured: the winners' edge, the plugin whose heights made the step (<paramref name="Later"/>),
+    /// its view, the state before it, the textures along the edge, and the rule's verdict. <paramref name="MaxDelta"/> and
+    /// <paramref name="OverEps"/> are the whole edge; <paramref name="StepDelta"/> and <paramref name="StepPoints"/> only the points
+    /// where the gap is wider than the base game's own. <paramref name="BaseGame"/>: there are none, so the step is Bethesda's.
+    /// <paramref name="OtherPlugin"/> last changed the other side's heights on this edge.</summary>
+    public sealed record LandPairMeasure(CellInfo A, CellInfo B, CellEdge EdgeOfA, CellInfo LaterCell, CellInfo OtherCell, int Later, int OtherPlugin,
+        float MaxDelta, int OverEps, float StepDelta, int StepPoints, bool BaseGame, float ViewDelta, float? PrevDelta, bool OtherSeen,
         LandSeamVerdict Verdict, SeamOrigin? Origin, SeamSight? Sight, string Why, bool TextureSeam, string TexWhy);
 
+    /// <summary>Two gaps within this many u are the same gap; a height map steps in 8 u.</summary>
+    const float SameGap = 1f;
+
     /// <summary>Measure the pair (A, B) where B is A's neighbour across <paramref name="edgeOfA"/> (East: B = A + (1,0);
-    /// North: B = A + (0,1)). Null when either side has no LAND with heights, or its winning LAND declares none (no ground
-    /// to meet: the earlier heights are not the winner's, so the pair is not measured against them).</summary>
-    public static LandPairMeasure? MeasurePair(CellInfo a, CellInfo b, CellEdge edgeOfA, IReadOnlyList<HashSet<int>> closure, float eps)
+    /// North: B = A + (0,1)). Null when either side's winning LAND gives no heights: it has none, declares none, or cannot be
+    /// read. An earlier plugin's heights are not the winner's, so the pair is not measured against them.</summary>
+    public static LandPairMeasure? MeasurePair(CellInfo a, CellInfo b, CellEdge edgeOfA, IReadOnlyList<HashSet<int>> closure, float eps, Func<int, PluginKind> kindOf)
     {
-        if (a.Land.Count == 0 || b.Land.Count == 0 || a.LandWinnerDeclaresNone || b.LandWinnerDeclaresNone) return null;
-        var edgeOfB = edgeOfA switch { CellEdge.East => CellEdge.West, CellEdge.North => CellEdge.South, CellEdge.West => CellEdge.East, _ => CellEdge.North };
-        var wa = a.Land[^1]; var wb = b.Land[^1];
-        int later = Math.Max(wa.Plugin, wb.Plugin);
-        var (laterCell, otherCell, laterEdge, otherEdge) = wa.Plugin >= wb.Plugin ? (a, b, edgeOfA, edgeOfB) : (b, a, edgeOfB, edgeOfA);
-        var laterWin = laterCell.Land[^1]; var otherWin = otherCell.Land[^1];
-        var win = DetectorModel.EdgeMismatch(LandHeight.Edge(laterWin.Heights, laterEdge), LandHeight.Edge(otherWin.Heights, otherEdge), eps);
+        if (a.WinningLand is not { } wa || b.WinningLand is not { } wb) return null;
+        var edgeOfB = Across(edgeOfA);
+        float[] EA(LandSnap l) => LandHeight.Edge(l.Heights, edgeOfA); float[] EB(LandSnap l) => LandHeight.Edge(l.Heights, edgeOfB);
+        var ea = EA(wa); var eb = EB(wb);
+        var win = DetectorModel.EdgeMismatch(ea, eb, eps);
 
-        // The authoring view: the other side as the later plugin saw it; the state before the later plugin's edit.
-        var otherSeen = LandAsSeenBy(otherCell.Land, later, closure);
-        bool seen = otherWin.Plugin == later || closure[later].Contains(otherWin.Plugin);
-        // Never saw the other side placed at all: it matched nothing, so the combination is all there is (Blind).
-        float view = otherSeen is null ? 0f
-                   : DetectorModel.EdgeMismatch(LandHeight.Edge(laterWin.Heights, laterEdge), LandHeight.Edge(otherSeen.Heights, otherEdge), eps).MaxDelta;
-        var laterBefore = LandBefore(laterCell.Land, later, closure);
-        float? prev = laterBefore is null || otherSeen is null ? null
-                    : DetectorModel.EdgeMismatch(LandHeight.Edge(laterBefore.Heights, laterEdge), LandHeight.Edge(otherSeen.Heights, otherEdge), eps).MaxDelta;
-        var (verdict, origin, sight, why) = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(win.MaxDelta, view, prev, seen), eps);
-
-        // Textures along the edge: the later side's two quadrants against the other side's two. Quadrant order is
-        // BottomLeft, BottomRight, TopLeft, TopRight; east is BR+TR, west BL+TL, north TL+TR, south BL+BR.
+        // Textures along the edge: A's two quadrants against B's two. Quadrant order is BottomLeft, BottomRight, TopLeft,
+        // TopRight; east is BR+TR, west BL+TL, north TL+TR, south BL+BR.
         static int[] Q(CellEdge e) => e switch { CellEdge.East => new[] { 1, 3 }, CellEdge.West => new[] { 0, 2 }, CellEdge.North => new[] { 2, 3 }, _ => new[] { 0, 1 } };
-        var qa = Q(laterEdge); var qb = Q(otherEdge);
+        var qa = Q(edgeOfA); var qb = Q(edgeOfB);
         bool texSeam = false; var texWhy = new List<string>();
         for (int k = 0; k < 2; k++)
         {
-            var ta = laterWin.QuadBase[qa[k]]; var tb = otherWin.QuadBase[qb[k]];
+            var ta = wa.QuadBase[qa[k]]; var tb = wb.QuadBase[qb[k]];
             if (!string.Equals(ta ?? "", tb ?? "", StringComparison.OrdinalIgnoreCase)) { texSeam = true; texWhy.Add($"{ta ?? "(none)"} | {tb ?? "(none)"}"); }
         }
-        return new LandPairMeasure(a, b, edgeOfA, laterCell, otherCell, later, win.MaxDelta, win.OverEps, view, prev, seen,
+
+        float Gap(float[]? x, float[]? y, int i) => x is null || y is null ? 0f : MathF.Abs(x[i] - y[i]);
+        float Widest(float[]? x, float[]? y, IEnumerable<int> at) => at.Select(i => Gap(x, y, i)).DefaultIfEmpty(0f).Max();
+        var over = Enumerable.Range(0, ea.Length).Where(i => Gap(ea, eb, i) > eps).ToList();
+        if (over.Count == 0)
+        {
+            bool aLast = wa.Plugin >= wb.Plugin;
+            var (v0, _, _, why0) = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(win.MaxDelta, 0f, null, false), eps);
+            return new LandPairMeasure(a, b, edgeOfA, aLast ? a : b, aLast ? b : a, Math.Max(wa.Plugin, wb.Plugin), Math.Min(wa.Plugin, wb.Plugin),
+                                       win.MaxDelta, 0, 0f, 0, false, 0f, null, false, v0, null, null, why0, texSeam, string.Join("; ", texWhy));
+        }
+
+        // The mods' part: the points where the gap is wider than the base game's own ground leaves it.
+        var ba = a.Land.FindLast(l => kindOf(l.Plugin) == PluginKind.Bethesda); var bb = b.Land.FindLast(l => kindOf(l.Plugin) == PluginKind.Bethesda);
+        float[]? bea = ba is null ? null : EA(ba), beb = bb is null ? null : EB(bb);
+        var mods = bea is null || beb is null ? over : over.Where(i => Gap(ea, eb, i) > Gap(bea, beb, i) + SameGap).ToList();
+        bool baseGame = mods.Count == 0;
+        var at = baseGame ? over : mods;
+
+        // Replay the edge in load order. The plugin that last widened the gap at those points made the step; a later plugin that
+        // repaints the cell, or copies its heights, changes nothing here.
+        float[]? ha = null, hb = null, beforeA = null, beforeB = null; var widened = new List<int>();
+        int later = -1; bool sideA = true;
+        foreach (int p in a.Land.Concat(b.Land).Select(l => l.Plugin).Distinct().OrderBy(p => p))
+        {
+            var na = a.Land.FindLast(l => l.Plugin == p) is { } la ? EA(la) : ha; var nb = b.Land.FindLast(l => l.Plugin == p) is { } lb ? EB(lb) : hb;
+            if (na is not null && nb is not null)
+            {
+                var w = at.Where(i => Gap(na, nb, i) > Gap(ha, hb, i) + SameGap).ToList();
+                if (w.Count > 0) { later = p; widened = w; (beforeA, beforeB) = (ha, hb); sideA = ha is null || w.Any(i => na[i] != ha[i]); }
+            }
+            (ha, hb) = (na, nb);
+        }
+
+        var (laterCell, otherCell) = sideA ? (a, b) : (b, a);
+        float[] EL(LandSnap l) => sideA ? EA(l) : EB(l); float[] EO(LandSnap l) => sideA ? EB(l) : EA(l);
+        int otherPlugin = otherCell.Land[0].Plugin;
+        for (int i = 1; i < otherCell.Land.Count; i++)
+            if (!EO(otherCell.Land[i]).SequenceEqual(EO(otherCell.Land[i - 1]))) otherPlugin = otherCell.Land[i].Plugin;
+        // The view of the plugin that made the step: the other side as it could see it. Never saw one: it matched nothing (Blind).
+        var otherSeen = LandAsSeenBy(otherCell.Land, later, closure); var own = LandAsSeenBy(laterCell.Land, later, closure);
+        float view = otherSeen is null || own is null ? 0f : Widest(EL(own), EO(otherSeen), widened);
+        float? prev = beforeA is null || beforeB is null ? null : Widest(beforeA, beforeB, widened);
+        bool seen = otherPlugin == later || closure[later].Contains(otherPlugin);
+        float step = Widest(ea, eb, at);
+        var (verdict, origin, sight, why) = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(step, view, prev, seen), eps);
+        return new LandPairMeasure(a, b, edgeOfA, laterCell, otherCell, later, otherPlugin, win.MaxDelta, win.OverEps, step, at.Count, baseGame, view, prev, seen,
                                    verdict, origin, sight, why, texSeam, string.Join("; ", texWhy));
     }
 }

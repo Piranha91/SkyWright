@@ -2,6 +2,7 @@ using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using F = HarnessShared.SeamFixture;
+using O = HarnessShared.BoundaryOrder;
 
 // seamprobe --self-test: _shared/CellBoundaryFixture.cs SeamFixture written (PD_FIXTURE_KEEP keeps it for a probe run),
 // then the probe's own decisions over it (SeamFindings.cs), each against an answer worked out by hand. Exit 0 when every
@@ -102,14 +103,80 @@ static class SeamSelfTest
                 $"statements {string.Join(", ", r00.Land.Select(l => idxR.PluginName(l.Plugin)))}");
         var pairsR = SeamFindings.MeasurePairs(idxR, landCellsR, closureR, Eps, p => idxR.KindOf(p)).Pairs;
         var rep = pairsR.FirstOrDefault(p => p.A.Key == LandRepeatFixture.C(0) && p.B.Key == LandRepeatFixture.C(1));
-        t.Check("SS-3 R00|R10 is Introduced+Seen, later RepC, 16 u",
-                rep is { Origin: SeamOrigin.Introduced, Sight: SeamSight.Seen } && rep.MaxDelta == 16f && rep.Later == 3,
+        // RepB flattened the ground RepA raised; RepC's copy of it changes nothing in this order, so the step is RepB's.
+        t.Check("SS-3 R00|R10 is Introduced+Blind by RepB, 16 u (RepC only repeats RepB's ground)",
+                rep is { Origin: SeamOrigin.Introduced, Sight: SeamSight.Blind } && rep.MaxDelta == 16f && rep.Later == 2,
                 rep is null ? "absent" : $"{rep.Origin}/{rep.Sight} {rep.MaxDelta} later {idxR.PluginName(rep.Later)}");
         var r30 = idxR.Cells[LandRepeatFixture.C(3)];
         t.Check("SS-3 control: RepD's exact forward of its master RepB's R30 adds no statement (Skyrim, RepB)",
                 r30.Land.Count == 2 && r30.Land[^1].Plugin == 2,
                 $"statements {string.Join(", ", r30.Land.Select(l => idxR.PluginName(l.Plugin)))}");
+        WhoMadeTheStep(t);
+        UnreadableIsNotRepaired(t);
     });
+
+    static readonly string[] M0 = { "Skyrim.esm" }, MA = { "Skyrim.esm", "ModA.esp" };
+
+    /// <summary>One order per case: which steps are rows, whom each names, and what it says.</summary>
+    static void WhoMadeTheStep(ProbeSelfTest t)
+    {
+        int n = 0;
+        SkyrimMod Mod(string name, string[] masters, params Cell[] cells) => O.Plugin(name, masters, O.Sea, cells);
+        SkyrimMod Sky(sbyte crack = 0) => Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: O.Ground(0, east: crack)), O.Cell(1, ground: O.Ground(0)));
+        void Case(string what, string want, params SkyrimMod[] mods)
+        {
+            var (idx, closure, land) = Index(O.Write(t.Root, $"step{n++}", mods));
+            var cls = SeamFindings.Class(SeamFindings.MeasurePairs(idx, land, closure, Eps, idx.KindOf).Pairs);
+            string got = string.Join("; ", cls.Select(p => $"{idx.PluginName(p.Later)} vs {idx.PluginName(p.OtherPlugin)}, {p.StepDelta:0} u at {p.StepPoints}, {p.Origin}, before {p.PrevDelta?.ToString("0") ?? "none"}"));
+            t.Check(what, got == want, got == "" ? "no row" : got);
+            foreach (var p in cls)
+            {
+                string said = SeamFindings.Sentence(p, c => c.EditorId!, idx.PluginName);
+                t.Check($"    its sentence is plain words", !said.Contains('Δ') && !said.Contains("Introduced") && !said.Contains("Blind") && !said.Contains("vert"), said);
+            }
+        }
+        var raise = O.Cell(1, ground: O.Ground(0, west: 2));
+        Case("S1 ModA breaks the edge, a later repaint of the other cell is not blamed", "ModA.esp vs Skyrim.esm, 16 u at 31, Introduced, before 0",
+             Sky(), Mod("ModA.esp", M0, raise), Mod("Paint.esp", M0, O.Cell(0, ground: O.Ground(0, O.TexB))));
+        Case("S1 a later repaint of the raised cell itself, carrying its heights, is not blamed", "ModA.esp vs Skyrim.esm, 16 u at 31, Introduced, before 0",
+             Sky(), Mod("ModA.esp", M0, raise), Mod("Paint.esp", MA, O.Cell(1, ground: O.Ground(0, O.TexB, west: 2))));
+        Case("S2 a mod that only repaints beside Skyrim's own 40 u crack: no row", "",
+             Sky(5), Mod("Paint.esp", M0, O.Cell(1, ground: O.Ground(0, O.TexB))));
+        Case("S2 the unofficial patch repainting beside it: no row", "",
+             Sky(5), Mod(PluginKinds.Ussep, M0, O.Cell(1, ground: O.Ground(0, O.TexB))));
+        Case("S2 a mod that narrows Skyrim's crack to 24 u: no row", "", Sky(5), Mod("ModA.esp", M0, O.Cell(1, ground: O.Ground(0, west: 2))));
+        Case("S2 a mod that widens it to 56 u is a row, and says it was there", "ModA.esp vs Skyrim.esm, 56 u at 31, Worsened, before 40",
+             Sky(5), Mod("ModA.esp", M0, O.Cell(1, ground: O.Ground(0, west: -2))));
+        Case("S2 a mod's new step at other points of an edge Skyrim cracked is a row of its own size", "ModA.esp vs Skyrim.esm, 16 u at 21, Introduced, before 0",
+             Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: O.Ground(0, east: 5, rows: 10)), O.Cell(1, ground: O.Ground(0))),
+             Mod("ModA.esp", M0, O.Cell(0, ground: x => { var l = O.Ground(0, east: 2)(x); for (int y = 1; y <= 10; y++) l.VertexHeightMap!.HeightMap[32, y] = 5; return l; })));
+        Case("S6 one mod writing 568 and 592 over an edge level at 512 makes a new 24 u step, not an older one", "ModA.esp vs ModA.esp, 24 u at 33, Introduced, before 0",
+             Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: O.Ground(512)), O.Cell(1, ground: O.Ground(512))),
+             Mod("ModA.esp", M0, O.Cell(0, ground: O.Ground(568)), O.Cell(1, ground: O.Ground(592))));
+        Case("CC a mod named CC Harbour Fix.esp is a mod: its step is a row", "CC Harbour Fix.esp vs Skyrim.esm, 16 u at 31, Introduced, before 0", Sky(), Mod("CC Harbour Fix.esp", M0, raise));
+        Case("CC a published Creation Club plugin is the base game: no row", "", Sky(), Mod("ccBGSSSE001-Fish.esm", M0, raise));
+    }
+
+    /// <summary>S3: ground that cannot be read under the changed order credits nothing as repaired.</summary>
+    static void UnreadableIsNotRepaired(ProbeSelfTest t)
+    {
+        SkyrimMod Mod(string name, string[] masters, params Cell[] cells) => O.Plugin(name, masters, O.Sea, cells);
+        var before = new[] { Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: O.Ground(0)), O.Cell(1, ground: O.Ground(0))), Mod("ModA.esp", M0, O.Cell(1, ground: O.Ground(0, west: 2))) };
+        var fix = Mod("Fix.esp", MA, O.Cell(1, ground: O.Ground(0)));
+        var rows = SeamFindings.Class(Measure(O.Write(t.Root, "credit-base", before))).Select(p => new Conflict("LAND-SEAM", "Skyrim.esm", "ModA.esp", "row",
+            new List<ConflictRecord> { new(p.LaterCell.Key.ToString(), "cell", null, PhysicalState.Holds) }, new List<ConflictRecord> { new(p.OtherCell.Key.ToString(), "cell", null) })).ToList();
+        var baseFile = new ConflictFile("seamprobe", "test", "now", rows);
+        void Case(string what, CreditOutcome want, int unreadable, params SkyrimMod[] later)
+        {
+            var (idx, closure, land) = Index(O.Write(t.Root, "credit-" + later.Length + later[^1].ModKey.Name, before.Concat(later).ToArray()));
+            var pass = SeamFindings.MeasurePairs(idx, land, closure, Eps, idx.KindOf);
+            var credit = DifferentialRows.Credit(baseFile, baseFile with { Conflicts = new List<Conflict>(), Predicates = SeamFindings.Predicates(rows, pass.Pairs, Eps) }).Outcome.Values.ToList();
+            t.Check(what, credit.SequenceEqual(new[] { want }) && pass.Unreadable == unreadable, $"{string.Join(", ", credit)}; unreadable borders {pass.Unreadable}");
+        }
+        Case("S3 control: a patch that levels the edge is credited as a repair", CreditOutcome.Repaired, 0, fix);
+        Case("S3 the patch under a winner whose landscape cannot be read: unmeasured, not repaired", CreditOutcome.Unmeasured, 1, fix, Mod("Broken.esp", MA, O.Cell(1, ground: O.Unreadable)));
+        Case("S3 a winner that declares no ground: unmeasured, not repaired", CreditOutcome.Unmeasured, 0, fix, Mod("Hole.esp", MA, O.Cell(1, ground: O.Land)));
+    }
 
     static string Name(FormKey k)
     {

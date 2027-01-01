@@ -101,7 +101,10 @@ internal static class ProbeNames
         "quest aliases (positional resolution)" => "quest roles it could not tie to one place",
         // UnreadableLand, DeclaresNoHeights
         "exterior cells with a LAND" => "landscape cells with no heights it could read",
-        // Undecodable, DeclaresNoHeights
+        // DuplicateCell, NoWaterHeight, NoReadableGround
+        "exterior cells with water" => "outdoor cells where it could not tell whether the water still shows",
+        "borders between cells with water" => "borders where it could not tell whether the water on the two sides matches",
+        // UnreadableLand, DeclaresNoHeights
         "edge-adjacent pairs" => "pairs of neighbouring landscape cells without heights it could read, so it could not tell whether their edges meet",
         // CannotTell, NoAuthoredGround, NoLand
         "navmesh vertices on LAND (ground)" => "navmesh points it could not tie to the ground under them",

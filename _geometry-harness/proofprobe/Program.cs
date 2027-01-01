@@ -3153,8 +3153,8 @@ Console.WriteLine("\nPROOF — cell water: height kinds, the tuple diff, the ver
     Check("water: a velocity 0.005 off is equal; 0.02 off is not", DetectorModel.WaterDiff(upd, upd with { VelocityAngle = new Vector3(1.005f, 0, 0) }).Count == 0
                                                                  && DetectorModel.WaterDiff(upd, upd with { VelocityAngle = new Vector3(1.02f, 0, 0) }).Count == 1, "");
 
-    DetectorModel.WaterFacts F(DetectorModel.WaterTuple winner, PluginKind kind = PluginKind.Other, DetectorModel.WaterTuple? wm = null, bool dup = false, bool author = false)
-        => new(upd, pre, wm, winner, kind, author, dup);
+    DetectorModel.WaterFacts F(DetectorModel.WaterTuple winner, PluginKind kind = PluginKind.Other, bool dup = false, bool author = false, bool putBack = false)
+        => new(upd, pre, winner, kind, author, dup, putBack);
     var r = DetectorModel.ClassifyWater(F(upd));
     Check("water: winner equals the truth -> Forwarded", r.Verdict == WaterVerdict.Forwarded, r.Why);
     r = DetectorModel.ClassifyWater(F(pre));
@@ -3166,47 +3166,42 @@ Console.WriteLine("\nPROOF — cell water: height kinds, the tuple diff, the ver
     r = DetectorModel.ClassifyWater(F(upd with { Height = -14000f }));
     Check("water: the default -> a stated real height -> Altered (a surface either way; measured 2026-09-04)", r.Verdict == WaterVerdict.Altered && r.Why.Contains("Height"), r.Why);
     var real = upd with { Height = -14000f };
-    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(real, pre, null, real with { Height = float.MaxValue }, PluginKind.Other, false, false));
+    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(real, pre, real with { Height = float.MaxValue }, PluginKind.Other, false, false));
     Check("water: a real height -> the default -> Altered, not Dropped", r.Verdict == WaterVerdict.Altered, r.Why);
-    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(real, pre, null, real with { Height = -2.1474836E+09f }, PluginKind.Other, false, false));
+    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(real, pre, real with { Height = -2.1474836E+09f }, PluginKind.Other, false, false));
     Check("water: a real height -> int-min -> Dropped (the surface removed)", r.Verdict == WaterVerdict.Dropped && r.Why.Contains("removed"), r.Why);
     r = DetectorModel.ClassifyWater(F(upd with { Height = -2.1474836E+09f }));
     Check("water: the default -> int-min -> Dropped (the default's surface removed)", r.Verdict == WaterVerdict.Dropped, r.Why);
     var none = upd with { Height = float.MinValue };
-    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(none, pre, null, none with { Height = 0f }, PluginKind.Other, false, false));
+    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(none, pre, none with { Height = 0f }, PluginKind.Other, false, false));
     Check("water: no surface -> a real height -> Altered (Lux's warehouse cell: a surface where the truth had none)", r.Verdict == WaterVerdict.Altered && r.Why.Contains("none"), r.Why);
     r = DetectorModel.ClassifyWater(F(upd with { Water = "000018:Skyrim.esm" }));
     Check("water: a different WATR -> Retyped", r.Verdict == WaterVerdict.Retyped, r.Why);
-    r = DetectorModel.ClassifyWater(F(upd with { Water = "000018:Skyrim.esm" }, PluginKind.WaterMod));
-    Check("water: Retyped by a water mod is still Retyped (the population says deliberate)", r.Verdict == WaterVerdict.Retyped, r.Why);
-    var wmT = upd with { Water = "000801:WaterMod.esp" };
-    r = DetectorModel.ClassifyWater(F(wmT, PluginKind.Other, wmT));
-    Check("water: winner equals the water mod's tuple -> Forwarded (the second truth)", r.Verdict == WaterVerdict.Forwarded && r.Why.Contains("water mod"), r.Why);
-    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(real, pre, null, real with { Height = -13000f }, PluginKind.Other, false, false));
+    r = DetectorModel.ClassifyWater(F(upd, putBack: true));
+    Check("water: the truth put back over a mod's change -> Reverted, never unchanged", r.Verdict == WaterVerdict.Reverted, r.Why);
+    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(real, pre, real with { Height = -13000f }, PluginKind.Other, false, false));
     Check("water: a real height moved to another real height -> Altered, never Dropped", r.Verdict == WaterVerdict.Altered && r.Why.Contains("Height"), r.Why);
     r = DetectorModel.ClassifyWater(F(upd with { VelocityAngle = new Vector3(0, 1, 0) }));
     Check("water: a velocity change alone -> Altered", r.Verdict == WaterVerdict.Altered, r.Why);
-    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(pre with { HasWater = false }, pre with { HasWater = false }, null, pre, PluginKind.Other, false, false));
+    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(pre with { HasWater = false }, pre with { HasWater = false }, pre, PluginKind.Other, false, false));
     Check("water: HasWater added where the truth had none -> Altered", r.Verdict == WaterVerdict.Altered, r.Why);
     var dry = pre with { HasWater = false, Height = -2.1474836E+09f };
-    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(dry, dry, null, dry with { Height = 0f }, PluginKind.Other, false, false));
+    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(dry, dry, dry with { Height = 0f }, PluginKind.Other, false, false));
     Check("water: no water in either arm, the dormant height re-saved -> Inert, never Dropped (Lux's interiors)", r.Verdict == WaterVerdict.Inert && r.Why.Contains("Height"), r.Why);
-    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(dry, dry, null, dry with { Water = "000018:Skyrim.esm" }, PluginKind.Other, false, false));
+    r = DetectorModel.ClassifyWater(new DetectorModel.WaterFacts(dry, dry, dry with { Water = "000018:Skyrim.esm" }, PluginKind.Other, false, false));
     Check("water: no water in either arm, a dormant WATR link added -> Inert", r.Verdict == WaterVerdict.Inert, r.Why);
-    var m0 = DetectorModel.MissingWater(WaterVerdict.Inert, false, null, false, null, 0.05f);
-    Check("missing: Inert is never a candidate", !m0.Candidate, m0.Why);
     r = DetectorModel.ClassifyWater(F(pre, PluginKind.Generated));
-    Check("water: a generated winner -> Unjudgeable(GeneratedWinner), even reverted", r.Verdict == WaterVerdict.Unjudgeable && r.Reason == WaterBlocker.GeneratedWinner, r.Why);
+    Check("water: a generated plugin that changed the water is judged like any other", r.Verdict == WaterVerdict.Reverted && r.Reason == WaterBlocker.None, r.Why);
     r = DetectorModel.ClassifyWater(F(upd, dup: true));
     Check("water: a duplicate grid point -> Unjudgeable(DuplicateCell), even forwarded", r.Verdict == WaterVerdict.Unjudgeable && r.Reason == WaterBlocker.DuplicateCell, r.Why);
     r = DetectorModel.ClassifyWater(F(upd, author: true));
     Check("water: an author-truth cell forwarded says so", r.Verdict == WaterVerdict.Forwarded && r.Why.Contains("definer"), r.Why);
-    Check("water: populations — Bethesda floor / USSEP / water mod / other",
+    Check("water: populations — Bethesda floor / USSEP / other",
           DetectorModel.ClassifyWaterPopulation(PluginKind.Bethesda) == WaterPopulation.BethesdaFloor && DetectorModel.ClassifyWaterPopulation(PluginKind.Ussep) == WaterPopulation.Ussep
-          && DetectorModel.ClassifyWaterPopulation(PluginKind.WaterMod) == WaterPopulation.WaterMod && DetectorModel.ClassifyWaterPopulation(PluginKind.Generated) == WaterPopulation.Other, "");
+          && DetectorModel.ClassifyWaterPopulation(PluginKind.Generated) == WaterPopulation.Other, "");
 }
 
-Console.WriteLine("\nPROOF — cell water: the seam and the missing-water rules (DetectorModel.WaterSeam / MissingWater)");
+Console.WriteLine("\nPROOF — cell water: the border and the seam rules (DetectorModel.Border / WaterSeam / WaterShown)");
 {
     var flow = new DetectorModel.ResolvedWater(true, "001232:Update.esm", -14000f);
     var deflt = new DetectorModel.ResolvedWater(true, "000018:Skyrim.esm", -14000f);
@@ -3214,45 +3209,19 @@ Console.WriteLine("\nPROOF — cell water: the seam and the missing-water rules 
     var high = flow with { Z = -13000f };
     Check("seam: joined = same water, heights within eps, both have water", DetectorModel.WaterJoined(flow, flow, 0.5f) && !DetectorModel.WaterJoined(flow, deflt, 0.5f) && !DetectorModel.WaterJoined(flow, high, 0.5f) && !DetectorModel.WaterJoined(flow, none, 0.5f), "");
     Check("seam: a side without a surface height is never joined", !DetectorModel.WaterJoined(flow, flow with { Z = null }, 0.5f), "");
-    var s = DetectorModel.WaterSeam(flow, flow, flow, flow, WaterVerdict.Forwarded, WaterVerdict.Forwarded, 0.5f);
-    Check("seam: joined in both arms -> None", s.Verdict == WaterSeamVerdict.None, s.Why);
-    s = DetectorModel.WaterSeam(none, none, none, none, WaterVerdict.Forwarded, WaterVerdict.Forwarded, 0.5f);
-    Check("seam: no water anywhere -> None", s.Verdict == WaterSeamVerdict.None, s.Why);
-    s = DetectorModel.WaterSeam(flow, flow, flow, deflt, WaterVerdict.Forwarded, WaterVerdict.Reverted, 0.5f);
-    Check("seam: truth joined, winner retyped on B -> Seam attributed to side B", s.Verdict == WaterSeamVerdict.Seam && s.Why.Contains("side B"), s.Why);
-    s = DetectorModel.WaterSeam(flow, flow, none, flow, WaterVerdict.Dropped, WaterVerdict.Forwarded, 0.5f);
-    Check("seam: truth joined, winner dropped on A -> Seam attributed to side A", s.Verdict == WaterSeamVerdict.Seam && s.Why.Contains("side A"), s.Why);
-    s = DetectorModel.WaterSeam(flow, flow, deflt, none, WaterVerdict.Reverted, WaterVerdict.Dropped, 0.5f);
-    Check("seam: both sides changed -> attributed to both", s.Verdict == WaterSeamVerdict.Seam && s.Why.Contains("both sides"), s.Why);
-    s = DetectorModel.WaterSeam(flow, flow, flow, high, WaterVerdict.Forwarded, WaterVerdict.Forwarded, 0.5f);
-    Check("seam: both forward yet the heights differ -> attributed to the worldspace record", s.Verdict == WaterSeamVerdict.Seam && s.Why.Contains("worldspace"), s.Why);
-    s = DetectorModel.WaterSeam(flow, high, flow, high, WaterVerdict.Forwarded, WaterVerdict.Forwarded, 0.5f);
-    Check("seam: apart in both arms -> Inherited (Bethesda ships it)", s.Verdict == WaterSeamVerdict.Inherited, s.Why);
-    s = DetectorModel.WaterSeam(flow, high, flow, flow, WaterVerdict.Forwarded, WaterVerdict.Altered, 0.5f);
-    Check("seam: apart under the truth, joined under the winner -> Joined (a fixer's shape)", s.Verdict == WaterSeamVerdict.Joined, s.Why);
-    s = DetectorModel.WaterSeam(flow, flow with { Z = -14000.4f }, flow, flow with { Z = -14000.6f }, WaterVerdict.Forwarded, WaterVerdict.Altered, 0.5f);
-    Check("seam: eps is inclusive on the truth side and exclusive past it", s.Verdict == WaterSeamVerdict.Seam, s.Why);
-
-    var m = DetectorModel.MissingWater(WaterVerdict.Forwarded, true, 1f, true, 1f, 0.05f);
-    Check("missing: Forwarded is never a candidate (predicate Gone)", !m.Candidate && m.Physical == PhysicalState.Gone, m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Unjudgeable, true, 1f, true, 1f, 0.05f);
-    Check("missing: Unjudgeable -> not a candidate, Unmeasured", !m.Candidate && m.Physical == PhysicalState.Unmeasured, m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Altered, false, null, false, null, 0.05f);
-    Check("missing: the truth has no water -> nothing to lose", !m.Candidate && m.Physical == PhysicalState.Gone, m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Dropped, true, 0.02f, false, null, 0.05f);
-    Check("missing: the truth's own surface is under the ground -> the control, never a candidate", !m.Candidate && m.Why.Contains("control"), m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Dropped, true, 0.6f, false, null, 0.05f);
-    Check("missing: HasWater cleared where the truth showed water -> candidate, Holds", m.Candidate && m.Physical == PhysicalState.Holds, m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Dropped, true, null, false, null, 0.05f);
-    Check("missing: no LAND and no water at all -> still a candidate on the Dropped clause", m.Candidate && m.Physical == PhysicalState.Holds, m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Reverted, true, null, true, null, 0.05f);
-    Check("missing: no LAND to measure against -> Unmeasured", !m.Candidate && m.Physical == PhysicalState.Unmeasured, m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Altered, true, 0.51f, true, 0.0f, 0.05f);
-    Check("missing: the winner's surface under the ground everywhere -> candidate", m.Candidate && m.Physical == PhysicalState.Holds && m.Why.Contains("0%"), m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Altered, true, 0.51f, true, 0.05f, 0.05f);
-    Check("missing: exactly the floor is not under it", !m.Candidate && m.Physical == PhysicalState.Gone, m.Why);
-    m = DetectorModel.MissingWater(WaterVerdict.Reverted, true, 0.9f, true, 0.9f, 0.05f);
-    Check("missing: Reverted with the surface still showing -> not a candidate (a seam, not missing water)", !m.Candidate && m.Physical == PhysicalState.Gone, m.Why);
+    WaterBorder B(DetectorModel.ResolvedWater a, DetectorModel.ResolvedWater b, bool? aShows = true, bool? bShows = true) => DetectorModel.Border(a, b, aShows, bShows, 0.5f);
+    Check("border: a side without water -> Dry, so there is nothing to meet", B(none, flow) == WaterBorder.Dry && B(flow, none) == WaterBorder.Dry && B(none, none) == WaterBorder.Dry, "");
+    Check("border: same water at one height -> Joined; the limit is inclusive at 0.5 and not at 0.6", B(flow, flow) == WaterBorder.Joined && B(flow, flow with { Z = -14000.5f }) == WaterBorder.Joined && B(flow, flow with { Z = -14000.6f }) == WaterBorder.Apart, "");
+    Check("border: another type or another height -> Apart while one side shows", B(flow, deflt) == WaterBorder.Apart && B(flow, high, false, true) == WaterBorder.Apart && B(flow, high, null, true) == WaterBorder.Apart, "");
+    Check("border: both sides under the ground -> Buried", B(flow, high, false, false) == WaterBorder.Buried, "");
+    Check("border: neither side known to show, one not measured -> NoGround", B(flow, high, false, null) == WaterBorder.NoGround, "");
+    Check("border: one height unknown -> NoHeight; both deferring to one unknown default with one type -> Joined", B(flow, flow with { Z = null }) == WaterBorder.NoHeight && B(flow with { Z = null }, flow with { Z = null }) == WaterBorder.Joined, "");
+    Check("seam: a mismatch the base game does not show -> Seam, whether its own border was joined, dry or buried",
+          new[] { WaterBorder.Joined, WaterBorder.Dry, WaterBorder.Buried }.All(t => DetectorModel.WaterSeam(t, WaterBorder.Apart) == WaterSeamVerdict.Seam), "");
+    Check("seam: visible in both -> Inherited; visible in the base game and joined now -> Joined", DetectorModel.WaterSeam(WaterBorder.Apart, WaterBorder.Apart) == WaterSeamVerdict.Inherited && DetectorModel.WaterSeam(WaterBorder.Apart, WaterBorder.Joined) == WaterSeamVerdict.Joined, "");
+    Check("seam: a border that cannot be measured now -> Unmeasured, and its state is never Gone",
+          new[] { WaterBorder.NoHeight, WaterBorder.NoGround }.All(w => DetectorModel.WaterSeam(WaterBorder.Joined, w) == WaterSeamVerdict.Unmeasured && DetectorModel.BorderState(w) == PhysicalState.Unmeasured), "");
+    Check("shown: no water 0, an unknown height null, unread ground null, else the share", DetectorModel.WaterShown(none, 0.7f) == 0f && DetectorModel.WaterShown(flow with { Z = null }, 0.7f) is null && DetectorModel.WaterShown(flow, null) is null && DetectorModel.WaterShown(flow, 0.7f) == 0.7f, "");
 }
 
 Console.WriteLine("\nPROOF — cell water: a synthetic order through CellBoundaryIndex.JudgeWater (Mutagen-written, kinds by filename)");
@@ -3271,7 +3240,7 @@ Console.WriteLine("\nPROOF — cell water: a synthetic order through CellBoundar
         var mod = SkyrimMod.CreateFromBinaryOverlay(order[p], release);
         using (mod as IDisposable) idx.Ingest(p, mod, land: true);
     }
-    PluginKind Kind(int p) => idx.KindOf(p, ownWatrCells: 10);
+    PluginKind Kind(int p) => idx.KindOf(p);
     {
         // The resolve rule as measured 2026-09-04: an exterior cell deferring to the worldspace default keeps the sea with
         // HasWater cleared; a cell with its own real height honours the flag (not measured; the rule's reading).
@@ -3290,8 +3259,7 @@ Console.WriteLine("\nPROOF — cell water: a synthetic order through CellBoundar
     }
     Check("water/index: kinds by filename — Skyrim/Update Bethesda, the USSEP name, DynDOLOD generated",
           Kind(0) == PluginKind.Bethesda && Kind(1) == PluginKind.Bethesda && Kind(2) == PluginKind.Ussep && Kind(6) == PluginKind.Generated, $"{Kind(0)} {Kind(1)} {Kind(2)} {Kind(6)}");
-    Check("water/index: the water-mod rule — one foreign WATR override makes WaterMod; Port and Later are Other",
-          Kind(3) == PluginKind.WaterMod && Kind(4) == PluginKind.Other && Kind(5) == PluginKind.Other, $"{Kind(3)} {idx.WaterModFacts(3)} {Kind(4)} {Kind(5)}");
+    Check("water/index: a plugin that edits water types is a mod like any other", Kind(3) == PluginKind.Other && Kind(4) == PluginKind.Other, $"{Kind(3)} {Kind(4)}");
     Check("water/index: the persistent cell is gridless; (3,0) is the only duplicate grid point",
           idx.DuplicateGridPoints().Count() == 1 && idx.DuplicateGridPoints().First().Grid.X == 3, string.Join(", ", idx.DuplicateGridPoints().Select(d => $"({d.Grid.X},{d.Grid.Y})")));
     Check("water/index: C00 has one changed-only snap after Skyrim.esm (Update's; USSEP's forward is not a step)",
@@ -3299,8 +3267,8 @@ Console.WriteLine("\nPROOF — cell water: a synthetic order through CellBoundar
 
     CellBoundaryIndex.CellWaterJudgement J(FormKey k) => idx.JudgeWater(idx.Cells[k], Kind, 0.05f)!;
     var j = J(C(0));
-    Check("water/synthetic: C00 — USSEP forwards Update's tuple -> Forwarded, truth Update, population USSEP",
-          j.Verdict == WaterVerdict.Forwarded && j.TruthPlugin == 1 && j.WinnerKind == PluginKind.Ussep && !j.AuthorTruth, $"{j.Verdict} truth {j.TruthPlugin} {j.WinnerKind}");
+    Check("water/synthetic: C00 — USSEP forwards Update's tuple -> Forwarded, truth Update, last changed by Update",
+          j.Verdict == WaterVerdict.Forwarded && j.TruthPlugin == 1 && j.Changer == 1 && j.WinnerKind == PluginKind.Bethesda && !j.AuthorTruth, $"{j.Verdict} truth {j.TruthPlugin} {j.WinnerKind}");
     Check("water/synthetic: C00 resolves to the flow-blend WATR at the worldspace default -14000, 100% visible over a -15000 floor",
           j.RWin.Water == flowBlend.ToString() && j.RWin.Z == -14000f && j.VisWin == 1f, $"{j.RWin} vis {j.VisWin}");
     j = J(C(1));
@@ -3314,24 +3282,25 @@ Console.WriteLine("\nPROOF — cell water: a synthetic order through CellBoundar
     j = J(C(7));
     Check("water/synthetic: C70 — a real height where the default stood -> Altered (both place a surface; measured 2026-09-04)", j.Verdict == WaterVerdict.Altered && j.Why.Contains("Height"), j.Why);
     j = J(c01);
-    Check("water/synthetic: C01 — Later forwards the water mod's retype -> Forwarded on the second truth, the water mod's tuple carried",
-          j.Verdict == WaterVerdict.Forwarded && j.WaterMod is { } && j.Why.Contains("water mod"), $"{j.Verdict} {j.Why}");
+    Check("water/synthetic: C01 — Later forwards the water mod's retype -> Retyped, last changed by the water mod",
+          j.Verdict == WaterVerdict.Retyped && j.Changer == 3, $"{j.Verdict} {j.Changer} {j.Why}");
     j = J(C(3));
     Check("water/synthetic: C30 — the duplicate grid point -> Unjudgeable(DuplicateCell)", j.Verdict == WaterVerdict.Unjudgeable && j.Blocker == WaterBlocker.DuplicateCell, j.Why);
     j = J(C(4));
-    Check("water/synthetic: C40 — DynDOLOD wins -> Unjudgeable(GeneratedWinner)", j.Verdict == WaterVerdict.Unjudgeable && j.Blocker == WaterBlocker.GeneratedWinner, j.Why);
+    Check("water/synthetic: C40 — DynDOLOD only forwards, so it is looked through: Forwarded, last changed by Update", j.Verdict == WaterVerdict.Forwarded && j.Changer == 1, j.Why);
     Check("water/synthetic: C40's truth surface is under the ground everywhere (the control shape, visible 0%)", j.VisTruth == 0f, $"vis {j.VisTruth}");
     j = J(c50);
     Check("water/synthetic: C50 — a mod-defined cell retyped by a later plugin -> Retyped with author truth", j.Verdict == WaterVerdict.Retyped && j.AuthorTruth && j.TruthPlugin == 7, $"{j.Verdict} author {j.AuthorTruth} truth {j.TruthPlugin}");
     j = J(WaterFixture.C11);
     Check("water/synthetic: C11 — no flag, no height, land above the default -> Forwarded; the default sea resolves under the ground (the control), not a candidate", j.Verdict == WaterVerdict.Forwarded && !j.Missing && j.RTruth.Has && j.VisTruth == 0f, $"{j.MissingWhy} has={j.RTruth.Has} vis={j.VisTruth}");
 
-    // Seams over the synthetic row: C00|C10 (forwarded | reverted) and C10|C20 (reverted | dropped).
+    // Borders over the synthetic row: C00|C10 (forwarded | reverted) and C10|C20 (reverted | dropped).
     var a = J(C(0)); var b = J(C(1)); var c2 = J(C(2));
-    var sm = DetectorModel.WaterSeam(a.RTruth, b.RTruth, a.RWin, b.RWin, a.Verdict, b.Verdict, 0.5f);
-    Check("water/synthetic: C00|C10 — joined under the truth, apart under the winner (a different WATR) -> Seam on side B", sm.Verdict == WaterSeamVerdict.Seam && sm.Why.Contains("side B"), sm.Why);
-    sm = DetectorModel.WaterSeam(b.RTruth, c2.RTruth, b.RWin, c2.RWin, b.Verdict, c2.Verdict, 0.5f);
-    Check("water/synthetic: C10|C20 — both changed -> Seam on both sides", sm.Verdict == WaterSeamVerdict.Seam && sm.Why.Contains("both"), sm.Why);
+    var by = CellBoundaryIndex.BorderBrokenBy(a, b, CellEdge.East, 0.5f);
+    Check("water/synthetic: C00|C10 — joined in the base game, apart under the winner (a different WATR), made by Port on side B",
+          CellBoundaryIndex.BorderOf(a.TruthStep, b.TruthStep, CellEdge.East, 0.5f) == WaterBorder.Joined && CellBoundaryIndex.BorderOf(a.Steps[^1], b.Steps[^1], CellEdge.East, 0.5f) == WaterBorder.Apart
+          && by is { Plugin: 4, SideA: false, Ground: false }, $"{by}");
+    Check("water/synthetic: C10|C20 — C20 has no water, so there is no seam", CellBoundaryIndex.BorderOf(b.Steps[^1], c2.Steps[^1], CellEdge.East, 0.5f) == WaterBorder.Dry, "");
     try { Directory.Delete(root, true); } catch { }
 }
 
@@ -3363,15 +3332,15 @@ Console.WriteLine("\nPROOF — landscape seams: the VHGT decode (LandHeight), th
     r = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(16f, 16f, 0f, true), 8f);
     Check("land: the later plugin broke an edge that matched before it -> Introduced, Seen", r.Verdict == LandSeamVerdict.Seam && r.Origin == SeamOrigin.Introduced && r.Sight == SeamSight.Seen, r.Why);
     r = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(16f, 16f, null, true), 8f);
-    Check("land: no LAND before the later plugin on its side -> Introduced, Seen (the LAND is new here)", r.Verdict == LandSeamVerdict.Seam && r.Origin == SeamOrigin.Introduced && r.Sight == SeamSight.Seen && r.Why.Contains("new"), r.Why);
-    r = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(16f, 16f, 24f, true), 8f);
-    Check("land: the seam pre-dates the later plugin's edit -> Inherited", r.Verdict == LandSeamVerdict.Seam && r.Origin == SeamOrigin.Inherited && r.Sight == SeamSight.Seen, r.Why);
+    Check("land: no LAND before the later plugin on its side -> Introduced, Seen (the LAND is new here)", r.Verdict == LandSeamVerdict.Seam && r.Origin == SeamOrigin.Introduced && r.Sight == SeamSight.Seen && r.Why.Contains("no ground"), r.Why);
+    r = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(24f, 24f, 16f, true), 8f);
+    Check("land: the edges already differed and the plugin widened the gap -> Worsened", r.Verdict == LandSeamVerdict.Seam && r.Origin == SeamOrigin.Worsened && r.Sight == SeamSight.Seen, r.Why);
     r = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(16f, 16f, 8f, true), 8f);
     Check("land: a pre-existing Δ at eps counts as matching -> Introduced", r.Origin == SeamOrigin.Introduced, r.Why);
     r = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(16f, 0f, 0f, false, Judged: false), 8f);
     Check("land: an undecodable side -> Unjudgeable, never None", r.Verdict == LandSeamVerdict.Unjudgeable, r.Why);
     r = DetectorModel.LandSeam(new DetectorModel.LandSeamFacts(16f, 0f, 0f, true), 8f);
-    Check("land: Blind with the other side in the closure is a counted disagreement, still Blind", r.Sight == SeamSight.Blind && r.Why.Contains("disagreement"), r.Why);
+    Check("land: a matching view is Blind whoever wins the other side", r.Sight == SeamSight.Blind, r.Why);
 }
 
 Console.WriteLine("\nPROOF — landscape seams: a synthetic order through CellBoundaryIndex.MeasurePair (Mutagen-written)");
@@ -3396,29 +3365,29 @@ Console.WriteLine("\nPROOF — landscape seams: a synthetic order through CellBo
           $"{idx.Cells[C(1, 0)].Land[1].Heights[0, 5]} {idx.Cells[C(1, 0)].Land[1].Heights[1, 5]}");
     Check("land/index: S10 has three statements (vanilla, A, B) and S00 two", idx.Cells[C(1, 0)].Land.Count == 3 && idx.Cells[C(0, 0)].Land.Count == 2, $"{idx.Cells[C(1, 0)].Land.Count} {idx.Cells[C(0, 0)].Land.Count}");
 
-    var m = CellBoundaryIndex.MeasurePair(idx.Cells[C(0, 0)], idx.Cells[C(1, 0)], CellEdge.East, closure, 8f)!;
+    var m = CellBoundaryIndex.MeasurePair(idx.Cells[C(0, 0)], idx.Cells[C(1, 0)], CellEdge.East, closure, 8f, idx.KindOf)!;
     Check("land/synthetic: S00|S10 — A cut both sides to match, B re-cut S10 from vanilla blind to A -> Introduced, Blind, 16 u",
           m.Verdict == LandSeamVerdict.Seam && m.Origin == SeamOrigin.Introduced && m.Sight == SeamSight.Blind && m.MaxDelta == 16f && m.Later == 2 && !m.OtherSeen,
           $"{m.Verdict} {m.Origin}/{m.Sight} Δ {m.MaxDelta} later {m.Later} view {m.ViewDelta} prev {m.PrevDelta}");
     Check("land/synthetic: S00|S10 — the texture seam is reported apart (A texA | B texB)", m.TextureSeam && m.TexWhy.Contains(texA.ToString()) && m.TexWhy.Contains(texB.ToString()), m.TexWhy);
-    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(0, 1)], idx.Cells[C(1, 1)], CellEdge.East, closure, 8f)!;
+    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(0, 1)], idx.Cells[C(1, 1)], CellEdge.East, closure, 8f, idx.KindOf)!;
     Check("land/synthetic: S01|S11 — C (masters A) re-cut S11's west edge to meet A's 32 u -> None (the patch joined it)",
           m.Verdict == LandSeamVerdict.None && m.MaxDelta == 0f && m.Later == 3, $"{m.Verdict} Δ {m.MaxDelta} later {m.Later}");
     // The same pair WITHOUT C: A's own seam against the vanilla neighbour it could see.
     var idx2 = new CellBoundaryIndex();
     for (int p = 0; p < 3; p++) { var mod = SkyrimMod.CreateFromBinaryOverlay(order[p], release); using (mod as IDisposable) idx2.Ingest(p, mod, land: true); }
-    m = CellBoundaryIndex.MeasurePair(idx2.Cells[C(0, 1)], idx2.Cells[C(1, 1)], CellEdge.East, closure, 8f)!;
+    m = CellBoundaryIndex.MeasurePair(idx2.Cells[C(0, 1)], idx2.Cells[C(1, 1)], CellEdge.East, closure, 8f, idx.KindOf)!;
     Check("land/synthetic: S01|S11 without C — A raised its east edge 32 u against a vanilla S11 it could see -> Introduced, Seen",
           m.Verdict == LandSeamVerdict.Seam && m.Origin == SeamOrigin.Introduced && m.Sight == SeamSight.Seen && m.MaxDelta == 32f && m.OtherSeen && m.PrevDelta == 0f,
           $"{m.Verdict} {m.Origin}/{m.Sight} Δ {m.MaxDelta} prev {m.PrevDelta} view {m.ViewDelta}");
-    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(2, 0)], idx.Cells[C(2, 1)], CellEdge.North, closure, 8f)!;
-    Check("land/synthetic: S20|S21 — C re-stated S21 over a vanilla 16 u seam it did not touch -> Inherited, 31 vertices over eps",
-          m.Verdict == LandSeamVerdict.Seam && m.Origin == SeamOrigin.Inherited && m.MaxDelta == 16f && m.PrevDelta == 16f && m.OverEps == 31, $"{m.Verdict} {m.Origin} Δ {m.MaxDelta} prev {m.PrevDelta} over {m.OverEps}");
-    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(1, 0)], idx.Cells[C(2, 0)], CellEdge.East, closure, 8f)!;
+    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(2, 0)], idx.Cells[C(2, 1)], CellEdge.North, closure, 8f, idx.KindOf)!;
+    Check("land/synthetic: S20|S21 — C repainted S21 beside a vanilla 16 u seam it did not touch -> the base game's own step, 31 points",
+          m.Verdict == LandSeamVerdict.Seam && m.BaseGame && m.Later == 0 && m.MaxDelta == 16f && m.StepPoints == 31 && m.OverEps == 31, $"{m.Verdict} {m.Origin} Δ {m.MaxDelta} prev {m.PrevDelta} over {m.OverEps}");
+    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(1, 0)], idx.Cells[C(2, 0)], CellEdge.East, closure, 8f, idx.KindOf)!;
     Check("land/synthetic: S10|S20 — B's re-cut leaves the untouched east edge matching vanilla S20 -> None", m.Verdict == LandSeamVerdict.None, $"{m.Verdict} Δ {m.MaxDelta}");
-    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(1, 0)], idx.Cells[C(1, 1)], CellEdge.North, closure, 8f)!;
+    m = CellBoundaryIndex.MeasurePair(idx.Cells[C(1, 0)], idx.Cells[C(1, 1)], CellEdge.North, closure, 8f, idx.KindOf)!;
     Check("land/synthetic: S10|S11 — heights match, base textures texB | texB -> no texture seam either", m.Verdict == LandSeamVerdict.None && !m.TextureSeam, m.TexWhy);
-    var vanillaPair = CellBoundaryIndex.MeasurePair(idx.Cells[C(0, 0)], idx.Cells[C(0, 1)], CellEdge.North, closure, 8f)!;
+    var vanillaPair = CellBoundaryIndex.MeasurePair(idx.Cells[C(0, 0)], idx.Cells[C(0, 1)], CellEdge.North, closure, 8f, idx.KindOf)!;
     Check("land/synthetic: S00|S01 — A cut the east edges only; the shared north edge still matches -> None", vanillaPair.Verdict == LandSeamVerdict.None, $"Δ {vanillaPair.MaxDelta}");
     try { Directory.Delete(root, true); } catch { }
 }

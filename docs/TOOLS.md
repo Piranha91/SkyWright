@@ -8770,7 +8770,6 @@ Modifiers (do not select a separate mode):
 - `--order` — Set order for this invocation; consult the linked parser for accepted values.
 - `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
 - `--self-test` — Run the known-answer self-test over the probe's synthetic fixture; exit 0 when every case passes.
-- `--water-mod-cells` — Set water mod cells for this invocation; consult the linked parser for accepted values.
 - `--worldspace` — Set worldspace for this invocation; consult the linked parser for accepted values.
 
 <a id="tool-workbench"></a>

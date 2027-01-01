@@ -390,3 +390,67 @@ public static class LandRepeatFixture
         finally { foreach (var o in opened) o.Dispose(); }
     }
 }
+
+/// <summary>Small orders for one case each: a row of neighbouring cells (x, 0) in one worldspace, with the water, the ground and
+/// the worldspace's default water height each plugin states.</summary>
+public static class BoundaryOrder
+{
+    static readonly SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
+    static readonly ModKey Sky = new("Skyrim", ModType.Master);
+    public const float Sea = -14000f, NoSurface = -2147483648f;
+    public static readonly FormKey World = new(Sky, 0x800), SeaWater = new(Sky, 0x810), River = new(Sky, 0x811), TexA = new(Sky, 0xB01), TexB = new(Sky, 0xB02);
+    public static FormKey C(int x) => new(Sky, (uint)(0x900 + x));
+
+    /// <summary>Level ground at <paramref name="h"/>, its interior edge points raised by <paramref name="east"/> / <paramref name="west"/> steps of 8 u.</summary>
+    public static Func<int, Landscape> Ground(float h, FormKey? tex = null, sbyte east = 0, sbyte west = 0, int rows = 31) => x =>
+    {
+        var g = new sbyte[33, 33];
+        for (int y = 1; y <= rows; y++) { g[32, y] = east; g[1, y] = (sbyte)-west; }
+        g[0, 1] = west; g[0, rows + 1] = (sbyte)-west;
+        var l = Land(x); l.VertexHeightMap = new LandscapeVertexHeightMap { Offset = h / 8f, HeightMap = new Array2d<sbyte>(g) };
+        foreach (var q in Enum.GetValues<Quadrant>())
+        { var b = new BaseLayer { Header = new LayerHeader { Quadrant = q, LayerNumber = 0 } }; b.Header.Texture.SetTo(tex ?? TexA); l.Layers.Add(b); }
+        return l;
+    };
+    /// <summary>A landscape that says it has heights and holds none: no reader can use it.</summary>
+    public static Landscape Unreadable(int x) { var l = Land(x); l.Flags = Landscape.Flag.VertexNormalsHeightMap; return l; }
+    /// <summary>A landscape that declares no ground.</summary>
+    public static Landscape Land(int x) => new(new FormKey(Sky, (uint)(0xA00 + x)), Rel);
+
+    public static Cell Cell(int x, bool water = true, FormKey? type = null, float? height = Sea, Func<int, Landscape>? ground = null)
+    {
+        var c = new Cell(C(x), Rel) { EditorID = $"C{x}", Flags = water ? Mutagen.Bethesda.Skyrim.Cell.Flag.HasWater : default, WaterHeight = height,
+                                      Grid = new CellGrid { Point = new P2Int(x, 0) }, Landscape = ground?.Invoke(x) };
+        c.Water.SetTo(type ?? River);
+        return c;
+    }
+
+    /// <summary>A plugin: its name, its masters, and its cells. <paramref name="sea"/> is the worldspace's default water height (null: none stated).</summary>
+    public static SkyrimMod Plugin(string name, string[] masters, float? sea, params Cell[] cells)
+    {
+        var m = new SkyrimMod(ModKey.FromNameAndExtension(name), Rel);
+        foreach (var x in masters) m.ModHeader.MasterReferences.Add(new MasterReference { Master = ModKey.FromNameAndExtension(x) });
+        if (m.ModKey == Sky) foreach (var w in new[] { SeaWater, River }) m.Waters.Add(new Water(w, Rel) { EditorID = w == River ? "River" : "Sea" });
+        var ws = new Worldspace(World, Rel) { EditorID = "World" };
+        ws.Water.SetTo(SeaWater);
+        if (sea is { } s) ws.LandDefaults = new WorldspaceLandDefaults { DefaultLandHeight = 0, DefaultWaterHeight = s };
+        else ws.Parent = new WorldspaceParent { Worldspace = new FormLink<IWorldspaceGetter>(new FormKey(Sky, 0x7FF)) };
+        ws.TopCell = new Cell(new FormKey(Sky, 0x801), Rel);
+        var blk = new WorldspaceBlock { GroupType = GroupTypeEnum.ExteriorCellBlock }; var sub = new WorldspaceSubBlock { GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+        foreach (var c in cells) sub.Items.Add(c);
+        blk.Items.Add(sub); ws.SubCells.Add(blk); m.Worldspaces.Add(ws);
+        return m;
+    }
+
+    /// <summary>Write the plugins, in load order, into a new folder under <paramref name="root"/>.</summary>
+    public static List<string> Write(string root, string name, params SkyrimMod[] mods)
+    {
+        var dir = Path.Combine(root, name); Directory.CreateDirectory(dir);
+        return mods.Select(m =>
+        {
+            var path = Path.Combine(dir, m.ModKey.FileName.String); var ms = m.ModHeader.MasterReferences.Select(r => r.Master).ToArray();
+            m.BeginWrite.ToPath(path).WithLoadOrder(ms).WithNoDataFolder().WithExtraIncludedMasters(ms).Write();
+            return path;
+        }).ToList();
+    }
+}

@@ -13,12 +13,11 @@ using SkyWright.Engine;
 // step or a gap. Two mods re-shaping adjacent cells produce it; so does one mod re-shaping a cell without
 // matching the neighbour it left alone; so, in places, does Bethesda. This pass measures every
 // edge-adjacent pair — max |Δ| and the count of vertices over ε along the shared edge — and says whose
-// the seam is, with PlacementHistory's authoring-view rule applied to LAND: the later plugin's own cell
-// against the other side as the later plugin could see it (DetectorModel.LandSeam). Introduced+Blind is
-// the compatibility shape — each side matches what it saw, the combination does not, and a patch that
-// re-cuts one edge repairs it. Introduced+Seen is a mod's own seam against a neighbour it could see.
-// Inherited pre-dates the later plugin's edit. Textures (the base layer of the quadrants along the edge)
-// are a seam of their own, reported apart, never folded into the height verdict.
+// the seam is: the edge is replayed in load order, and the step belongs to the plugin that last widened the
+// gap (CellBoundaryIndex.MeasurePair). A later plugin that repaints the cell or copies its heights is never
+// named, and a step no wider than the base game's own is never a row. Introduced: the edges met before that
+// plugin; Worsened: they already differed. Blind: its ground matches the neighbour it could see, so the
+// step exists only in the combination. Textures along the edge are printed here and never emitted.
 //
 // Heights come from SkyWright.Engine.LandHeight — one decode for the renderer and the detector. The
 // facts come from CellBoundaryIndex, shared with waterprobe; the decisions are DetectorModel's.
@@ -129,11 +128,11 @@ for (int p = 0; p < paths.Count; p++)
 }
 var closure = DetectorModel.MasterClosure(masterIdx);
 var landCells = SeamFindings.LandCells(idx);
-int heightlessCells = landCells.Count(c => c.LandWinnerDeclaresNone);
+int heightlessCells = landCells.Count(c => c.LandWinnerDeclaresNone && !c.LandWinnerUnreadable), unreadableCells = landCells.Count(c => c.LandWinnerUnreadable);
 Console.WriteLine($"indexed {landCells.Count:N0} exterior cells with a LAND over {idx.LandSnaps:N0} distinct statements; "
                 + $"{landCells.Sum(c => c.LandUnreadable):N0} unreadable LAND provision(s)  ({sw.Elapsed.TotalSeconds:0.0}s)");
 Console.WriteLine($"   LAND provisions declaring no heights: {idx.LandDeclaresNoneProvisions:N0}; cells whose winning LAND declares none "
-                + $"(no ground; their edges are not measured): {heightlessCells:N0}");
+                + $"(no ground; their edges are not measured): {heightlessCells:N0}; cannot be read: {unreadableCells:N0}");
 Console.WriteLine($"   plugins that could not be read (contribute nothing, counted per rule 6): {unreadable.Count:N0}" + (unreadable.Count > 0 ? "  — " + string.Join(", ", unreadable) : ""));
 
 PluginKind Kind(int p) => idx.KindOf(p);
@@ -172,9 +171,9 @@ foreach (var g in landChangers.Take(listN)) Console.WriteLine($"   {g.Count(),6}
 // ---------------------------------------------------------------------------------------
 // Pass 2 — every edge-adjacent pair.
 // ---------------------------------------------------------------------------------------
-var (pairs, dupSkipped, heightlessPairs) = SeamFindings.MeasurePairs(idx, landCells, closure, eps, Kind);
+var (pairs, dupSkipped, heightlessPairs, unreadablePairs) = SeamFindings.MeasurePairs(idx, landCells, closure, eps, Kind);
 Console.WriteLine($"\nmeasured {pairs.Count:N0} edge-adjacent pairs ({dupSkipped:N0} cells at duplicate grid points skipped; "
-                + $"{heightlessPairs:N0} pairs not measurable, a winning LAND declaring no heights)  ({sw.Elapsed.TotalSeconds:0.0}s)");
+                + $"{heightlessPairs:N0} pairs not measurable, a winning LAND declaring no heights; {unreadablePairs:N0}, one that cannot be read)  ({sw.Elapsed.TotalSeconds:0.0}s)");
 
 // ---------------------------------------------------------------------------------------
 // The floor, then the class.
@@ -190,31 +189,31 @@ Console.WriteLine($"\n==== THE VANILLA FLOOR — both winners Bethesda ====");
 Console.WriteLine($"   all worldspaces: {Dist(pairs.Where(p => p.BothBethesda))}");
 foreach (var g in pairs.Where(p => p.BothBethesda).GroupBy(p => p.A.Worldspace).OrderByDescending(g => g.Count()).Take(6))
     Console.WriteLine($"   {WsName(g.Key),-24} {Dist(g)}");
-var floorRows = pairs.Where(p => p.BothBethesda && p.Verdict == LandSeamVerdict.Seam).OrderByDescending(p => p.MaxDelta).ToList();
+var floorRows = pairs.Where(p => p.BaseGame).OrderByDescending(p => p.MaxDelta).ToList();
 Console.WriteLine($"   the largest vanilla seams (control candidates — Bethesda ships these):");
 foreach (var p in floorRows.Take(8))
-    Console.WriteLine($"      {CellLabel(p.A),-40} {p.Dir} {CellLabel(p.B),-40} Δ {p.MaxDelta,6:0} u over {p.OverEps,2} vtx — {p.Origin}/{p.Sight} by {PluginName(p.Later)}");
+    Console.WriteLine($"      {CellLabel(p.A),-40} {p.Dir} {CellLabel(p.B),-40} Δ {p.MaxDelta,6:0} u over {p.OverEps,2} vtx — by {PluginName(p.Later)}");
 
 Console.WriteLine($"\n==== POPULATION SPLIT (rule 12, by the later winner) ====");
 foreach (var g in pairs.GroupBy(p => DetectorModel.ClassifyLandSeamPopulation(Kind(p.Later))).OrderBy(g => g.Key))
     Console.WriteLine($"   {g.Key,-14} {Dist(g)}");
 
 var cls = SeamFindings.Class(pairs);
-Console.WriteLine($"\n==== THE CLASS — mod-involved pairs whose shared edge mismatches by more than {eps:0.#} u: {cls.Count:N0} ====");
+Console.WriteLine($"\n==== THE CLASS — pairs where a mod leaves a step of more than {eps:0.#} u the base game does not have: {cls.Count:N0} ====");
 foreach (var g in cls.GroupBy(p => (p.Origin, p.Sight)).OrderBy(g => g.Key))
     Console.WriteLine($"   {g.Key.Origin}/{g.Key.Sight,-6} {Dist(g)}");
 Console.WriteLine($"   unjudgeable: {pairs.Count(p => p.Verdict == LandSeamVerdict.Unjudgeable):N0}; view/winner disagreement counted on Blind rows: {cls.Count(p => p.Sight == SeamSight.Blind && p.Seen):N0}");
 Console.WriteLine($"\n   top mover pairs (later winner × other winner), Introduced rows:");
-foreach (var g in cls.Where(p => p.Origin == SeamOrigin.Introduced).GroupBy(p => (L: p.Later, O: p.OtherCell.Land[^1].Plugin)).OrderByDescending(g => g.Count()).Take(listN))
-    Console.WriteLine($"   {g.Count(),5}  {PluginName(g.Key.L),-44} × {PluginName(g.Key.O),-44} {g.Count(p => p.Sight == SeamSight.Blind)} Blind, max Δ {g.Max(p => p.MaxDelta):0} u");
+foreach (var g in cls.Where(p => p.Origin == SeamOrigin.Introduced).GroupBy(p => (L: p.Later, O: p.OtherPlugin)).OrderByDescending(g => g.Count()).Take(listN))
+    Console.WriteLine($"   {g.Count(),5}  {PluginName(g.Key.L),-44} × {PluginName(g.Key.O),-44} {g.Count(p => p.Sight == SeamSight.Blind)} Blind, max Δ {g.Max(p => p.StepDelta):0} u");
 double Rank(CellInfo c)
 {
     if (near is { } n) return Math.Max(Math.Abs(c.GX - n.X), Math.Abs(c.GY - n.Y)) + (worldFilter is not null && !string.Equals(WsName(c.Worldspace), worldFilter, StringComparison.OrdinalIgnoreCase) ? 10_000 : 0);
     return 0;
 }
 Console.WriteLine($"\n   rows, by Δ{(near is { } nn ? $" near ({nn.X},{nn.Y})" : "")}:");
-foreach (var p in cls.OrderBy(p => Rank(p.A)).ThenByDescending(p => p.MaxDelta).Take(listN))
-    Console.WriteLine($"   {CellLabel(p.A),-40} {p.Dir} {CellLabel(p.B),-40} Δ {p.MaxDelta,6:0} u over {p.OverEps,2} vtx  {p.Origin}/{p.Sight}  later {PluginName(p.Later)} vs {PluginName(p.OtherCell.Land[^1].Plugin)}\n        {p.Why}{(p.TextureSeam ? $"; texture seam ({p.TexWhy})" : "")}");
+foreach (var p in cls.OrderBy(p => Rank(p.A)).ThenByDescending(p => p.StepDelta).Take(listN))
+    Console.WriteLine($"   {CellLabel(p.A),-40} {p.Dir} {CellLabel(p.B),-40} Δ {p.StepDelta,6:0} u over {p.StepPoints,2} vtx  {p.Origin}/{p.Sight}  by {PluginName(p.Later)} vs {PluginName(p.OtherPlugin)}\n        {SeamFindings.Sentence(p, CellLabel, PluginName)}{(p.TextureSeam ? $"; texture seam ({p.TexWhy})" : "")}");
 
 var texOnly = pairs.Where(p => !p.BothBethesda && p.TextureSeam && p.Verdict == LandSeamVerdict.None).ToList();
 Console.WriteLine($"\n==== TEXTURE SEAMS apart from height — mod-involved pairs whose base layers differ across the edge with heights matching: {texOnly.Count:N0} (vanilla floor {pairs.Count(p => p.BothBethesda && p.TextureSeam && p.Verdict == LandSeamVerdict.None):N0}) ====");
@@ -246,9 +245,9 @@ if (emitPath is not null)
 {
     var conflicts = new List<Conflict>();
     foreach (var p in cls)
-        conflicts.Add(new Conflict("LAND-SEAM", PluginName(p.OtherCell.Land[^1].Plugin), PluginName(p.Later),
-            $"{CellLabel(p.A)} {p.Dir} {CellLabel(p.B)}: Δ {p.MaxDelta:0} u over {p.OverEps} vertices, {p.Origin}/{p.Sight} — {p.Why}",
-            new List<ConflictRecord> { new(p.LaterCell.Key.ToString(), "cell", CellLabel(p.LaterCell), PhysicalState.Holds, $"the shared edge mismatches by {p.MaxDelta:0} u under this arm") },
+        conflicts.Add(new Conflict("LAND-SEAM", PluginName(p.OtherPlugin), PluginName(p.Later),
+            SeamFindings.Sentence(p, CellLabel, PluginName),
+            new List<ConflictRecord> { new(p.LaterCell.Key.ToString(), "cell", CellLabel(p.LaterCell), PhysicalState.Holds, SeamFindings.Step(p)) },
             new List<ConflictRecord> { new(p.OtherCell.Key.ToString(), "cell", CellLabel(p.OtherCell)) }));
     List<Predicate>? predicates = null;
     if (basePath is not null)
@@ -261,9 +260,9 @@ if (emitPath is not null)
     var coverage = new List<CoverageLine>
     {
         new("plugins", paths.Count - unreadable.Count, new Dictionary<string, long> { ["UnreadablePlugin"] = unreadable.Count }),
-        new("exterior cells with a LAND", landCells.Count - heightlessCells, new Dictionary<string, long> { ["UnreadableLand"] = landCells.Sum(c => c.LandUnreadable), ["DeclaresNoHeights"] = heightlessCells }, new Dictionary<string, long> { ["DuplicateGridPoint"] = dupSkipped }),
-        new("edge-adjacent pairs", pairs.Count(p => p.Verdict != LandSeamVerdict.Unjudgeable), new Dictionary<string, long> { ["Undecodable"] = pairs.Count(p => p.Verdict == LandSeamVerdict.Unjudgeable), ["DeclaresNoHeights"] = heightlessPairs },
-            new Dictionary<string, long> { ["BethesdaFloor"] = pairs.Count(p => p.BothBethesda) }, $"class {cls.Count:N0} at eps {eps:0.#}"),
+        new("exterior cells with a LAND", landCells.Count - heightlessCells - unreadableCells, new Dictionary<string, long> { ["UnreadableLand"] = unreadableCells, ["DeclaresNoHeights"] = heightlessCells }, new Dictionary<string, long> { ["DuplicateGridPoint"] = dupSkipped }),
+        new("edge-adjacent pairs", pairs.Count, new Dictionary<string, long> { ["UnreadableLand"] = unreadablePairs, ["DeclaresNoHeights"] = heightlessPairs },
+            new Dictionary<string, long> { ["BethesdaFloor"] = pairs.Count(p => p.BothBethesda || p.BaseGame) }, $"class {cls.Count:N0} at eps {eps:0.#}"),
     };
     // LAND heightmaps carry no placed references, so no enable population applies; said rather than left null.
     ConflictIo.Write(emitPath, new ConflictFile("seamprobe", Instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage, predicates, basePath,
@@ -280,8 +279,8 @@ if (jsonPath is not null)
         pairs = pairs.Select(p => new
         {
             a = p.A.Key.ToString(), b = p.B.Key.ToString(), aLabel = CellLabel(p.A), bLabel = CellLabel(p.B), dir = p.Dir,
-            aWinner = PluginName(p.AWin), bWinner = PluginName(p.BWin), later = PluginName(p.Later),
-            maxDelta = p.MaxDelta, overEps = p.OverEps, viewDelta = p.ViewDelta, prevDelta = p.PrevDelta, otherSeen = p.Seen,
+            aWinner = PluginName(p.AWin), bWinner = PluginName(p.BWin), later = PluginName(p.Later), other = PluginName(p.OtherPlugin),
+            maxDelta = p.MaxDelta, overEps = p.OverEps, stepDelta = p.StepDelta, stepPoints = p.StepPoints, baseGame = p.BaseGame, viewDelta = p.ViewDelta, prevDelta = p.PrevDelta, otherSeen = p.Seen,
             verdict = p.Verdict.ToString(), origin = p.Origin?.ToString(), sight = p.Sight?.ToString(), why = p.Why,
             textureSeam = p.TextureSeam, texWhy = p.TexWhy, bothBethesda = p.BothBethesda,
         }),
@@ -295,8 +294,8 @@ return 0;
 
 sealed record Pair(CellBoundaryIndex.LandPairMeasure M, string Dir, int AWin, int BWin, bool BothBethesda)
 {
-    public CellInfo A => M.A; public CellInfo B => M.B; public CellInfo LaterCell => M.LaterCell; public CellInfo OtherCell => M.OtherCell; public int Later => M.Later;
-    public float MaxDelta => M.MaxDelta; public int OverEps => M.OverEps; public float ViewDelta => M.ViewDelta; public float? PrevDelta => M.PrevDelta; public bool Seen => M.OtherSeen;
+    public CellInfo A => M.A; public CellInfo B => M.B; public CellInfo LaterCell => M.LaterCell; public CellInfo OtherCell => M.OtherCell; public int Later => M.Later; public int OtherPlugin => M.OtherPlugin;
+    public float MaxDelta => M.MaxDelta; public int OverEps => M.OverEps; public float StepDelta => M.StepDelta; public int StepPoints => M.StepPoints; public bool BaseGame => M.BaseGame; public float ViewDelta => M.ViewDelta; public float? PrevDelta => M.PrevDelta; public bool Seen => M.OtherSeen;
     public LandSeamVerdict Verdict => M.Verdict; public SeamOrigin? Origin => M.Origin; public SeamSight? Sight => M.Sight; public string Why => M.Why;
     public bool TextureSeam => M.TextureSeam; public string TexWhy => M.TexWhy;
 }

@@ -3,6 +3,7 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using Noggog;
 using F = HarnessShared.WaterFixture;
+using O = HarnessShared.BoundaryOrder;
 
 // waterprobe --self-test: _shared/CellBoundaryFixture.cs WaterFixture written (PD_FIXTURE_KEEP keeps it for a probe run),
 // then the probe's own decisions over it (WaterFindings.cs), each against an answer worked out by hand from the fixture's
@@ -19,25 +20,25 @@ static class WaterSelfTest
                 w.Order.Count == 9 && w.Order.Append(w.Fix).All(File.Exists), string.Join(", ", w.Order.Append(w.Fix).Select(Path.GetFileName)));
 
         var (idx1, ext1, byKey1) = Judge(w.Order.ToList());
-        string Res(DetectorModel.ResolvedWater r) => r.Has ? $"{r.Water} z {r.Z}" : "no water";
+        string Water(string? k) => k ?? "default";
         var missing = WaterFindings.Missing(ext1).Select(r => Name(r.Cell.Key)).OrderBy(x => x, StringComparer.Ordinal).ToList();
         t.Check("PD2-W5 missing water is exactly C20 (HasWater cleared over a visible sea); C60's nulled link is not",
                 missing.SequenceEqual(new[] { "C20" }), string.Join(", ", missing));
 
-        var seams = WaterFindings.Seams(ext1, idx1, byKey1, Eps, Res);
+        var pass = WaterFindings.Seams(ext1, idx1, byKey1, Eps); var seams = pass.Rows;
         var rows = WaterFindings.SeamRows(seams).ToList();
         string Pair(SeamRow s) => $"{Name(s.A.Cell.Key)}|{Name(s.B.Cell.Key)}";
         var got = rows.Select(Pair).OrderBy(x => x, StringComparer.Ordinal).ToList();
-        // C00|C01: both cells forward a truth (C01 the water mod's), joined under Update's water, apart under the winners'.
-        t.Check("PD2-W2 the seam rows are exactly C00|C01, C00|C10, C10|C20, C60|C70 (Inherited and Joined pairs are not rows)",
-                got.SequenceEqual(new[] { "C00|C01", "C00|C10", "C10|C20", "C60|C70" }), string.Join(", ", got)
+        // C10|C20 is not one: C20 has no water, so nothing meets there (its loss is the missing-water row).
+        t.Check("PD2-W2 the seam rows are exactly C00|C01, C00|C10, C60|C70 (Inherited and Joined pairs are not rows)",
+                got.SequenceEqual(new[] { "C00|C01", "C00|C10", "C60|C70" }), string.Join(", ", got)
                 + "; all pairs: " + string.Join(", ", seams.Select(s => $"{Pair(s)} {s.Verdict}")));
         t.Check("PD2-W4 every seam row is still apart under the winner: Physical Holds",
                 rows.Count > 0 && rows.All(s => s.Physical == PhysicalState.Holds), string.Join(", ", rows.Select(s => $"{Pair(s)} {s.Physical}")));
-        string Who(string pair) => rows.FirstOrDefault(s => Pair(s) == pair) is { } s ? Name(WaterFindings.Attribute(s).Attributed.Cell.Key) : "absent";
-        t.Check("PD2-W1 C00|C10: C00 forwards the truth, so the row names C10", Who("C00|C10") == "C10", Who("C00|C10"));
-        t.Check("PD2-W1 C10|C20: both changed, so the row names side A, C10", Who("C10|C20") == "C10", Who("C10|C20"));
-        t.Check("PD2-W1 C00|C01: both forward, so neither is non-forwarding and the row names side B, C01", Who("C00|C01") == "C01", Who("C00|C01"));
+        string Who(string pair) => rows.FirstOrDefault(s => Pair(s) == pair) is { } s ? $"{Name(WaterFindings.Attribute(s).Attributed.Cell.Key)} by {idx1.PluginName(s.By)}" : "absent";
+        t.Check("PD2-W1 C00|C10: Port put old water back in C10, so the row names C10 and Port", Who("C00|C10") == "C10 by Port.esp", Who("C00|C10"));
+        t.Check("PD2-W1 C60|C70: Port changed both, so the row names side A, C60", Who("C60|C70") == "C60 by Port.esp", Who("C60|C70"));
+        t.Check("PD2-W1 C00|C01: WaterMod changed C01 and Later only copied it, so the row names C01 and WaterMod", Who("C00|C01") == "C01 by WaterMod.esp", Who("C00|C01"));
 
         // Arm 2 re-measures arm 1's rows, shaped as the emit writes them.
         var baseRows = new List<Conflict>();
@@ -50,7 +51,7 @@ static class WaterSelfTest
                 new List<ConflictRecord> { new(a.Cell.Key.ToString(), "cell", null) }, new List<ConflictRecord> { new(o.Cell.Key.ToString(), "cell", null) }));
         }
         var (_, _, byKey2) = Judge(w.Order.Append(w.Fix).ToList());
-        var preds = WaterFindings.Predicates(baseRows, byKey2, MinVisible, Eps, Res);
+        var preds = WaterFindings.Predicates(baseRows, byKey2, Eps, Water);
         PhysicalState? P(string kind, FormKey k) => preds.FirstOrDefault(x => x.Kind == kind && x.FormKey == k.ToString())?.Physical;
         t.Check("PD2-W3 under WfFix: C20 forwards Update's water again, visible, so its WATER-MISSING row reads Gone",
                 P("WATER-MISSING", F.C(2)) == PhysicalState.Gone, $"{P("WATER-MISSING", F.C(2))}");
@@ -62,7 +63,129 @@ static class WaterSelfTest
         GridlessCell(t);
         PartialWorldspace(t);
         PartialCell(t);
+        WhoTookTheWater(t);
+        Gaps(t);
+        UnreadIsNotRepaired(t);
     });
+
+    static readonly string[] M0 = { "Skyrim.esm" }, MP = { "Skyrim.esm", "Port.esp" };
+    static SkyrimMod Mod(string name, string[] masters, params Cell[] cells) => O.Plugin(name, masters, O.Sea, cells);
+    static readonly Func<int, Landscape> Bed = O.Ground(-15000), Shore = O.Ground(0);
+    /// <summary>Three neighbouring cells of river at -14000 over a bed at -15000, or over ground at 0 that hides it.</summary>
+    static SkyrimMod Sky(Func<int, Landscape>? ground = null) => Mod("Skyrim.esm", Array.Empty<string>(), Enumerable.Range(0, 3).Select(x => O.Cell(x, ground: ground ?? Bed)).ToArray());
+    static SkyrimMod Port(string name = "Port.esp", string[]? masters = null) => Mod(name, masters ?? M0, O.Cell(1, water: false));
+
+    static string Rows(CellBoundaryIndex idx, List<Row> ext, Dictionary<FormKey, Row> byKey, List<string>? said = null)
+    {
+        var l = new List<string>();
+        foreach (var r in WaterFindings.Missing(ext)) { l.Add($"{r.Cell.EditorId} gone: {idx.PluginName(r.J.Loss!.Owner)} x {idx.PluginName(r.J.Loss.By)}"); said?.Add(WaterFindings.MissingSentence(r, c => c.EditorId!, idx.PluginName)); }
+        foreach (var s in WaterFindings.SeamRows(WaterFindings.Seams(ext, idx, byKey, Eps).Rows))
+        { l.Add($"{s.A.Cell.EditorId}|{s.B.Cell.EditorId} seam: {idx.PluginName(idx.WaterOwner(WaterFindings.Attribute(s).Other.Cell))} x {idx.PluginName(s.By)}"); said?.Add(WaterFindings.SeamSentence(s, c => c.EditorId!, idx.PluginName, k => k ?? "default", Eps)); }
+        return string.Join("; ", l);
+    }
+
+    /// <summary>One order per case: which rows there are, and the two plugins each names (whose water, and who took it).</summary>
+    static void WhoTookTheWater(ProbeSelfTest t)
+    {
+        int n = 0;
+        void Case(string what, string want, string? words, params SkyrimMod[] mods)
+        {
+            var (idx, ext, byKey) = Judge(O.Write(t.Root, $"who{n++}", mods));
+            var said = new List<string>(); string got = Rows(idx, ext, byKey, said);
+            t.Check(what, got == want && (words is null || said.Any(s => s.Contains(words))), (got == "" ? "no row" : got) + " | " + string.Join(" ", said));
+        }
+        const string Gone = "C1 gone: Skyrim.esm x Port.esp";
+        Case("W1 control: Port turns C1's water off", Gone, "Port.esp turns off the cell's water.", Sky(), Port());
+        Case("W1 a later plugin that copies the change is not blamed", Gone, null, Sky(), Port(), Port("Fwd.esp", MP));
+        Case("W2 Occlusion.esp copying the loss does not hide it: Port is named", Gone, null, Sky(), Port(), Port("Occlusion.esp", MP));
+        Case("W2 Occlusion.esp making the loss itself is named", "C1 gone: Skyrim.esm x Occlusion.esp", null, Sky(), Port("Occlusion.esp"));
+        var wm = Port(); wm.Waters.Add(new Water(O.SeaWater, SkyrimRelease.SkyrimSE) { EditorID = "Sea" });
+        Case("W3 a mod that also edits a water type gets no pass", Gone, null, Sky(), wm);
+        var many = Mod("Skyrim.esm", Array.Empty<string>(), Enumerable.Range(0, 12).Select(x => O.Cell(x, ground: Bed)).ToArray());
+        var own = new FormKey(ModKey.FromNameAndExtension("Port.esp"), 0x801);
+        var big = Mod("Port.esp", M0, Enumerable.Range(0, 12).Select(x => O.Cell(x, water: x != 1, type: own)).ToArray()); big.Waters.Add(new Water(own, SkyrimRelease.SkyrimSE));
+        Case("W3 nor does one with its own water on more than ten cells", Gone, null, many, big);
+        SkyrimMod Retype() => Mod("WaterMod.esp", M0, Enumerable.Range(0, 3).Select(x => O.Cell(x, type: O.SeaWater)).ToArray());
+        Case("W4 a plugin that puts Skyrim's water back in the middle of a water mod's is named on both borders",
+             "C0|C1 seam: WaterMod.esp x Old.esp; C1|C2 seam: WaterMod.esp x Old.esp", "different water types", Sky(), Retype(), Mod("Old.esp", M0, O.Cell(1)));
+        {
+            var (idx, _, byKey) = Judge(O.Write(t.Root, "putback", Sky(), Retype(), Mod("Old.esp", M0, O.Cell(1))));
+            t.Check("W4 and its cell reads as reverted, not as unchanged", byKey[O.C(1)].Verdict == WaterVerdict.Reverted, $"{byKey[O.C(1)].Verdict} by {idx.PluginName(byKey[O.C(1)].Changer)}");
+        }
+        Case("W5 water turned off on both sides is two losses and no border seam", "C0 gone: Skyrim.esm x Port.esp; C1 gone: Skyrim.esm x Port.esp", null,
+             Sky(), Mod("Port.esp", M0, O.Cell(0, water: false), O.Cell(1, water: false)));
+        Case("W6 a different water type 14,000 u under the ground is no seam", "", null, Sky(Shore), Mod("ModA.esp", M0, O.Cell(1, type: O.SeaWater)));
+        Case("W6 control: the same change where the water shows is one on each side", "C0|C1 seam: Skyrim.esm x ModA.esp; C1|C2 seam: Skyrim.esm x ModA.esp", null, Sky(), Mod("ModA.esp", M0, O.Cell(1, type: O.SeaWater)));
+        Case("W9 ground raised over unchanged water", "C1 gone: Skyrim.esm x ModA.esp", "raises the ground above the water", Sky(), Mod("ModA.esp", M0, O.Cell(1, ground: Shore)));
+        Case("W9 ground raised, still under the water: no row", "", null, Sky(), Mod("ModA.esp", M0, O.Cell(1, ground: O.Ground(-14100))));
+        SkyrimMod Defer() => Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: Bed), O.Cell(1, height: float.MaxValue, ground: Bed));
+        Case("W10 a mod that raises the worldspace's default height is named, not Skyrim on both sides", "C0|C1 seam: Skyrim.esm x ModA.esp", "-14000 on one side and -13500",
+             Defer(), O.Plugin("ModA.esp", M0, -13500f));
+        Case("W10 a mod that lowers it under the ground", "C1 gone: Skyrim.esm x ModA.esp; C0|C1 seam: Skyrim.esm x ModA.esp", "worldspace's default water height from -14000 to -16000", Defer(), O.Plugin("ModA.esp", M0, -16000f));
+        Case("XCLW -2,147,483,648 with the water flag on is missing water", "C1 gone: Skyrim.esm x ModA.esp", "reads as no water", Sky(), Mod("ModA.esp", M0, O.Cell(1, height: O.NoSurface)));
+        // Codex: the ground at -15,000 and the water at -14,000. At -14,500 it still shows (a seam); at -16,000 it is gone.
+        foreach (var name in new[] { "ModA.esp", "CC Harbour Fix.esp" })
+        {
+            Case($"CC {name} lowering C1's water to -16,000", $"C1 gone: Skyrim.esm x {name}; C0|C1 seam: Skyrim.esm x {name}; C1|C2 seam: Skyrim.esm x {name}", null, Sky(), Mod(name, M0, O.Cell(1, height: -16000f)));
+            Case($"CC {name} lowering it to -14,500", $"C0|C1 seam: Skyrim.esm x {name}; C1|C2 seam: Skyrim.esm x {name}", null, Sky(), Mod(name, M0, O.Cell(1, height: -14500f)));
+        }
+        Case("CC a published Creation Club plugin is the base game: no row", "", null, Sky(), Mod("ccBGSSSE001-Fish.esm", M0, O.Cell(1, height: -16000f)));
+    }
+
+    /// <summary>W7: cells and borders that cannot be measured are counted by reason and never called missing or clear.</summary>
+    static void Gaps(ProbeSelfTest t)
+    {
+        string Count(string name, params SkyrimMod[] mods)
+        {
+            var (idx, ext, byKey) = Judge(O.Write(t.Root, name, mods)); var pass = WaterFindings.Seams(ext, idx, byKey, Eps);
+            return $"rows {Rows(idx, ext, byKey)}; borders {pass.Judged}, not judged {string.Join(" ", pass.Unjudged.Select(u => $"{u.Key} {u.Value}"))}; cells {string.Join(" ", ext.Where(r => r.Cell.HasGrid).Select(r => r.Physical))}";
+        }
+        string got = Count("gap-height", O.Plugin("Skyrim.esm", Array.Empty<string>(), null, O.Cell(0, ground: Bed), O.Cell(1, height: float.MaxValue, ground: Bed)));
+        t.Check("W7 a cell whose default height no record states: not missing, and its border is counted as not judged",
+                got == "rows ; borders 0, not judged NoWaterHeight 1; cells Gone Unmeasured", got);
+        got = Count("gap-ground", Sky(), Mod("ModA.esp", M0, O.Cell(1, type: O.SeaWater, ground: O.Unreadable)));
+        // C1's own ground cannot be read, but the water shows over C0's and C2's, so both borders are still judged.
+        t.Check("W7 unreadable ground on one side of a border that shows on the other is still a seam; the cell is unmeasured",
+                got == "rows C0|C1 seam: Skyrim.esm x ModA.esp; C1|C2 seam: Skyrim.esm x ModA.esp; borders 2, not judged ; cells Gone Unmeasured Gone", got);
+        got = Count("gap-both", Sky(Shore), Mod("ModA.esp", M0, O.Cell(1, type: O.SeaWater, ground: O.Unreadable)));
+        t.Check("W7 with the other side under the ground, both borders are counted as not judged",
+                got == "rows ; borders 0, not judged NoReadableGround 2; cells Gone Unmeasured Gone", got);
+        var twin = O.Cell(3, ground: Bed); twin.Grid!.Point = new P2Int(1, 0);
+        got = Count("gap-twin", Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: Bed), O.Cell(1, ground: Bed), O.Cell(2, ground: Bed), twin));
+        t.Check("W7 two records on one grid square: its two borders are each counted once", got.Contains("borders 0, not judged DuplicateCell 2"), got);
+    }
+
+    /// <summary>W8: water that cannot be measured under the changed order credits nothing as repaired.</summary>
+    static void UnreadIsNotRepaired(ProbeSelfTest t)
+    {
+        List<Conflict> Emit((CellBoundaryIndex Idx, List<Row> Ext, Dictionary<FormKey, Row> ByKey) w)
+        {
+            var l = WaterFindings.Missing(w.Ext).Select(r => new Conflict("WATER-MISSING", "a", "b", "", new List<ConflictRecord> { new(r.Cell.Key.ToString(), "cell", null, r.Physical) })).ToList();
+            foreach (var s in WaterFindings.SeamRows(WaterFindings.Seams(w.Ext, w.Idx, w.ByKey, Eps).Rows))
+            {
+                var (a, o) = WaterFindings.Attribute(s);
+                l.Add(new Conflict("WATER-SEAM", "a", "b", "", new List<ConflictRecord> { new(a.Cell.Key.ToString(), "cell", null, s.Physical) }, new List<ConflictRecord> { new(o.Cell.Key.ToString(), "cell", null) }));
+            }
+            return l;
+        }
+        int n = 0;
+        void Case(string what, string want, SkyrimMod[] before, params SkyrimMod[] later)
+        {
+            var file = new ConflictFile("waterprobe", "test", "now", Emit(Judge(O.Write(t.Root, $"credit{n}-base", before))));
+            var w = Judge(O.Write(t.Root, $"credit{n++}-changed", before.Concat(later).ToArray()));
+            var credit = DifferentialRows.Credit(file, file with { Conflicts = Emit(w), Predicates = WaterFindings.Predicates(file.Conflicts, w.ByKey, Eps, k => k ?? "default") });
+            string got = string.Join(" ", credit.Before.Keys.Select(k => credit.Outcome[k]).Distinct());
+            t.Check(what, got == want, got + ": " + string.Join(" ", credit.Predicates.Values.Select(p => p.Detail)));
+        }
+        var lost = new[] { Sky(), Port() };
+        Case("W8 control: a patch that puts the water back is credited as a repair", "Repaired", lost, Mod("Fix.esp", MP, O.Cell(1)));
+        Case("W8 the patch under a winner whose landscape cannot be read: unmeasured", "Unmeasured", lost, Mod("Fix.esp", MP, O.Cell(1, ground: O.Unreadable)));
+        Case("W8 the patch under a winner that declares no ground: unmeasured", "Unmeasured", lost, Mod("Fix.esp", MP, O.Cell(1, ground: O.Land)));
+        Case("W8 Occlusion.esp copying the loss: the row still stands", "Unchanged", lost, Port("Occlusion.esp", MP));
+        var buried = new[] { Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: Bed), O.Cell(1, ground: Bed)), Mod("ModA.esp", M0, O.Cell(1, type: O.SeaWater)) };
+        Case("W8 a seam whose ground can no longer be read on either side: unmeasured", "Unmeasured", buried,
+             Mod("Broken.esp", new[] { "Skyrim.esm", "ModA.esp" }, O.Cell(0, ground: O.Unreadable), O.Cell(1, type: O.SeaWater, ground: O.Unreadable)));
+    }
 
     /// <summary>A CELL override flagged partial form (0x4000) by a plugin that does not define the cell does not win, and
     /// its water is not read: the winner is the latest unflagged copy. Measured on SkyrimSE 1.7.104 (2026-11-30,
@@ -280,7 +403,7 @@ static class WaterSelfTest
             using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], SkyrimRelease.SkyrimSE);
             idx.Ingest(p, mod, true);
         }
-        PluginKind Kind(int p) => idx.KindOf(p, 10);
+        PluginKind Kind(int p) => idx.KindOf(p);
         var dupGrid = new HashSet<(FormKey, int, int)>(idx.DuplicateGridPoints().Select(d => d.Grid));
         var rows = new List<Row>();
         foreach (var c in idx.Cells.Values)

@@ -1499,8 +1499,9 @@ public static partial class DetectorModel
 
     /// <summary>What the caller knows about one cell before the verdict. <paramref name="Truth"/> is the last
     /// Bethesda-or-USSEP tuple (or the definer's, when no such plugin ever stated the cell — <paramref name="AuthorTruth"/>);
-    /// <paramref name="First"/> the earliest contributor's; <paramref name="WaterModTruth"/> the last water-mod
-    /// contributor's, when one exists; <paramref name="Winner"/> the load-order winner's.</summary>
+    /// <paramref name="First"/> the earliest contributor's; <paramref name="Winner"/> the load-order winner's;
+    /// <paramref name="WinnerKind"/> who last CHANGED the water (never a later plugin that copied it);
+    /// <paramref name="PutBack"/>: a plugin after the truth changed the water, so a winner equal to the truth undid it.</summary>
     // ---- world state (roadmap 4.11): a row's standing across a switch flip ------------------------------------
 
     /// <summary>The state-differential decision (frozen 2026-09-04, handoff 2026-09-20 Part C). A detector row is
@@ -1531,24 +1532,22 @@ public static partial class DetectorModel
          : otherIsVanilla ? StatePopulation.ModSetOverVanilla
          : StatePopulation.ModOnMod;
 
-    public readonly record struct WaterFacts(WaterTuple Truth, WaterTuple First, WaterTuple? WaterModTruth, WaterTuple Winner,
-                                             PluginKind WinnerKind, bool AuthorTruth, bool DuplicateGridPoint);
+    public readonly record struct WaterFacts(WaterTuple Truth, WaterTuple First, WaterTuple Winner,
+                                             PluginKind WinnerKind, bool AuthorTruth, bool DuplicateGridPoint, bool PutBack = false);
 
     /// <summary>The verdict, winner against truth, first clause that applies.</summary>
     public static (WaterVerdict Verdict, WaterBlocker Reason, string Why) ClassifyWater(WaterFacts f)
     {
         if (f.DuplicateGridPoint)
             return (WaterVerdict.Unjudgeable, WaterBlocker.DuplicateCell, "more than one CELL record at this grid point — which the engine reads is not known from the records");
-        if (f.WinnerKind == PluginKind.Generated)
-            return (WaterVerdict.Unjudgeable, WaterBlocker.GeneratedWinner, "the winner is a generated plugin; its tuple is whatever its tool was run against");
         var dt = WaterDiff(f.Winner, f.Truth);
+        if (dt.Count == 0 && f.PutBack)
+            return (WaterVerdict.Reverted, WaterBlocker.None, "the base game's water put back over an earlier mod's change");
         if (dt.Count == 0) return (WaterVerdict.Forwarded, WaterBlocker.None, f.AuthorTruth ? "equals the definer's tuple" : "equals the truth tuple");
         // No water in either arm: the other fields are dormant (the CK re-saves an interior's height as 0 where the
         // sentinel stood, a link nobody reads), and calling that Dropped would name a surface that never existed.
         if (!f.Truth.HasWater && !f.Winner.HasWater)
             return (WaterVerdict.Inert, WaterBlocker.None, $"no water in either arm; the dormant fields differ in {string.Join(", ", dt)}");
-        if (f.WaterModTruth is { } wm && WaterDiff(f.Winner, wm).Count == 0)
-            return (WaterVerdict.Forwarded, WaterBlocker.None, "equals the water mod's tuple (the second truth)");
         if (WaterDiff(f.Winner, f.First).Count == 0)
             return (WaterVerdict.Reverted, WaterBlocker.None, $"equals the earliest contributor's tuple; differs from the truth in {string.Join(", ", dt)}");
         bool hasCleared = f.Truth.HasWater && !f.Winner.HasWater;
@@ -1579,7 +1578,6 @@ public static partial class DetectorModel
     {
         PluginKind.Bethesda => WaterPopulation.BethesdaFloor,
         PluginKind.Ussep => WaterPopulation.Ussep,
-        PluginKind.WaterMod => WaterPopulation.WaterMod,
         _ => WaterPopulation.Other,
     };
 
@@ -1594,47 +1592,39 @@ public static partial class DetectorModel
         => a.Has && b.Has && a.Z is { } za && b.Z is { } zb && MathF.Abs(za - zb) <= eps
            && string.Equals(a.Water ?? "", b.Water ?? "", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The seam rule over a pair, truth arm against winner arm.</summary>
-    public static (WaterSeamVerdict Verdict, string Why) WaterSeam(ResolvedWater aTruth, ResolvedWater bTruth,
-                                                                   ResolvedWater aWin, ResolvedWater bWin,
-                                                                   WaterVerdict aVerdict, WaterVerdict bVerdict, float eps)
+    /// <summary>How two neighbouring surfaces meet at their shared edge. <paramref name="aShows"/> / <paramref name="bShows"/>:
+    /// whether that side's surface is above its own ground anywhere along the edge (null = no readable ground to measure).</summary>
+    public static WaterBorder Border(ResolvedWater a, ResolvedWater b, bool? aShows, bool? bShows, float eps)
     {
-        if (!aWin.Has && !bWin.Has && !aTruth.Has && !bTruth.Has) return (WaterSeamVerdict.None, "neither side has water in either arm");
-        bool tj = WaterJoined(aTruth, bTruth, eps), wj = WaterJoined(aWin, bWin, eps);
-        if (tj && wj) return (WaterSeamVerdict.None, "joined in both arms");
-        if (!tj && !wj)
-        {
-            // Bethesda ships this pair apart. Whether the winner's disagreement is the same one is stated.
-            return (WaterSeamVerdict.Inherited, $"apart in both arms (truth {Describe(aTruth)} | {Describe(bTruth)}; winner {Describe(aWin)} | {Describe(bWin)})");
-        }
-        if (!tj && wj) return (WaterSeamVerdict.Joined, $"apart under the truth ({Describe(aTruth)} | {Describe(bTruth)}), joined under the winner ({Describe(aWin)})");
-        // truth joined, winner not
-        string attr = aVerdict != WaterVerdict.Forwarded && bVerdict != WaterVerdict.Forwarded ? "both sides"
-                    : aVerdict != WaterVerdict.Forwarded ? "side A"
-                    : bVerdict != WaterVerdict.Forwarded ? "side B" : "the worldspace record (both cells forward)";
-        return (WaterSeamVerdict.Seam, $"joined under the truth ({Describe(aTruth)}), apart under the winner ({Describe(aWin)} | {Describe(bWin)}) — attributed to {attr}");
-
-        static string Describe(ResolvedWater r) => !r.Has ? "no water" : $"{r.Water ?? "(no WATR)"} z {(r.Z is { } z ? z.ToString("0.#") : "?")}";
+        if (!a.Has || !b.Has) return WaterBorder.Dry;
+        bool sameType = string.Equals(a.Water ?? "", b.Water ?? "", StringComparison.OrdinalIgnoreCase);
+        // Two neighbours that both defer to one unknown worldspace default stand at the same height, whatever it is.
+        if (a.Z is null && b.Z is null && sameType) return WaterBorder.Joined;
+        if (a.Z is null || b.Z is null) return WaterBorder.NoHeight;
+        if (WaterJoined(a, b, eps)) return WaterBorder.Joined;
+        if (aShows == true || bShows == true) return WaterBorder.Apart;
+        return aShows is null || bShows is null ? WaterBorder.NoGround : WaterBorder.Buried;
     }
 
-    /// <summary>The missing-water candidate rule. <paramref name="truthVisible"/> / <paramref name="winnerVisible"/> are the
-    /// share of the cell's LAND vertices that lie BELOW the resolved surface under each arm (null = no LAND to measure
-    /// against). A surface under the ground everywhere is invisible, which is what a player calls "no water".</summary>
-    public static (bool Candidate, PhysicalState Physical, string Why) MissingWater(WaterVerdict verdict, bool truthHas, float? truthVisible,
-                                                                                    bool winnerHas, float? winnerVisible, float minShare)
+    /// <summary>The seam rule over a pair: the base game's border against the winner's.</summary>
+    public static WaterSeamVerdict WaterSeam(WaterBorder truth, WaterBorder winner) => winner switch
     {
-        if (verdict == WaterVerdict.Forwarded) return (false, PhysicalState.Gone, "the winner forwards the truth");
-        if (verdict == WaterVerdict.Unjudgeable) return (false, PhysicalState.Unmeasured, "unjudgeable cell");
-        if (!truthHas) return (false, PhysicalState.Gone, "the truth has no water here — nothing to lose");
-        if (truthVisible is { } tv && tv < minShare)
-            return (false, PhysicalState.Gone, $"the truth's own surface is under the ground ({tv:P0} of the cell below it) — the same-defect control, never a candidate");
-        if (!winnerHas) return (true, PhysicalState.Holds, "the winner has no water at all where the truth's surface showed");
-        if (truthVisible is null) return (false, PhysicalState.Unmeasured, "no LAND to measure the surface against");
-        if (winnerVisible is null) return (false, PhysicalState.Unmeasured, "no LAND under the winner to measure the surface against");
-        if (winnerVisible.Value < minShare)
-            return (true, PhysicalState.Holds, $"the winner's surface stands above the LAND over {winnerVisible:P0} of the cell (truth {truthVisible:P0}; the floor is {minShare:P0})");
-        return (false, PhysicalState.Gone, $"the winner's surface still shows over {winnerVisible:P0} of the cell (truth {truthVisible:P0})");
-    }
+        WaterBorder.NoHeight or WaterBorder.NoGround => WaterSeamVerdict.Unmeasured,
+        WaterBorder.Apart => truth == WaterBorder.Apart ? WaterSeamVerdict.Inherited : WaterSeamVerdict.Seam,
+        WaterBorder.Joined when truth == WaterBorder.Apart => WaterSeamVerdict.Joined,
+        _ => WaterSeamVerdict.None,
+    };
+
+    /// <summary>A border's physical half under one order.</summary>
+    public static PhysicalState BorderState(WaterBorder b) => b switch
+    {
+        WaterBorder.Apart => PhysicalState.Holds,
+        WaterBorder.NoHeight or WaterBorder.NoGround => PhysicalState.Unmeasured,
+        _ => PhysicalState.Gone,
+    };
+
+    /// <summary>The share of a cell its water shows over: 0 with no water, null when the height or the ground is not known.</summary>
+    public static float? WaterShown(ResolvedWater w, float? below) => !w.Has ? 0f : w.Z is null ? null : below;
 
     // -----------------------------------------------------------------------------------
     // LANDSCAPE SEAMS (roadmap 4.9, Part B — 2026-09-04). The engine draws each cell's LAND on its own;
@@ -1656,26 +1646,22 @@ public static partial class DetectorModel
         return (max, over);
     }
 
-    /// <summary>The three deltas of a pair under the LATER winner's view. <paramref name="WinDelta"/>: the two winners.
-    /// <paramref name="ViewDelta"/>: later's own cell against the other side as later saw it (the last snap by later or a
-    /// plugin in its master closure). <paramref name="PrevDelta"/>: the two sides as later's masters left them, before
-    /// later's own edit — null when later defined the cell or its masters never stated the other. <paramref name="OtherSeen"/>:
-    /// the other side's winner is later or in later's closure (then ViewDelta == WinDelta by construction).</summary>
+    /// <summary>A pair's shared edge at the points where a mod's step stands, in u. <paramref name="WinDelta"/>: as the order
+    /// leaves it. <paramref name="ViewDelta"/>: the ground of the plugin that made the step against the other side as that plugin
+    /// could see it. <paramref name="PrevDelta"/>: both sides just before that plugin in the load order; null when one side had no
+    /// ground yet. <paramref name="OtherSeen"/>: the other side's winner is that plugin or one of its masters.</summary>
     public readonly record struct LandSeamFacts(float WinDelta, float ViewDelta, float? PrevDelta, bool OtherSeen, bool Judged = true);
 
     public static (LandSeamVerdict Verdict, SeamOrigin? Origin, SeamSight? Sight, string Why) LandSeam(LandSeamFacts f, float eps)
     {
-        if (!f.Judged) return (LandSeamVerdict.Unjudgeable, null, null, "a side's heightmap could not be decoded");
-        if (f.WinDelta <= eps) return (LandSeamVerdict.None, null, null, $"the winners agree within {eps:0.#} u (Δ {f.WinDelta:0.#})");
-        if (f.ViewDelta <= eps)
-            return (LandSeamVerdict.Seam, SeamOrigin.Introduced, SeamSight.Blind,
-                    $"each side matches what it saw (Δ {f.ViewDelta:0.#} under the later plugin's view); together they differ by {f.WinDelta:0.#} u"
-                    + (f.OtherSeen ? " — yet the other side's winner is in its closure (a view/winner disagreement the caller should count)" : ""));
-        if (f.PrevDelta is { } pd && pd > eps)
-            return (LandSeamVerdict.Seam, SeamOrigin.Inherited, SeamSight.Seen,
-                    $"the seam pre-dates the later plugin's edit (Δ {pd:0.#} before it, {f.ViewDelta:0.#} under its view, {f.WinDelta:0.#} now)");
-        return (LandSeamVerdict.Seam, SeamOrigin.Introduced, SeamSight.Seen,
-                $"the later plugin broke a matching edge it could see (Δ {(f.PrevDelta is { } p ? p.ToString("0.#") + " before it" : "n/a: its masters state no LAND on its side, so the LAND is new here")}, {f.ViewDelta:0.#} under its view, {f.WinDelta:0.#} now)");
+        if (!f.Judged) return (LandSeamVerdict.Unjudgeable, null, null, "The ground on one side could not be read.");
+        if (f.WinDelta <= eps) return (LandSeamVerdict.None, null, null, $"The two edges meet within {eps:0.#} units.");
+        var origin = f.PrevDelta is { } pd && pd > eps ? SeamOrigin.Worsened : SeamOrigin.Introduced;
+        var sight = f.ViewDelta <= eps ? SeamSight.Blind : SeamSight.Seen;
+        string before = f.PrevDelta is not { } p ? "There was no ground on one side before it."
+                      : origin == SeamOrigin.Worsened ? $"The step there was {p:0} units before it." : "The edges met there before it.";
+        string view = sight == SeamSight.Blind ? " Its own ground matches the neighbouring cell it was built against." : "";
+        return (LandSeamVerdict.Seam, origin, sight, before + view);
     }
 
     /// <summary>Rule 12's split for a pair: who the later winner is.</summary>
@@ -1795,9 +1781,8 @@ public static partial class DetectorModel
 }
 
 /// <summary>Who a plugin is, for the truth rule. Bethesda and USSEP are filenames; Generated is the fixed filenames
-/// the retired <c>tool-output-awareness</c> skill listed; WaterMod is a rule over the plugin's records (see CellBoundaryIndex); Other is
-/// everything else.</summary>
-public enum PluginKind { Bethesda, Ussep, Generated, WaterMod, Other }
+/// the retired <c>tool-output-awareness</c> skill listed; Other is everything else.</summary>
+public enum PluginKind { Bethesda, Ussep, Generated, Other }
 
 /// <summary>How a CELL.WaterHeight value reads (viewprobe's RealHeight rule with the sentinels named).</summary>
 public enum WaterHeightKind { Real, Unset, UnsignedWrapped, NegativeWrapped, OtherSentinel }
@@ -1806,15 +1791,22 @@ public enum WaterHeightKind { Real, Unset, UnsignedWrapped, NegativeWrapped, Oth
 /// difference outside the named clauses (a real height moved, a velocity or path changed, water added where the truth
 /// had none).</summary>
 public enum WaterVerdict { Forwarded, Inert, Reverted, Dropped, Retyped, Altered, Unjudgeable }
-public enum WaterBlocker { None, DuplicateCell, GeneratedWinner, UnreadablePlugin }
-public enum WaterPopulation { BethesdaFloor, Ussep, WaterMod, Other }
+public enum WaterBlocker { None, DuplicateCell, UnreadablePlugin }
+public enum WaterPopulation { BethesdaFloor, Ussep, Other }
 
-/// <summary>Per edge-adjacent pair. Seam: joined under the truth, apart under the winner. Inherited: apart in both
-/// (Bethesda ships it). Joined: apart under the truth, joined under the winner (a fixer's shape).</summary>
-public enum WaterSeamVerdict { None, Seam, Inherited, Joined }
+/// <summary>How the water of two neighbouring cells meets at their shared edge, in one state of the load order. Dry: a side
+/// has no water, so there is nothing to meet. Apart: two different surfaces, and at least one shows above the ground at the
+/// edge. Buried: two different surfaces, both under the ground there. NoHeight / NoGround: it could not be measured.</summary>
+public enum WaterBorder { Dry, Joined, Apart, Buried, NoHeight, NoGround }
+
+/// <summary>Per edge-adjacent pair. Seam: a visible mismatch the base game does not have. Inherited: visible in both (Bethesda
+/// ships it). Joined: visible under the truth, joined under the winner (a fixer's shape). Unmeasured: the winner's border
+/// could not be measured.</summary>
+public enum WaterSeamVerdict { None, Seam, Inherited, Joined, Unmeasured }
 
 public enum LandSeamVerdict { None, Seam, Unjudgeable }
-public enum SeamOrigin { Introduced, Inherited }
+/// <summary>Introduced: the edges met before the plugin that made the step. Worsened: they already differed, and it widened the gap.</summary>
+public enum SeamOrigin { Introduced, Worsened }
 /// <summary>Blind: under the later plugin's own view the edge matched — the seam exists only in the combination.</summary>
 public enum SeamSight { Seen, Blind }
 
