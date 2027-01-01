@@ -81,6 +81,19 @@ static partial class MotionProof
             var r = PrimitiveSolidity.Decide(new PrimitiveFacts("0FF495:Skyrim.esm", "AcousticSpace", null, "Box", new Vector3(500, 500, 400), new Vec3(0, 0, 0), new Vec3(0, 0, 0)), PrimitiveSolidity.Read(tableJson), "REFUSAL");
             return (r.Status == "no_geometry" && (r.Reason ?? "").Contains("Q2"), $"{r.Status} {r.Reason}");
         });
+        // PS2b: the two acoustic spaces measured by their own record: live and without a layer only, with or without a stated type.
+        // Rejects an exact-base lookup that skips the deleted flag or reads a layer named None as no layer.
+        foreach (var acoustic in new[] { "02B961:Skyrim.esm", "0FF495:Skyrim.esm" })
+            foreach (var type in new[] { "AcousticSpace", null })
+                Case(check, $"part3b K-PS2b: {acoustic}, type {type ?? "not read"}: decided live, refused deleted, on a layer named None and on an unread one", () =>
+                {
+                    var t = PrimitiveSolidity.Read($$"""[{"kind":"base","value":"{{acoustic}}","layer":"none","verdict":"not_solid","stops":[],"evidence":"Q2"}]""");
+                    var live = new PrimitiveFacts(acoustic, type, null, "Box", new Vector3(500, 500, 400), new Vec3(0, 0, 0), new Vec3(0, 0, 0));
+                    var layers = CollisionLayerTable.Of(Array.Empty<Mutagen.Bethesda.Skyrim.ISkyrimModGetter>());
+                    var got = string.Join(" ", new[] { live, live with { BaseDeleted = true }, live with { LayerName = "None" } }.Select(f => PrimitiveSolidity.Decide(f, t, "REFUSAL").Status)
+                        .Append(PrimitiveSolidity.ForPlacement(live, 1f, 99, layers, t, out _).Status));
+                    return (got == "no_geometry refused refused refused", got);
+                });
         // PS3: a base and type with no entry: refused, the caller's refusal kept and the gap named. Rejects a default verdict.
         Case(check, "part3b K-PS3: an unmeasured base refuses with the caller's text and 'no measurement'", () =>
         {
