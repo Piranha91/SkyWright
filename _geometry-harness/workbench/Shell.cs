@@ -311,7 +311,7 @@ internal static class Shell
         var unknown = NotCompared();
         if (unknown.Count == 0) return;
         var said = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        said.Inlines.Add(new System.Windows.Documents.Run(NotComparedLine(unknown.Count)));
+        said.Inlines.Add(new System.Windows.Documents.Run(NotComparedLine(unknown.Sum(r => r.Light?.Lights ?? 1))));
         said.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(NotComparedWhy(unknown))) { BaselineAlignment = BaselineAlignment.Center });
         ConflictList.Items.Add(new ListBoxItem { Content = said, Foreground = Brushes.DarkGray, Tag = "not compared", Focusable = false });
     }
