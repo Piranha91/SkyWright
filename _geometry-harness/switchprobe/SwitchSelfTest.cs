@@ -56,6 +56,15 @@ static class SwitchSelfTest
         t.Check("PD3-S-B0c the quest's fragment Fragment_0 is stage 10",
                 questFragmentStage.TryGetValue((F.Q, "Fragment_0"), out var st) && st == 10, string.Join(", ", questFragmentStage.Select(kv => $"{kv.Key.Fragment}={kv.Value}")));
 
+        // A later plugin takes Rt's scripts away and deletes Rs; another cannot be opened. The quest's links, in a record of their own, stay.
+        var damaged = Path.Combine(t.Root, "SwDamaged.esp"); File.WriteAllText(damaged, "not a plugin");
+        var longer = w.Order.Append(F.WriteCleared(t.Root, w)).Append(damaged).ToArray();
+        var after = new Dictionary<Mutagen.Bethesda.Plugins.FormKey, List<Binding>>(); var unopened = new List<string>();
+        TriggerMap.Bindings(longer, longer.Select(p => Mutagen.Bethesda.Plugins.ModKey.FromFileName(Path.GetFileName(p))).ToArray(), sx, System.Diagnostics.Stopwatch.StartNew(),
+                            new(), new(), new(), new(), new(), new(), after, unopened);
+        t.Check("PD3-S-B0d a removed script and a deleted reference lose their links, a quest's stay, and the unreadable plugin is named",
+                after.Keys.ToHashSet().SetEquals(new[] { F.M1, F.M2 }) && unopened.SequenceEqual(new[] { "SwDamaged.esp" }), $"{string.Join(", ", after.Keys)}; {string.Join(", ", unopened)}");
+
         // 4b: each bound script through the VFS of the fixture's mod folders (TriggerMap.Decompile).
         foreach (var d in new[] { "overwrite", "data" }) Directory.CreateDirectory(Path.Combine(t.Root, d));
         using var assets = AssetResolver.Build(Path.Combine(t.Root, "overwrite"), w.ModsDir, Path.Combine(t.Root, "data"),

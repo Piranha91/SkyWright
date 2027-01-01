@@ -76,5 +76,6 @@ static class OverlapSelfTest
 
         // M4: where the base's marker flag was read, it decides, at overlap's candidates and the nudge's neighbours (MarkerFlagSelfTest.cs).
         MarkerFlagSelfTest.Run(t);
+        PlacementRuleSelfTest.Run(t);
     });
 }

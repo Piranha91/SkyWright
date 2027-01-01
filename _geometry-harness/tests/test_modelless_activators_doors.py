@@ -90,7 +90,7 @@ FAILURES, PASSED = [], []
 ORDER = ["MaRoom.esm", "MaObjects.esp", "MaMover.esp"]
 OBJECTS = ["A", "N", "B", "M", "D"]          # act-box, act-nc, act-bare, act-model, door-bare (ModellessActivatorFixture)
 STATES = [f"MaSw{o}" for o in OBJECTS] + ["MaSwK", "MaSwG", "MaSwP"]
-EXTRA = ["T", "Q", "R", "H", "E", "F", "I", "O", "Z"]   # ModellessActivatorFixture.Extra
+EXTRA = ["T", "Q", "R", "H", "E", "F", "I", "O", "Z", "N"]   # ModellessActivatorFixture.Extra
 COLLISION_BOX = "00080C:MaRoom.esm"                      # ModellessActivatorFixture.CollisionBox
 TABLE = [{"kind": "base", "value": COLLISION_BOX, "layer": "none", "verdict": "solid", "stops": ["player", "items"], "evidence": "fixture"},
          {"kind": "base", "value": COLLISION_BOX, "layer": "L_NONCOLLIDABLE", "verdict": "not_solid", "stops": [], "evidence": "fixture"}]
@@ -410,6 +410,13 @@ def main() -> int:
             bad = {x: parts("no-" + x)[0].get("NoBox") for x in EXTRA if parts("no-" + x)[0].get("NoBox") != 1}
             assert not bad, f"want NoBox 1 (the switch) in each state: {bad}"
 
+        def c1648():
+            # Rejects: a solid mesh left unjudged for its folder or editor id, or a mesh with no surface counted as judged.
+            unj, aside, c = parts("no-F")
+            assert c.get("Judged") == 1 and not unj.get("EffectVolume"), f"the solid cube was not judged: {c}"
+            unj, aside, c = parts("no-N")
+            assert c.get("Judged") == 0 and sum(unj.values()) - unj.get("NoBox", 0) == 1, f"the empty mesh was not left unjudged: {c}"
+
         for name, fn in [("1640 a layer-stated marker primitive measured not solid is set aside", c1640),
                          ("1641 a marker primitive measured solid gets its box", c1641),
                          ("1642 a scaled marker primitive stays unmeasured", c1642),
@@ -418,7 +425,7 @@ def main() -> int:
                          ("1645 a table entry without evidence refuses the run", c1645),
                          ("1646 a placed NPC is on the actor line, unmeasured with the route off", c1646),
                          ("1647 a decal is set aside as Decal", lambda: named("no-E", "Decal", "aside")),
-                         ("1648 an effects mesh in no role is unjudged as EffectVolume", lambda: named("no-F", "EffectVolume", "unj")),
+                         ("1648 an effects mesh is judged by its surface, and one with no surface is unjudged", c1648),
                          ("1649 an idle marker is unjudged as TypeOutsideRoles", lambda: named("no-I", "TypeOutsideRoles", "unj")),
                          ("1650 an over-cap box in no role is unjudged as OverSizeCap", lambda: named("no-O", "OverSizeCap", "unj")),
                          ("1651 a placed hazard is unjudged as PlacedTrap, not NoBox", lambda: named("no-Z", "PlacedTrap", "unj")),

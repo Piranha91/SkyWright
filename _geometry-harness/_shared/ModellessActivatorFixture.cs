@@ -39,8 +39,9 @@ namespace HarnessShared;
 //                                      marker: what the check cannot judge), arriving with it
 // Cells added for item 30 (each a slab and a switch MaSw<X>, its one object arriving with the switch, see Extra):
 //   T Q R  the CollisionMarker-shaped marker: a Box stating L_NONCOLLIDABLE / a Box at scale 2 / a Sphere (station Q's table)
-//   H E F  a placed NPC / a decal (a placed TextureSet) / a static whose model is under effects\ and whose editor id starts FX (in no role)
+//   H E F  a placed NPC / a decal (a placed TextureSet) / a static whose model is under effects\ and whose editor id starts FX, a solid cube (judged by its shape)
 //   I O Z  an idle marker with 20 u bounds (a type in no role) / one with 6,000 u bounds (over the cap) / a placed hazard
+//   N      like F, but its mesh holds no surface at all (in no role)
 public static class ModellessActivatorFixture
 {
     public const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
@@ -58,9 +59,9 @@ public static class ModellessActivatorFixture
     const int IsMarkerFlag = 0x00800000;
 
     /// <summary>Item 30's cells, by switch letter: the cell, the slab, the switch and the one object. Bases at 0x840+.</summary>
-    public static readonly string[] Extra = { "T", "Q", "R", "H", "E", "F", "I", "O", "Z" };
-    public static readonly FormKey NpcBase = K(0x840), DecalBase = K(0x841), FxStatic = K(0x842), IdleSmall = K(0x843), IdleBig = K(0x844), HazardBase = K(0x845);
-    public const string FxMesh = "effects\\ma\\mist.nif";
+    public static readonly string[] Extra = { "T", "Q", "R", "H", "E", "F", "I", "O", "Z", "N" };
+    public static readonly FormKey NpcBase = K(0x840), DecalBase = K(0x841), FxStatic = K(0x842), IdleSmall = K(0x843), IdleBig = K(0x844), HazardBase = K(0x845), FxEmpty = K(0x846);
+    public const string FxMesh = "effects\\ma\\mist.nif", FxEmptyMesh = "effects\\ma\\empty.nif";
     public static FormKey ExtraSwitch(int j) => KO(0x940u + (uint)j);
     public static FormKey ExtraRef(int j) => KO(0x950u + (uint)j);
 
@@ -98,7 +99,7 @@ public static class ModellessActivatorFixture
             h.EnableParent.Reference.SetTo(parent);
             return h;
         }
-        var r = Ref(key, x switch { "T" or "Q" or "R" => CollisionBox, "E" => DecalBase, "F" => FxStatic, "I" => IdleSmall, "O" => IdleBig, _ => Crate },
+        var r = Ref(key, x switch { "T" or "Q" or "R" => CollisionBox, "E" => DecalBase, "F" => FxStatic, "N" => FxEmpty, "I" => IdleSmall, "O" => IdleBig, _ => Crate },
                     0, 0, 0, null, parent);
         if (x is "T" or "Q" or "R")
             r.Primitive = new PlacedPrimitive { Type = x == "R" ? PlacedPrimitive.TypeEnum.Sphere : PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(40, 40, 40),
@@ -176,6 +177,7 @@ public static class ModellessActivatorFixture
         room.Hazards.Add(new Hazard(HazardBase, Rel) { EditorID = "MaHazard" });
         room.TextureSets.Add(new TextureSet(DecalBase, Rel) { EditorID = "MaDecal", Diffuse = "ma\\decal.dds", ObjectBounds = Box10() });
         room.Statics.Add(new Static(FxStatic, Rel) { EditorID = "FXMaMist", Model = new Model { File = FxMesh }, ObjectBounds = Box10() });
+        room.Statics.Add(new Static(FxEmpty, Rel) { EditorID = "FXMaEmpty", Model = new Model { File = FxEmptyMesh }, ObjectBounds = Box10() });
         room.IdleMarkers.Add(new IdleMarker(IdleSmall, Rel) { EditorID = "MaIdleMarker", ObjectBounds = Box10() });
         room.IdleMarkers.Add(new IdleMarker(IdleBig, Rel) { EditorID = "MaIdleMarkerHuge",
                                                             ObjectBounds = new ObjectBounds { First = new P3Int16(-3000, -3000, -10), Second = new P3Int16(3000, 3000, 10) } });
@@ -237,6 +239,7 @@ public static class ModellessActivatorFixture
         File.WriteAllBytes(Path.Combine(meshes, LeverMesh), Cube(10f));
         Directory.CreateDirectory(Path.Combine(meshes, "effects", "ma"));
         File.WriteAllBytes(Path.Combine(meshes, FxMesh), Cube(10f));
+        File.WriteAllBytes(Path.Combine(meshes, FxEmptyMesh), NifBoxFixture.Save(NifBoxFixture.NewFile()));
         return new Written(paths, mods);
     }
 }

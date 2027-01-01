@@ -110,6 +110,22 @@ public static class SwitchFixture
         return new Written(new[] { mPath, qPath, rPath }, mods);
     }
 
+    /// <summary>One more plugin, SwClean.esp: Rt again with its scripts removed, and Rs deleted.</summary>
+    public static string WriteCleared(string dir, Written w)
+    {
+        using var master = SkyrimMod.CreateFromBinaryOverlay(w.Order[0], Rel);
+        using var refs = SkyrimMod.CreateFromBinaryOverlay(w.Order[2], Rel);
+        var mod = new SkyrimMod(new ModKey("SwClean", ModType.Plugin), Rel);
+        var c = Cell();
+        c.Temporary.Add(Ref(Rt, Thing, 600, "SwScriptedT"));
+        var gone = Ref(Rs, Thing, 500, "SwScriptedS"); gone.IsDeleted = true;
+        c.Temporary.Add(gone);
+        MovedRefFixture.FileInterior(mod, c);
+        var path = Path.Combine(dir, mod.ModKey.FileName.String);
+        mod.BeginWrite.ToPath(path).WithLoadOrder(master, refs).Write();
+        return path;
+    }
+
     // THE COPIED-RULES ADDITION (copied-rules task, 2026-10-15): one more plugin after the three above, written by its own
     // method so their bytes do not change. SwCr.esp (masters SwMaster.esm) places markers M6-M8 in SC1, each the XESP
     // parent of one child, and quest SwCrQ whose aliases Door, Gate7, Gate8 are forced to M6, M7, M8. Its script SwCrScript

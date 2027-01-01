@@ -102,6 +102,18 @@ static class OverlapGeometryProof
         check("overlap NIF: a controlled node is unsupported live pose, never complete static overlap geometry",
               animated.Status == NifRenderGeometryStatus.PartialGeometry && !animated.UsableForOverlap,
               $"{animated.Status}: {animated.Reason}");
+        var door = NifOverlapGeometry.Measure(MotionProof.OpeningDoor(), includeTriangles: true);
+        check("overlap NIF: parts only a clamped Open moves are measured shut, and say so",
+              door is { Status: NifRenderGeometryStatus.Measured, ClosedPose: true, UsableForSurfaceIntersection: true } && door.ModelBounds is { } shut
+              && MathF.Abs(shut.Max.X - 100f) < .01f && MathF.Abs(shut.Max.Y - 1f) < .01f, $"{door.Status}: {door.ModelBounds}; {door.Reason}");
+        foreach (var (what, rig, says) in new[] { ("an Open that starts ajar", MotionProof.OpeningDoor(first: .5f), "starts away"),
+                     ("a controller that runs from load", MotionProof.OpeningDoor(direct: true), "moves from load"),
+                     ("no Open sequence", MotionProof.OpeningDoor(sequence: "Idle"), "no Open animation") })
+        {
+            var left = NifOverlapGeometry.Measure(rig, includeTriangles: true);
+            check("overlap NIF: not measured shut: " + what, left is { Status: NifRenderGeometryStatus.PartialGeometry, ClosedPose: false, UsableForSurfaceIntersection: false }
+                  && left.Reason!.Contains(says), $"{left.Status}: {left.Reason}");
+        }
         var collapsed = NifOverlapGeometry.Measure(RenderFile(nodeScale: 0));
         check("overlap NIF: zero node scale retains bounds as explicit degenerate geometry",
               collapsed.Status == NifRenderGeometryStatus.DegenerateGeometry && collapsed.ModelBounds is not null,

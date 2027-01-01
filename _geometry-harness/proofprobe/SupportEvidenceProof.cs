@@ -119,6 +119,12 @@ static class SupportEvidenceProof
         Check("SE-10 outdoors, 50 u above the ground -> Stranded, and the ground is the nearest thing",
               Row(12) is { Verdict: ContactVerdict.Stranded } && P(12).State == PhysicalState.Holds && ci.LookRound(C(12), win).Nearest == 50f, S(12));
 
+        // the sunk rows' recheck, against the table the item was listed in
+        (PhysicalState State, string Detail) Inside(int n, FormKey? host) => ContactCredit.SunkPredicate(ci, win, C(n), host, 4f, k => k.ToString());
+        Check("SE-14 sunk recheck: measured clear is gone, an unread item or host is not judged, a deleted-by-flag item is gone",
+              Inside(1, T(1)).State == PhysicalState.Gone && Inside(3, T(3)).State == PhysicalState.Unmeasured && Inside(1, C(22)).State == PhysicalState.Unmeasured
+              && Inside(21, T(21)).State == PhysicalState.Gone, $"{Inside(1, T(1))} | {Inside(3, T(3))} | {Inside(1, C(22))} | {Inside(21, T(21))}");
+
         var es = new EmptySpaceSearch(ci, closure, p => p == 0 ? mKey.FileName.String : aKey.FileName.String, (_, _) => true, f => f == mKey.FileName.String, p => p == 0);
         var j20 = es.Judge(C(20), 1); var j21 = es.Judge(C(21), 1);
         Check("SE-11 empty space: a switch that cannot be followed is not judged, and never gone",

@@ -43,6 +43,12 @@ static class ContactSelfTest
               && ContactCredit.Nearest(7.9f, 128f) == "nearest thing now 7.9u" && ContactCredit.Physical(true, null, 0f, eps, "").State == PhysicalState.Holds, "");
         Check("PD-C2 Unknown motion + Stranded: not emitted", !ContactCredit.Emitted(DependentMotion.Unknown, ContactVerdict.Stranded, DependencyPopulation.ModMover), "");
         Check("PD-C2 Fixed + Sunk: not emitted (not the class)", !ContactCredit.Emitted(M, ContactVerdict.Sunk, DependencyPopulation.ModMover), "");
+        bool Sunk(string type, float depth, float authored = 0, bool cross = true, DependencyPopulation pop = DependencyPopulation.ModMover, DependentMotion m = DependentMotion.Movable)
+            => ContactCredit.EmittedSunk(m, ContactVerdict.Sunk, pop, type, depth, authored, eps, cross);
+        Check("PD-C5 a loose item more than eps inside another plugin's object: emitted", Sunk("MiscItem", 5.1f) && Sunk("Light", 9f, m: M), "");
+        Check("PD-C5 at eps, as authored, same plugin, or the Bethesda floor: not emitted", !Sunk("MiscItem", 4f) && !Sunk("MiscItem", 9f, 6f)
+              && !Sunk("MiscItem", 9f, cross: false) && !Sunk("MiscItem", 9f, pop: DependencyPopulation.BethesdaFloor), "");
+        Check("PD-C5 every type the overlap check compares is left to it", OverlapIndex.ComparedTypes.All(x => !Sunk(x, 50f)), "");
         Check("PD-C2 Fixed + ReSupported: not emitted", !ContactCredit.Emitted(M, ContactVerdict.ReSupported, DependencyPopulation.ModMover), "");
         Check("PD-C2 Fixed + Orphaned + BethesdaFloor: withheld", !ContactCredit.Emitted(M, ContactVerdict.Orphaned, DependencyPopulation.BethesdaFloor), "");
         // Pinned as today's behaviour: Program.cs's emit comment says "a mod or USSEP mover", the code emits this population
