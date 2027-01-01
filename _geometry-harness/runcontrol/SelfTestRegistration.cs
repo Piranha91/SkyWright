@@ -3,8 +3,8 @@ using System.Diagnostics;
 namespace RunControl;
 
 /// <summary>The registration and dialogue check (records.registration-and-dialogue, record checks unit 4) through
-/// runcontrol's own parts: the registry row is held (opt-in, its own reason), runs recordprobe through the probe-emit adapter
-/// with the plan's population, and is planned only when named; the real recordprobe writes a conflict file runcontrol reads,
+/// runcontrol's own parts: the registry row is on by default, runs recordprobe through the probe-emit adapter
+/// with the plan's population, and is planned without being named; the real recordprobe writes a conflict file runcontrol reads,
 /// with its one form-list item lost between two mods, and runcontrol's validator accepts it.</summary>
 static class SelfTestRegistration
 {
@@ -22,12 +22,12 @@ static class SelfTestRegistration
 
     public static void Run(Action<string, Func<string?>> Case, Action<string, string> Skip)
     {
-        Case("registration and dialogue: the registry row is held, runs recordprobe as a probe-emit with the population, and is planned only with --opt-in", () =>
+        Case("registration and dialogue: the registry row is on by default, runs recordprobe as a probe-emit with the population, and is planned without --opt-in", () =>
         {
             var reg = Registry.Load(Checkout.Registry);
             if (Registry.CheckById(reg, Id) is not { } check) return $"the registry has no {Id}";
-            if (check.Get("optIn") is not true || check.Get("required") is not false || check.Get("heldWhy") is not string { Length: > 0 })
-                return $"{Id} is not held (optIn true, required false, its own heldWhy)";
+            if (check.Get("optIn") is true || check.Get("required") is not false || check.Get("heldWhy") is not null)
+                return $"{Id} is not on by default as an optional check (no optIn, required false, no heldWhy)";
             var ad = PyValue.Dict(check["adapter"]);
             if (Py.S(ad["kind"]) != "probe-emit" || Py.S(ad["exe"]) != "recordprobe" || Py.S(ad.Get("populationFlag")) != "--population"
                 || !Py.L(ad["args"]).Select(Py.S).SequenceEqual(new[] { "--check", Id }))
@@ -41,8 +41,8 @@ static class SelfTestRegistration
                 var (checks, _, _, _, _) = Plan.FreezeChecks([check], app, arms, "baseline", opted, new PyDict(), null, Checkout.Harness, ["unsupported", "manual"]);
                 return Py.S(checks[0]["status"]);
             }
-            string without = StatusOf(new HashSet<string>()), with = StatusOf(new HashSet<string> { Id });
-            return without == EvalStore.NotOptedIn && with == "planned" ? null : $"without --opt-in {without}, with it {with}";
+            string without = StatusOf(new HashSet<string>());
+            return without == "planned" ? null : $"without --opt-in {without}";
         });
 
         const string emitCase = "registration and dialogue: the real recordprobe writes a conflict file with exactly its one form-list item lost between two mods and its coverage, which the validator accepts";
