@@ -515,10 +515,11 @@ public sealed class CellBoundaryIndex
         if (dup) return (null, PhysicalState.Unmeasured, "Two cell records share this grid square, so which one the game uses is not known.");
         if (now.Shown >= min) return (null, PhysicalState.Gone, $"The water shows over {now.Shown:P0} of the cell.");
         if (now.HeightUnknown) return (null, PhysicalState.Unmeasured, "No record states the height of this cell's water.");
+        // Before "untouched": an unreadable landscape over a cell that had none adds no step, so the cell would read as untouched.
+        if (now.Shown is null && c.LandWinnerUnreadable)
+            return (null, PhysicalState.Unmeasured, "The winning landscape cannot be read, so whether the water shows is not known.");
         if (now.Shown is null && !touched) return (null, PhysicalState.Gone, "No mod changes this cell's water or ground.");
-        if (now.Shown is null)
-            return (null, PhysicalState.Unmeasured, c.LandWinnerUnreadable ? "The winning landscape cannot be read, so whether the water shows is not known."
-                                                  : "There is no landscape here to measure the water against.");
+        if (now.Shown is null) return (null, PhysicalState.Unmeasured, "There is no landscape here to measure the water against.");
         // Water over a cell with no ground to hide it counts as showing when what went is the water itself.
         bool Showed(WaterStep s) => s.Shown is { } v ? v >= min : !now.Water.Has && s.Water.Has && !s.HeightUnknown;
         bool Hidden(WaterStep s) => s.Shown is { } v && v < min;

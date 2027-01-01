@@ -101,6 +101,9 @@ static class WaterFindings
             {
                 void Add(PhysicalState state, string why) => predicates.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, state, why));
                 if (!FormKey.TryFactory(rec.FormKey, out var fk) || !byKey.TryGetValue(fk, out var r)) Add(PhysicalState.Unmeasured, "the cell is not in this order");
+                // An untouched cell with no ground is clean in a scan, but it does not show that water lost elsewhere is back.
+                else if (c.Kind == "WATER-MISSING" && r.J.Steps[^1].Shown is null && r.Physical == PhysicalState.Gone)
+                    Add(PhysicalState.Unmeasured, "There is no landscape here to measure the water against, so whether it shows again is not known.");
                 else if (c.Kind == "WATER-MISSING") Add(r.Physical, r.MissingWhy);
                 else if (c.Kind == "WATER-SEAM" && other is not null && FormKey.TryFactory(other, out var ok) && byKey.TryGetValue(ok, out var o) && EdgeTo(r.Cell, o.Cell) is { } edge)
                 {

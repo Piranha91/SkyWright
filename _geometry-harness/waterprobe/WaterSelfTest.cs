@@ -169,10 +169,11 @@ static class WaterSelfTest
             return l;
         }
         int n = 0;
-        void Case(string what, string want, SkyrimMod[] before, params SkyrimMod[] later)
+        void Case(string what, string want, SkyrimMod[] before, params SkyrimMod[] later) => Swap(what, want, before, before.Concat(later).ToArray());
+        void Swap(string what, string want, SkyrimMod[] before, SkyrimMod[] after)
         {
             var file = new ConflictFile("waterprobe", "test", "now", Emit(Judge(O.Write(t.Root, $"credit{n}-base", before))));
-            var w = Judge(O.Write(t.Root, $"credit{n++}-changed", before.Concat(later).ToArray()));
+            var w = Judge(O.Write(t.Root, $"credit{n++}-changed", after));
             var credit = DifferentialRows.Credit(file, file with { Conflicts = Emit(w), Predicates = WaterFindings.Predicates(file.Conflicts, w.ByKey, Eps, k => k ?? "default") });
             string got = string.Join(" ", credit.Before.Keys.Select(k => credit.Outcome[k]).Distinct());
             t.Check(what, got == want, got + ": " + string.Join(" ", credit.Predicates.Values.Select(p => p.Detail)));
@@ -185,6 +186,21 @@ static class WaterSelfTest
         var buried = new[] { Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(0, ground: Bed), O.Cell(1, ground: Bed)), Mod("ModA.esp", M0, O.Cell(1, type: O.SeaWater)) };
         Case("W8 a seam whose ground can no longer be read on either side: unmeasured", "Unmeasured", buried,
              Mod("Broken.esp", new[] { "Skyrim.esm", "ModA.esp" }, O.Cell(0, ground: O.Unreadable), O.Cell(1, type: O.SeaWater, ground: O.Unreadable)));
+
+        // Codex: Skyrim's water has no landscape under it, Bed.esp adds ground at -15,000 and Port.esp turns the water off.
+        var bare = Mod("Skyrim.esm", Array.Empty<string>(), O.Cell(1)); var bed = Mod("Bed.esp", M0, O.Cell(1, ground: Bed)); var broken = Mod("Broken.esp", M0, O.Cell(1, ground: O.Unreadable));
+        var off = new[] { bare, bed, Port() };
+        var (idx, ext, byKey) = Judge(O.Write(t.Root, "bare-off", off)); string rows = Rows(idx, ext, byKey);
+        t.Check("W8 water over Bed's ground, turned off by Port: one loss", rows == "C1 gone: Skyrim.esm x Port.esp", rows);
+        Swap("W8 without Bed and Port there is no ground to measure: unmeasured", "Unmeasured", off, new[] { bare });
+        Swap("W8 a landscape that cannot be read in their place: unmeasured", "Unmeasured", off, new[] { bare, broken });
+        Swap("W8 control: with Bed alone the water shows again: a repair", "Repaired", off, new[] { bare, bed });
+        foreach (var (what, want, order) in new[] { ("Skyrim's water with no landscape is clean in a scan", PhysicalState.Gone, new[] { bare }),
+                                                    ("the same cell under a landscape that cannot be read is not assessed", PhysicalState.Unmeasured, new[] { bare, broken }) })
+        {
+            var w = Judge(O.Write(t.Root, $"bare-{want}", order)); var r = w.ByKey[O.C(1)];
+            t.Check("W8 " + what, r.Physical == want && Rows(w.Idx, w.Ext, w.ByKey) == "", $"{r.Physical}: {r.MissingWhy}");
+        }
     }
 
     /// <summary>A CELL override flagged partial form (0x4000) by a plugin that does not define the cell does not win, and
