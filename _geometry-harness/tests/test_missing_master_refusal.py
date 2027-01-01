@@ -14,7 +14,7 @@ Cases (numbers 356-358; 350-355 are the reader-level cases in proofprobe's Confi
     356  every probe that reads its order through HarnessOrderCli.Resolve: exit 2, the sentence exactly once, nothing
          written to its working folder. The row count is asserted.
     357  the probes that build the order themselves (Mo2LoadOrder.Build), and switchprobe's --extra-plugin: the same.
-    358  orderprobe refuses before any search; scopeprobe prints one refusal, no walk-failure line, no scope.json.
+    358  scopeprobe prints one refusal, no walk-failure line, no scope.json.
 
 The sentence is `MISSING MASTER - 'Child.esp' masters 'Parent.esp', which this order does not load, ...`. A missing
 Release exe is a FAILURE, never a skip. Exit 0 when every case passes.
@@ -168,12 +168,6 @@ def main() -> int:
                       f"{label}: exit 2, the sentence once, nothing written",
                       f"exit {code}; sentence x{n}; written {files}\n{out[-1200:]}")
 
-        # 358 orderprobe: refused before any search, nothing in its --out.
-        work = tmp / "work" / "358-orderprobe"
-        code, out = run("orderprobe", ["--out", "o"], tmp, "Bad", inst, game, work)
-        check(code == 2 and out.count(SENTENCE) == 1 and not written(work) and "contention" not in out.lower(),
-              "358 orderprobe: a baseline lacking a master is refused before the search (exit 2, sentence once, no output)",
-              f"exit {code}; written {written(work)}\n{out[-1200:]}")
         # 358 scopeprobe: one refusal, REFUSED-prefixed, no walk failure, no scope.json.
         work = tmp / "work" / "358-scopeprobe"
         code, out = run("scopeprobe", ["--target", "Child.esp", "--json", "scope.json"], tmp, "Bad", inst, game, work)

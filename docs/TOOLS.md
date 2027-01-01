@@ -74,6 +74,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does a scene import skip a declared cell whose owning plugin the setup neither loads nor masters?](#tool-_geometry-harness-tests-test_declared_cell_presence.py) — `_geometry-harness/tests/test_declared_cell_presence.py`
 - [Does a scene-capture manifest name the marker rule its candidates were selected under, so a comparison refuses captures made under another rule?](#tool-_geometry-harness-tests-test_scene_manifest_policy.py) — `_geometry-harness/tests/test_scene_manifest_policy.py`
 - [Does a shot in a batch equal the same shot rendered in a fresh process?](#tool-rendertwin) — `rendertwin`
+- [Does a stale MO2 profile load only plugins that switched-on mods provide?](#tool-_geometry-harness-tests-test_stale_profile_order.py) — `_geometry-harness/tests/test_stale_profile_order.py`
 - [Does a vignette's capture camera pass the measured state's camera checks (inside test, the sightlines of the participants that setup places) in every other state it renders, try the next pose of the chain when one fails, refuse naming the state and the object when none passes, and keep its single camera when every state is clear?](#tool-integration-housecarl-tests-test_capture_every_state.py) — `integration/housecarl/tests/test_capture_every_state.py`
 - [Does an evaluation plan run the same way from any working folder?](#tool-_geometry-harness-tests-test_plan_paths.py) — `_geometry-harness/tests/test_plan_paths.py`
 - [Does an exterior camera station stand on navmesh at its own level, eye at that level plus the eye height, while interiors keep one floor?](#tool-integration-housecarl-tests-test_exterior_stations.py) — `integration/housecarl/tests/test_exterior_stations.py`
@@ -334,7 +335,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Is a selection whose only effect is its meshes evaluated in place: do object overlap and placement contact apply when a selected folder's mesh wins for a placed object and differs (with a plugin that places nothing or none), does a mesh-only mod get its new crossings, and is the scope line built from the mesh reach?](#tool-_geometry-harness-tests-test_asset_only_selection.py) — `_geometry-harness/tests/test_asset_only_selection.py`
 - [Is an AI-side evaluation complete, and does its overlay bundle still bind to the app bundle it was made over?](#tool-evalcontrol) — `evalcontrol`
 - [Is each overlap pair of a combined setup new, inherited, changed, absent or unresolved against each source setup?](#tool-overlap-attribution) — `overlap-attribution`
-- [Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?](#tool-_geometry-harness-tests-test_orderprobe_baseline_identity.py) — `_geometry-harness/tests/test_orderprobe_baseline_identity.py`
 - [Is the machine idle enough to launch the game or time a heavy job?](#tool-machineidle) — `machineidle`
 - [Is this evaluation settings file valid?](#tool-evalsettings.validate) — `evalsettings.validate`
 - [Is this flip plan one the live driver can honour?](#tool-switchflip.validate) — `switchflip.validate`
@@ -403,7 +403,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which app record receipts can the evaluation credit on each arm?](#tool-recordbundle) — `recordbundle`
 - [Which arms and load orders does an entry derive?](#tool-runcontrol.arms) — `runcontrol.arms`
 - [Which base-object swaps apply, and how do the parsed rules compare with the game's log?](#tool-bosprobe) — `bosprobe`
-- [Which bounded alternative load orders satisfy the stated constraints?](#tool-orderprobe) — `orderprobe`
 - [Which camera sees this measured surface target without occlusion?](#tool-shotplan.surface) — `shotplan.surface`
 - [Which camera stations cover this cell route?](#tool-viewprobe.stations) — `viewprobe.stations`
 - [Which candidate mods touch record types, placements, edit kinds or asset overrides the shakedown has not yet evaluated?](#tool-modcensus) — `modcensus`
@@ -1377,21 +1376,6 @@ Outputs: Assertion results or generated fixture data for: Does orderpass record 
 Source: [_geometry-harness/tests/test_orderpass.py](../_geometry-harness/tests/test_orderpass.py) — `Known answers for orderpass, the whole-order pass driver, over stand-in programs.`
 
 
-<a id="tool-_geometry-harness-tests-test_orderprobe_baseline_identity.py"></a>
-
-### _geometry-harness/tests/test_orderprobe_baseline_identity.py
-
-**Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?**
-
-Qualify a change to orderprobe's baseline, SyntheticOrder's switched-off layer or the profile reader's dropped-plugin sentence.
-
-Inputs: Release builds of orderprobe, doorprobe and waterprobe; a temporary MO2 layout with a BOS ini and an active plugin only a switched-off mod holds.
-
-Outputs: Assertion results comparing candidates.json's baseline identity with a detector emit's configuration identity.
-
-Source: [_geometry-harness/tests/test_orderprobe_baseline_identity.py](../_geometry-harness/tests/test_orderprobe_baseline_identity.py) — `Known answers: orderprobe's baseline is the configuration a default detector run loads (cases M2-1 to M2-4).`
-
-
 <a id="tool-_geometry-harness-tests-test_ordersweep_memory_route.py"></a>
 
 ### _geometry-harness/tests/test_ordersweep_memory_route.py
@@ -1730,6 +1714,21 @@ Inputs: The Release motionprobe and lightprobe (or HC_SR_HARNESS); proofprobe --
 Outputs: Assertion results for: Do motionprobe sweep and lightprobe outputs name the solid rule their results depend on, and say none when no solid rule applied?
 
 Source: [_geometry-harness/tests/test_solid_rule_named.py](../_geometry-harness/tests/test_solid_rule_named.py) — `motionprobe sweep and lightprobe outputs name the solid rule their results depend on (cases 1960-1967; 1968 retired with lightclash.py).`
+
+
+<a id="tool-_geometry-harness-tests-test_stale_profile_order.py"></a>
+
+### _geometry-harness/tests/test_stale_profile_order.py
+
+**Does a stale MO2 profile load only plugins that switched-on mods provide?**
+
+Qualify a change to SyntheticOrder's switched-off layer or the profile reader's dropped-plugin sentence.
+
+Inputs: Builds of doorprobe and waterprobe; a temporary MO2 layout with a BOS ini and an active plugin only a switched-off mod holds.
+
+Outputs: Assertion results over each program's configuration identity and console text.
+
+Source: [_geometry-harness/tests/test_stale_profile_order.py](../_geometry-harness/tests/test_stale_profile_order.py) — `Known answers: a profile MO2 has not refreshed loads only what switched-on mods provide (cases SP-1 to SP-3).`
 
 
 <a id="tool-_geometry-harness-tests-test_state_field_reuse.py"></a>
@@ -4808,7 +4807,7 @@ Source: [_geometry-harness/missdiag.py](../_geometry-harness/missdiag.py) — `M
 
 Read the folder configuration through SkyWright.Core's owner before resolving an instance or constructing capture inputs.
 
-Inputs: The instance path, optional profile and game, and a built orderprobe or explicitly supplied lookprobe.
+Inputs: The instance path, optional profile and game, and a built scopeprobe or explicitly supplied lookprobe.
 
 Outputs: Resolved folder paths and optional configuration metadata, or a refusal naming what to check.
 
@@ -5387,31 +5386,6 @@ Modifiers (do not select a separate mode):
 - `--pass` — The pass folder orderpass.py wrote.
 - `--profile` — The MO2 profile name.
 - `--reader` — record reader command; defaults to SkyWright's read-only reader
-
-<a id="tool-orderprobe"></a>
-
-### orderprobe
-
-**Which bounded alternative load orders satisfy the stated constraints?**
-
-Explore feasible arrangements after collecting explicit precedence constraints and bounding the search.
-
-Inputs: Bounded plugin set, constraints and comparison policy.
-
-Outputs: Candidate orders satisfying the stated constraints.
-
-Source: [_geometry-harness/orderprobe/Program.cs](../_geometry-harness/orderprobe/Program.cs) — `// ORDERPROBE — bounded, constrained alternatives to the user's load order`
-
-
-Modifiers (do not select a separate mode):
-
-- `--budget` — Set budget for this invocation; consult the linked parser for accepted values.
-- `--game` — Set game for this invocation; consult the linked parser for accepted values.
-- `--instance` — Set instance for this invocation; consult the linked parser for accepted values.
-- `--min-contention` — Set min contention for this invocation; consult the linked parser for accepted values.
-- `--out` — Set out for this invocation; consult the linked parser for accepted values.
-- `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
-- `--rules` — Set rules for this invocation; consult the linked parser for accepted values.
 
 <a id="tool-ordersweep"></a>
 

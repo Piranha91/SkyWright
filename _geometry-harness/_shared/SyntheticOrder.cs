@@ -198,9 +198,9 @@ public static class SyntheticOrder
     /// only when <paramref name="switchedOn"/> holds it (the call's <c>--enable</c> set); every other name it holds is
     /// left out, so an ACTIVE plugin whose only copy sits in a switched-off folder (a profile MO2 has not refreshed) is
     /// dropped here exactly as <see cref="Mo2LoadOrder.Build"/> drops it. Before, it was supplied for every name, so a
-    /// synthetic order and orderprobe's baseline loaded a plugin the default scan does not.</para>
-    /// <para>Public because orderprobe resolves the SAME baseline this builds: a divergent copy of the precedence
-    /// rules there would silently disagree with a synthetic what-if about which file a name means.</para></summary>
+    /// synthetic order loaded a plugin the default scan does not.</para>
+    /// <para>Public so a caller that resolves the same baseline uses this: a divergent copy of the precedence
+    /// rules would silently disagree with a synthetic what-if about which file a name means.</para></summary>
     public static Dictionary<string, string> BuildFilenameMap(
         Mo2Composition comp, string modsDir, string dataDir, string overwriteDir,
         IReadOnlySet<string>? switchedOn = null)

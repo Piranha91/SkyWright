@@ -7,9 +7,9 @@
 
 The question this answers is the roadmap's: WHICH of the examined configurations passes the required
 checks, what would the user change, and what remains unknown. It does not sort a load order and it
-does not search — `orderprobe` does the bounded search and writes one CandidateFile per candidate
-(`candidate-00-baseline.json`, `candidate-01-....json`, ...) plus `candidates.json`, the manifest that
-carries the constraints, the contradictions and the budget outcome. This driver takes that directory
+does not search: the candidates are written by hand or by the caller, one CandidateFile each
+(`candidate-00-baseline.json`, `candidate-01-....json`, ...), with an optional `candidates.json`, a manifest
+that carries the constraints, the contradictions and the budget outcome. This driver takes that directory
 and, for every candidate and every probe named:
 
   1. runs the probe with `--order <candidate>` (the candidate reaches the actual consumer, asset view
@@ -467,8 +467,8 @@ def main() -> int:
     extra = a.probe_args.split() if a.probe_args else []
     baseline, cands = candidate_files(cdir, Path(a.baseline) if a.baseline else None, a.max_candidates)
     manifest = load_manifest(cdir)
-    # Which advice/preference rules each candidate violates or satisfies, from the manifest (orderprobe writes
-    # them per candidate). A hard rule is never here: an order that breaks one is never emitted as a candidate.
+    # Which advice/preference rules each candidate violates or satisfies, from the manifest, when there is
+    # one. A hard rule is never here: an order that breaks one is never emitted as a candidate.
     rules_of = {}
     for mc in manifest.get("Candidates", []) if isinstance(manifest, dict) else []:
         stem = Path(mc.get("File", "")).stem

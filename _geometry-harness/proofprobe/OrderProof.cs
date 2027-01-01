@@ -239,7 +239,7 @@ static class OrderProof
         catch (InvalidDataException ex) { schemaMsg = ex.Message; }
         Check("rules: a future schema is refused rather than read with today's meanings", schemaMsg.Contains("schema"), schemaMsg);
 
-        // The path orderprobe takes when nobody passed --rules. Pinned here rather than left to a literal at the call
+        // The path a search takes when it is given no rules file. Pinned here rather than left to a literal at the call
         // site: without a rules file nothing holds the user's hand-sorted positions, and a run that does not SAY so
         // hands back candidates that move plugins the user meant to stay put.
         var noFile = ParsedRules.NoFile();
@@ -578,7 +578,7 @@ static class OrderProof
         (m.Moved.Equals(x, StringComparison.OrdinalIgnoreCase) && m.Reference.Equals(y, StringComparison.OrdinalIgnoreCase))
      || (m.Moved.Equals(y, StringComparison.OrdinalIgnoreCase) && m.Reference.Equals(x, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The manifest orderprobe writes, built from the same parts, so determinism is proven on the bytes a
+    /// <summary>The manifest a search writes, built from the same parts, so determinism is proven on the bytes a
     /// consumer actually reads rather than on a hash of the search's internals.</summary>
     static string BuildManifest(string root, IReadOnlyList<string> baseline, Dictionary<string, PluginHeader?> headers,
                                 IReadOnlyList<ContentionEdge> edges, ParsedRules parsed)
@@ -592,7 +592,7 @@ static class OrderProof
         var identity = ConfigurationIdentity.Compute("profile:t", plugins, new[] { new ConfigProvider("Data", "data") },
                                                      Array.Empty<ConfigOverlay>(), "load-time", "baseline");
         var manifest = new OrderManifest(
-            ConfigurationIdentity.CurrentSchema, "orderprobe", root, "t", identity, rules.Fixed,
+            ConfigurationIdentity.CurrentSchema, "proofprobe", root, "t", identity, rules.Fixed,
             parsed.Rules.Select(r => new ManifestRule(r.Before, r.After, r.Hardness.ToString().ToLowerInvariant(), r.Origin,
                                                       r.Reason, OrderManifest.Prov(r.Provenance), true)).ToList(),
             parsed.Notes.Concat(rules.Notes).ToList(),

@@ -46,7 +46,11 @@ using Mutagen.Bethesda.Skyrim;
 //
 // usage: scopeprobe --target X.esp [--target Y.esp]... [--target-file FILE] [--order FILE | --enable X.esp | --disable X.esp]
 //                   [--json FILE] [--assets N] [--instance DIR] [--profile NAME] [--game DIR]
+//        scopeprobe --mo2-folders-json INSTANCE [--profile NAME [--game DIR]]
 //
+//   --mo2-folders-json INSTANCE  first argument only: print the instance's configured MO2 folders as JSON (with a
+//                   profile, its mod list; with the game too, its resolved order) and exit, measuring nothing. The
+//                   reader is HarnessTarget.ConfigurationJson; _geometry-harness/mo2folders.py is its caller.
 //   --order/--enable/--disable  the configuration to read the targets in, through HarnessOrderCli — the same three
 //                   sources every other probe takes. A configuration the engine would refuse is REFUSED here too:
 //                   exit 2, the reason printed, and NO scope.json written. A scope file for an order that cannot
@@ -78,6 +82,7 @@ using Mutagen.Bethesda.Skyrim;
 
 // The probe's own output encoding: without it the bytes follow whatever code page the console was left in.
 Console.OutputEncoding = Encoding.UTF8;
+if (HarnessTarget.ConfigurationJson(args, out var foldersExit)) return foldersExit;
 using var __run = RunLog.BeginProcess("scopeprobe", args);
 if (args.Length >= 1 && args[0] == "--self-test") return ScopeSelfTest.Run();
 

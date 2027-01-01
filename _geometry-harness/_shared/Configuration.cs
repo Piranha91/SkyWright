@@ -256,7 +256,7 @@ public sealed record CandidateFile(
     IReadOnlyList<string> Changes,
     IReadOnlyDictionary<string, JsonElement>? Provenance)
 {
-    /// <summary>Provenance whose values are all text, as orderprobe writes it; the file's bytes are those of the text.</summary>
+    /// <summary>Provenance whose values are all text; the file's bytes are those of the text.</summary>
     public static IReadOnlyDictionary<string, JsonElement> TextProvenance(IReadOnlyDictionary<string, string> values)
         => values.ToDictionary(kv => kv.Key, kv => JsonSerializer.SerializeToElement(kv.Value));
 

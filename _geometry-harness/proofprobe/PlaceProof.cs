@@ -187,7 +187,7 @@ static class PlaceProof
         foreach (var mod in new[] { o, a, b, cc, d, e, f, g, h, ii, jj, k, l, nn }) { names.Add(mod.ModKey.FileName.String); paths.Add(Write(mod, mOv)); }
         var baseline = names.ToList();
 
-        // ---- read the order back the way orderprobe does ----------------------------------------------------
+        // ---- read the order back the way a search does ----------------------------------------------------
         var headers = new Dictionary<string, PluginHeader?>(StringComparer.OrdinalIgnoreCase);
         foreach (var n in names) headers[n] = PluginHeader.TryRead(Path.Combine(root, n));
         Check("place/fixture: the fifteen plugins read back with their headers — the master and PlaceO.esm are master-flagged, every override declares the master",
@@ -538,7 +538,7 @@ static class PlaceProof
         (m.Moved.Equals(x, StringComparison.OrdinalIgnoreCase) && m.Reference.Equals(y, StringComparison.OrdinalIgnoreCase))
      || (m.Moved.Equals(y, StringComparison.OrdinalIgnoreCase) && m.Reference.Equals(x, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The manifest orderprobe writes, from the same parts and with the same place fields, so the proof is on
+    /// <summary>The manifest a search writes, from the same parts and with the same place fields, so the proof is on
     /// the bytes a consumer reads.</summary>
     static string Manifest(string root, IReadOnlyList<string> baseline, Dictionary<string, PluginHeader?> headers, SearchReport report)
     {
@@ -549,7 +549,7 @@ static class PlaceProof
         var identity = ConfigurationIdentity.Compute("profile:place", plugins, new[] { new ConfigProvider("Data", "data") },
                                                      Array.Empty<ConfigOverlay>(), "load-time", "baseline");
         var manifest = new OrderManifest(
-            ConfigurationIdentity.CurrentSchema, "orderprobe", root, "place", identity, rules.Fixed,
+            ConfigurationIdentity.CurrentSchema, "proofprobe", root, "place", identity, rules.Fixed,
             Array.Empty<ManifestRule>(), rules.Notes, Array.Empty<ManifestContradiction>(), Array.Empty<ManifestContradiction>(),
             report.Groups.Select(g => new ManifestGroup(g.Key, g.Members, g.Contention,
                 g.Edges.Select(e => $"{e.A} | {e.B} | {e.Kind} | {e.Count}").ToList())).ToList(),

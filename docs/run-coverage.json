@@ -1262,42 +1262,6 @@
       ]
     },
     {
-      "id": "orderprobe",
-      "kind": "csharp-exe",
-      "path": "_geometry-harness/orderprobe/orderprobe.csproj",
-      "adapter": "csharp",
-      "stageSource": "counted",
-      "answers": [
-        "Which bounded alternative load orders satisfy the stated constraints?"
-      ],
-      "useWhen": "Explore feasible arrangements after collecting explicit precedence constraints and bounding the search.",
-      "evidence": [
-        {
-          "path": "_geometry-harness/orderprobe/Program.cs",
-          "anchor": "// ORDERPROBE — bounded, constrained alternatives to the user's load order"
-        }
-      ],
-      "inputs": [
-        "Bounded plugin set, constraints and comparison policy."
-      ],
-      "outputs": [
-        "Candidate orders satisfying the stated constraints."
-      ],
-      "flagCoverage": {
-        "parser": "csharp-args",
-        "path": "_geometry-harness/orderprobe/Program.cs"
-      },
-      "modifiers": {
-        "--budget": "Set budget for this invocation; consult the linked parser for accepted values.",
-        "--game": "Set game for this invocation; consult the linked parser for accepted values.",
-        "--instance": "Set instance for this invocation; consult the linked parser for accepted values.",
-        "--min-contention": "Set min contention for this invocation; consult the linked parser for accepted values.",
-        "--out": "Set out for this invocation; consult the linked parser for accepted values.",
-        "--profile": "Set profile for this invocation; consult the linked parser for accepted values.",
-        "--rules": "Set rules for this invocation; consult the linked parser for accepted values."
-      }
-    },
-    {
       "id": "overlapprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/overlapprobe/overlapprobe.csproj",
@@ -3949,7 +3913,7 @@
       "path": "_geometry-harness/ordersweep.py",
       "adapter": "python",
       "stageSource": "counted",
-      "note": "Roadmap 4.20: evaluates orderprobe's candidate configurations through the real detectors. One parent run per sweep; every probe arm, reverse arm and conflictdiff is a Runner child with its exit code preserved; reuse decisions are logged, never silent.",
+      "note": "Roadmap 4.20: evaluates candidate load orders through the real detectors. One parent run per sweep; every probe arm, reverse arm and conflictdiff is a Runner child with its exit code preserved; reuse decisions are logged, never silent.",
       "answers": [
         "How do the real detectors compare across candidate load orders?"
       ],
@@ -7855,7 +7819,7 @@
       "path": "_geometry-harness/mo2folders.py",
       "adapter": "none",
       "stageSource": "unknown",
-      "exempt": "Imported read-only settings bridge, not a scan or standalone command: calls orderprobe or the caller's lookprobe once with --mo2-folders-json and a 30-second timeout. The caller owns its run; this bridge reads folder configuration and refuses an unavailable or incomplete answer without starting a workload.",
+      "exempt": "Imported read-only settings bridge, not a scan or standalone command: calls scopeprobe or the caller's lookprobe once with --mo2-folders-json and a 30-second timeout. The caller owns its run; this bridge reads folder configuration and refuses an unavailable or incomplete answer without starting a workload.",
       "answers": [
         "How do Python callers obtain an MO2 instance's configured mods, profiles and overwrite folders without copying its INI rules?"
       ],
@@ -7867,7 +7831,7 @@
         }
       ],
       "inputs": [
-        "The instance path, optional profile and game, and a built orderprobe or explicitly supplied lookprobe."
+        "The instance path, optional profile and game, and a built scopeprobe or explicitly supplied lookprobe."
       ],
       "outputs": [
         "Resolved folder paths and optional configuration metadata, or a refusal naming what to check."
@@ -8912,24 +8876,24 @@
       ]
     },
     {
-      "id": "_geometry-harness/tests/test_orderprobe_baseline_identity.py",
-      "path": "_geometry-harness/tests/test_orderprobe_baseline_identity.py",
+      "id": "_geometry-harness/tests/test_stale_profile_order.py",
+      "path": "_geometry-harness/tests/test_stale_profile_order.py",
       "kind": "script",
       "answers": [
-        "Is orderprobe's baseline the configuration a default detector run loads, fingerprint and plugin list alike?"
+        "Does a stale MO2 profile load only plugins that switched-on mods provide?"
       ],
-      "useWhen": "Qualify a change to orderprobe's baseline, SyntheticOrder's switched-off layer or the profile reader's dropped-plugin sentence.",
+      "useWhen": "Qualify a change to SyntheticOrder's switched-off layer or the profile reader's dropped-plugin sentence.",
       "evidence": [
         {
-          "path": "_geometry-harness/tests/test_orderprobe_baseline_identity.py",
-          "anchor": "Known answers: orderprobe's baseline is the configuration a default detector run loads (cases M2-1 to M2-4)."
+          "path": "_geometry-harness/tests/test_stale_profile_order.py",
+          "anchor": "Known answers: a profile MO2 has not refreshed loads only what switched-on mods provide (cases SP-1 to SP-3)."
         }
       ],
       "inputs": [
-        "Release builds of orderprobe, doorprobe and waterprobe; a temporary MO2 layout with a BOS ini and an active plugin only a switched-off mod holds."
+        "Builds of doorprobe and waterprobe; a temporary MO2 layout with a BOS ini and an active plugin only a switched-off mod holds."
       ],
       "outputs": [
-        "Assertion results comparing candidates.json's baseline identity with a detector emit's configuration identity."
+        "Assertion results over each program's configuration identity and console text."
       ]
     },
     {

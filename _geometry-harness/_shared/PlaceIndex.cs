@@ -216,7 +216,7 @@ public sealed class PlaceIndex
     }
 
     // -----------------------------------------------------------------------------------------------------
-    //  Weighing the contested set with its places — the one loop orderprobe and the proof both run.
+    //  Weighing the contested set with its places — the one loop a search runs, and the proof with it.
     // -----------------------------------------------------------------------------------------------------
 
     /// <summary>Walk the index's contested set once: every record two or more plugins carry, identical copies

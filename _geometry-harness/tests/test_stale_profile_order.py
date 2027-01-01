@@ -1,11 +1,9 @@
-"""Known answers: orderprobe's baseline is the configuration a default detector run loads (cases M2-1 to M2-4).
+"""Known answers: a profile MO2 has not refreshed loads only what switched-on mods provide (cases SP-1 to SP-3).
 
-    python _geometry-harness/tests/test_orderprobe_baseline_identity.py [--keep DIR]
+    python _geometry-harness/tests/test_stale_profile_order.py [--keep DIR]
 
-orderprobe writes the baseline's configuration identity into candidates.json; a default detector run writes its own into
-its emit. They are two descriptions of one thing, the profile as the game loads it, so the fingerprints must be equal and
-the plugin lists the same. Drives the REAL built programs against a temporary MO2 layout written here (never a real
-install), and compares what each program WROTE, never names alone:
+Drives the REAL built programs against a temporary MO2 layout written here (never a real install), and compares what
+each program WROTE, never names alone:
 
     game/Data/Skyrim.esm            master-flagged, no masters
     instance/mods/BosMod/Test_SWAP.ini   one Base Object Swapper ini in an enabled mod (an overlay the identity hashes)
@@ -13,22 +11,18 @@ install), and compares what each program WROTE, never names alone:
     instance/mods/OffMod/Foo.esp    masters Skyrim.esm; its only copy, in a mod marked '-' in modlist.txt
     profile Stale   modlist +BosMod +ModA -OffMod; loadorder Skyrim.esm A.esp Foo.esp; plugins *A.esp *Foo.esp
                     (a profile MO2 has not refreshed since OffMod was switched off)
-    profile Clean   modlist +ModA; loadorder Skyrim.esm A.esp; plugins *A.esp (no BOS ini, no switched-off plugin)
 
 Cases:
-    M2-1  orderprobe on Stale: candidates.json's Baseline.Fingerprint EQUALS doorprobe's emit Configuration.Fingerprint.
-    M2-2  Foo.esp is in neither plugin list (candidates.json Baseline.Plugins, the emit's Configuration.Plugins), and both
-          programs' console output carries Mo2LoadOrder's one sentence for a listed plugin nothing switched on provides.
-    M2-3  control: waterprobe --enable Foo.esp on Stale still loads Foo.esp from the switched-off OffMod folder (the one
+    SP-1  a default detector run on Stale (doorprobe) leaves Foo.esp out of its configuration, and its console carries
+          Mo2LoadOrder's one sentence for a listed plugin nothing switched on provides.
+    SP-2  control: waterprobe --enable Foo.esp on Stale still loads Foo.esp from the switched-off OffMod folder (the one
           job SyntheticOrder's switched-off layer is for), and its identity says that folder is not in the asset view.
-    M2-4  control: on Clean the two fingerprints are equal.
-    M2-5  waterprobe --disable A.esp on Stale (a synthetic arm that does not name Foo.esp) loads exactly Skyrim.esm: the
+    SP-3  waterprobe --disable A.esp on Stale (a synthetic arm that does not name Foo.esp) loads exactly Skyrim.esm: the
           switched-off folder supplies only a name the arm switches on, so Foo.esp is dropped as the default scan drops it,
           no limit names OffMod, and the console carries Mo2LoadOrder's sentence once.
 
-The detector is doorprobe (--world-read off: no prepared-read cache is written) because it keys its identity with the
-same population and state orderprobe does ("load-time", "baseline"). --keep DIR copies every program's output and console
-text there. A missing Release exe is a FAILURE, never a skip. Exit 0 when every case passes.
+doorprobe runs with --world-read off, so no prepared-read cache is written. --keep DIR copies every program's output and
+console text there. A missing exe is a FAILURE, never a skip. Exit 0 when every case passes.
 """
 from __future__ import annotations
 
@@ -111,30 +105,20 @@ def names(identity: dict | None) -> list[str]:
     return [get(p, "Name") for p in (get(identity, "Plugins") or [])]
 
 
-def pair(tmp: Path, prof: str, inst: Path, game: Path) -> tuple[dict | None, dict | None, str, str, int, int]:
-    """orderprobe's Baseline identity and doorprobe's Configuration identity on one profile, with both console texts."""
-    w_order, w_door = tmp / "work" / f"{prof}-orderprobe", tmp / "work" / f"{prof}-doorprobe"
-    c_order, out_order = run("orderprobe", ["--out", "o"], tmp, prof, inst, game, w_order)
-    c_door, out_door = run("doorprobe", ["--world-read", "off", "--emit", "out.json"], tmp, prof, inst, game, w_door)
-    base = get(read_json(w_order / "o" / "candidates.json"), "Baseline")
-    conf = get(read_json(w_door / "out.json"), "Configuration")
-    return base, conf, out_order, out_door, c_order, c_door
-
-
 def main() -> int:
     keep = None
     if len(sys.argv) == 3 and sys.argv[1] == "--keep":
         keep = Path(sys.argv[2])
     elif len(sys.argv) != 1:
-        print("usage: test_orderprobe_baseline_identity.py [--keep DIR]")
+        print("usage: test_stale_profile_order.py [--keep DIR]")
         return 2
-    for probe in ("orderprobe", "doorprobe", "waterprobe"):
+    for probe in ("doorprobe", "waterprobe"):
         if not buildlayout.program(probe).exists():
             check(False, f"{probe}: Release build exists", str(buildlayout.program(probe)))
     if FAILURES:
         return 1
 
-    tmp = Path(tempfile.mkdtemp(prefix="sw-orderprobe-baseline-"))
+    tmp = Path(tempfile.mkdtemp(prefix="sw-stale-profile-"))
     try:
         inst, game = tmp / "instance", tmp / "game"
         plugin(game / "Data" / "Skyrim.esm", [], esm=True)
@@ -145,28 +129,18 @@ def main() -> int:
         (inst / "overwrite").mkdir(parents=True)
         (inst / "ModOrganizer.ini").write_text(f"[General]\ngamePath=@ByteArray({str(game)})\n", encoding="utf-8")
         profile(inst, "Stale", ["+BosMod", "+ModA", "-OffMod"], ["Skyrim.esm", "A.esp", "Foo.esp"], ["*A.esp", "*Foo.esp"])
-        profile(inst, "Clean", ["+ModA"], ["Skyrim.esm", "A.esp"], ["*A.esp"])
 
-        # M2-1 and M2-2: the stale profile with a BOS ini.
-        base, conf, out_order, out_door, c_order, c_door = pair(tmp, "Stale", inst, game)
-        fp_order, fp_door = get(base, "Fingerprint"), get(conf, "Fingerprint")
-        print(f"Stale: orderprobe exit {c_order}, Baseline.Fingerprint {fp_order}")
-        print(f"Stale: doorprobe  exit {c_door}, Configuration.Fingerprint {fp_door}")
-        print(f"Stale: orderprobe plugins {names(base)}, overlays {len(get(base, 'Overlays') or [])}")
-        print(f"Stale: doorprobe  plugins {names(conf)}, overlays {len(get(conf, 'Overlays') or [])}")
-        check(fp_order is not None and fp_order == fp_door,
-              "M2-1 Stale: candidates.json Baseline.Fingerprint equals doorprobe's emit Configuration.Fingerprint",
-              f"orderprobe {fp_order}\ndoorprobe  {fp_door}")
-        check(names(base) == ["Skyrim.esm", "A.esp"],
-              "M2-2 Stale: orderprobe's baseline plugins are exactly Skyrim.esm, A.esp (Foo.esp absent)", f"{names(base)}")
+        # SP-1: the default run on the stale profile.
+        w_door = tmp / "work" / "Stale-doorprobe"
+        c_door, out_door = run("doorprobe", ["--world-read", "off", "--emit", "out.json"], tmp, "Stale", inst, game, w_door)
+        conf = get(read_json(w_door / "out.json"), "Configuration")
+        print(f"Stale: doorprobe exit {c_door}, plugins {names(conf)}, overlays {len(get(conf, 'Overlays') or [])}")
         check(names(conf) == ["Skyrim.esm", "A.esp"],
-              "M2-2 Stale: doorprobe's configuration plugins are exactly Skyrim.esm, A.esp (Foo.esp absent)", f"{names(conf)}")
-        check(out_order.count(SENTENCE) == 1, "M2-2 Stale: orderprobe prints Mo2LoadOrder's sentence for Foo.esp once",
-              f"x{out_order.count(SENTENCE)}")
-        check(out_door.count(SENTENCE) == 1, "M2-2 Stale: doorprobe prints Mo2LoadOrder's sentence for Foo.esp once",
+              "SP-1 Stale: doorprobe's configuration plugins are exactly Skyrim.esm, A.esp (Foo.esp absent)", f"{names(conf)}")
+        check(out_door.count(SENTENCE) == 1, "SP-1 Stale: doorprobe prints Mo2LoadOrder's sentence for Foo.esp once",
               f"x{out_door.count(SENTENCE)}")
 
-        # M2-3 (control): an explicit --enable of the plugin still reaches the switched-off folder.
+        # SP-2 (control): an explicit --enable of the plugin still reaches the switched-off folder.
         w_water = tmp / "work" / "Stale-waterprobe-enable"
         c_water, out_water = run("waterprobe", ["--enable", "Foo.esp", "--emit", "out.json"], tmp, "Stale", inst, game, w_water)
         wconf = get(read_json(w_water / "out.json"), "Configuration")
@@ -175,34 +149,25 @@ def main() -> int:
         print(f"Stale --enable Foo.esp: waterprobe exit {c_water}, plugins {names(wconf)}")
         check(len(foo) == 1 and get(foo[0], "Provider") == "OffMod"
               and str(get(foo[0], "Path")).replace("\\", "/").endswith("mods/OffMod/Foo.esp"),
-              "M2-3 control: waterprobe --enable Foo.esp loads Foo.esp from the switched-off folder OffMod",
+              "SP-2 control: waterprobe --enable Foo.esp loads Foo.esp from the switched-off folder OffMod",
               f"exit {c_water}; Foo rows {foo}" + ("" if foo else "\n" + out_water[-800:]))
         check(sum("resolved from the folder 'OffMod', which is NOT in this configuration's asset view" in l and "Foo.esp" in l
                   for l in limits) == 1,
-              "M2-3 control: the identity's limits say Foo.esp came from a folder outside the asset view", f"{limits}")
+              "SP-2 control: the identity's limits say Foo.esp came from a folder outside the asset view", f"{limits}")
 
-        # M2-5: a synthetic arm that does not name Foo.esp leaves out the switched-off folder's copy (SyntheticOrder's gate).
+        # SP-3: a synthetic arm that does not name Foo.esp leaves out the switched-off folder's copy (SyntheticOrder's gate).
         w_dis = tmp / "work" / "Stale-waterprobe-disable"
         c_dis, out_dis = run("waterprobe", ["--disable", "A.esp", "--emit", "out.json"], tmp, "Stale", inst, game, w_dis)
         dconf = get(read_json(w_dis / "out.json"), "Configuration")
         dlimits = get(dconf, "Limits") or []
         print(f"Stale --disable A.esp: waterprobe exit {c_dis}, plugins {names(dconf)}")
         check(names(dconf) == ["Skyrim.esm"],
-              "M2-5 Stale --disable A.esp: waterprobe's configuration plugins are exactly Skyrim.esm (Foo.esp absent)",
+              "SP-3 Stale --disable A.esp: waterprobe's configuration plugins are exactly Skyrim.esm (Foo.esp absent)",
               f"exit {c_dis}; {names(dconf)}" + ("" if dconf else "\n" + out_dis[-800:]))
         check(not any("OffMod" in l for l in dlimits),
-              "M2-5 Stale --disable A.esp: no limit names the switched-off folder OffMod", f"{dlimits}")
-        check(out_dis.count(SENTENCE) == 1, "M2-5 Stale --disable A.esp: waterprobe prints Mo2LoadOrder's sentence for "
+              "SP-3 Stale --disable A.esp: no limit names the switched-off folder OffMod", f"{dlimits}")
+        check(out_dis.count(SENTENCE) == 1, "SP-3 Stale --disable A.esp: waterprobe prints Mo2LoadOrder's sentence for "
               "Foo.esp once", f"x{out_dis.count(SENTENCE)}")
-
-        # M2-4 (control): no BOS ini and no switched-off plugin.
-        base, conf, _, _, c_order, c_door = pair(tmp, "Clean", inst, game)
-        fp_order, fp_door = get(base, "Fingerprint"), get(conf, "Fingerprint")
-        print(f"Clean: orderprobe exit {c_order}, Baseline.Fingerprint {fp_order}")
-        print(f"Clean: doorprobe  exit {c_door}, Configuration.Fingerprint {fp_door}")
-        check(fp_order is not None and fp_order == fp_door,
-              "M2-4 control Clean: candidates.json Baseline.Fingerprint equals doorprobe's emit Configuration.Fingerprint",
-              f"orderprobe {fp_order}\ndoorprobe  {fp_door}")
     finally:
         if keep is not None and (tmp / "work").exists():
             shutil.rmtree(keep, ignore_errors=True)

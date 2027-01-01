@@ -1,7 +1,7 @@
 """Read MO2 folder settings through SkyWright.Core's read-only CLI bridge.
 
 Python owns no INI parser or default-layout rule. Module callers pass their lookprobe
-from their build marker; app callers use orderprobe from SkyWright's marker.
+from their build marker; app callers use scopeprobe from SkyWright's marker.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import runlog  # noqa: E402  (no_window: the reader opens no console window of i
 
 
 def configuration(instance, profile=None, game=None, *, program=None) -> dict:
-    exe = Path(program) if program is not None else buildlayout.program("orderprobe")
+    exe = Path(program) if program is not None else buildlayout.program("scopeprobe")
     if not exe.is_file():
         raise ValueError(f"The MO2 folder reader is not built at {exe}; run scripts/build.ps1.")
     argv = [str(exe), "--mo2-folders-json", str(instance)]

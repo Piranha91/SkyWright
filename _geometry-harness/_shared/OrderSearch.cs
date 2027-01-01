@@ -914,7 +914,7 @@ public static class OrderSearch
 }
 
 // ---------------------------------------------------------------------------------------------------------
-//  THE MANIFEST — what orderprobe writes next to the candidate files. Data only, no clock: two runs over the
+//  THE MANIFEST — what a search writes next to the candidate files. Data only, no clock: two runs over the
 //  same configuration produce byte-identical manifests, which is what makes "did anything change?" answerable
 //  by comparing them. Run timing lives in the run log, where it belongs.
 // ---------------------------------------------------------------------------------------------------------
