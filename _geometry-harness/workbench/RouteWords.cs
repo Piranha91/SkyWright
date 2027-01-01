@@ -17,7 +17,7 @@ internal static class RouteWords
         string room = passage is not { } p ? "It stands across the walking path SkyWright tested here"
             : $"It stands across the walking path SkyWright tested here and leaves {Room(p, cap)} of room beside it";
         string sure = verdict == "Blocked"
-            ? $"; an NPC needs {DetectorModel.BlockedBelow:0} u to get by, so NPCs usually cannot get past."
+            ? $"; NPCs usually cannot get past gaps below SkyWright's {DetectorModel.BlockedBelow:0} u cutoff."
             : "; a gap this size may still hold NPCs up.";
         string height = "";
         if (cutFloat is { } f && f >= DetectorModel.FloatWall)

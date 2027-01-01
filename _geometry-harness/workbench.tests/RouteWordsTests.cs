@@ -22,7 +22,8 @@ public sealed class RouteWordsTests
     {
         var blocked = RouteWords.Sentence("Blocked", 0, 160, 74, 80, true)!;
         Assert.Contains("leaves 0 u of room beside it;", blocked);
-        Assert.Contains("needs 48 u to get by, so NPCs usually cannot get past", blocked);
+        Assert.Contains("; NPCs usually cannot get past gaps below SkyWright's 48 u cutoff.", blocked);
+        Assert.DoesNotContain("needs", blocked);
         Assert.Contains("underside is 74 u above the floor", blocked);
         Assert.Contains("stairs", blocked);
         Plain(blocked);
