@@ -298,6 +298,8 @@ var clobber = ClobberFindings.Find(navProviders, masterClosure, navSize, Wanted)
 // conversation from mod-on-mod, because nearly nothing masters USSEP on purpose).
 ClobberPopulation ClobberPop((FormKey Nav, int Loser, int Winner, int LoserT, int WinnerT, bool Material) c) =>
     ClobberFindings.Population(pluginKey[c.Loser].FileName.String, pluginKey[c.Winner].FileName.String, Vanilla);
+string ClobberSupplier(FormKey nav) =>
+    pluginKey[DetectorModel.WinningVersionSupplier(navProviders[nav], p => navSize.GetValueOrDefault((nav, p)))].FileName.String;
 string ClobberClass((FormKey Nav, int Loser, int Winner, int LoserT, int WinnerT, bool Material) c) =>
     ClobberFindings.ClassLabel(ClobberPop(c));
 
@@ -320,12 +322,13 @@ int sameCountMoved = clobber.Count(c =>
 Console.WriteLine($"   (material by content hash; {sameCountMoved} of them have identical counts but moved geometry —");
 Console.WriteLine($"    a class the count-only test used before 2026-08-27 could not see)");
 foreach (var g in clobber.Where(c => c.Material)
-                         .GroupBy(c => (Loser: pluginKey[c.Loser].FileName, Winner: pluginKey[c.Winner].FileName))
+                         .GroupBy(c => (Loser: pluginKey[c.Loser].FileName, Winner: pluginKey[c.Winner].FileName, SuppliedBy: ClobberSupplier(c.Nav)))
                          .OrderByDescending(g => g.Count()).Take(listN))
 {
     var ex = g.First();
     Console.WriteLine($"   {g.Count(),5} navmesh  {g.Key.Loser}");
-    Console.WriteLine($"            reverted by  {g.Key.Winner}    e.g. {ex.Nav} in {Cell(navCell.GetValueOrDefault(ex.Nav))}"
+    string by = g.Key.SuppliedBy == g.Key.Winner.String ? $"reverted by  {g.Key.Winner}" : $"replaced by the version of {g.Key.SuppliedBy}, forwarded unchanged by {g.Key.Winner}";
+    Console.WriteLine($"            {by}    e.g. {ex.Nav} in {Cell(navCell.GetValueOrDefault(ex.Nav))}"
                     + $"  ({ex.LoserT} tris -> {ex.WinnerT})");
 }
 
@@ -988,13 +991,13 @@ if (emitPath is not null)
     // Floor stays out of the handoff. Feeding class-A records (Bethesda on both ends) to the
     // verifier dressed 28 dangles and 3 clobber records up as defects for a whole session —
     // the same reasoning that already kept UNCUT out of --emit.
-    foreach (var g in clobberFindings.GroupBy(c => (c.Loser, c.Winner)))
+    foreach (var g in clobberFindings.GroupBy(c => (c.Loser, c.Winner, SuppliedBy: ClobberSupplier(c.Nav))))
     {
         var loser = pluginKey[g.Key.Loser].FileName.String;
         var winner = pluginKey[g.Key.Winner].FileName.String;
         conflicts.Add(new Conflict(
             "CLOBBERED", loser, winner,
-            $"{g.Count()} navmesh record(s) re-cut by {loser} and then re-cut again by {winner}, which declares no dependency on it",
+            ClobberFindings.Summary(g.Count(), loser, g.Key.SuppliedBy, winner),
             g.Select(c =>
             {
                 var (st, why) = ClobberPredicate(c.Nav, c.Loser, c.Winner, clobberGeom);

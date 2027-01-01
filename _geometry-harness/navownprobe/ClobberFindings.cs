@@ -32,6 +32,12 @@ static class ClobberFindings
         return clobber;
     }
 
+    /// <summary>What a group of lost edits says. A winner that only forwards another plugin's version is not said to have
+    /// re-cut it; why it forwards that version is not known.</summary>
+    public static string Summary(int count, string loser, string suppliedBy, string winner) => suppliedBy == winner
+        ? $"{count} navmesh record(s) re-cut by {loser} and then re-cut again by {winner}, which declares no dependency on it"
+        : $"{count} navmesh record(s) re-cut by {loser}; {suppliedBy} supplied the winning version and {winner} forwarded it unchanged, and {winner} declares no dependency on {loser}";
+
     /// <summary>Rule 12 on CLOBBERED: the population of a clobber by its two plugins' file names.</summary>
     /// <remarks>Bethesda's own shipped content is <see cref="BaseGamePlugins.Names"/>. Creation Club plugins are deliberately NOT
     /// in it: their changes, including navmesh deletions, are reported like any mod's (decided 2026-09-28).</remarks>

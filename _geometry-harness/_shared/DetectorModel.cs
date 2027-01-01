@@ -74,6 +74,14 @@ public static partial class DetectorModel
         return carried;
     }
 
+    /// <summary>Whose version of a navmesh wins: the earliest provider that supplies the geometry the last one holds. It is
+    /// the winner itself unless the winner forwards an earlier plugin's version (or the original) unchanged.</summary>
+    public static int WinningVersionSupplier(IReadOnlyList<int> providers, Func<int, (int V, int T, int H)> sizeBy)
+    {
+        var final = sizeBy(providers[^1]);
+        return providers.First(p => sizeBy(p) == final);
+    }
+
     /// <summary>Rule 12 applied to CLOBBERED itself: which population does a clobber belong to?
     /// A is Bethesda re-cutting Bethesda — permanent, shipped that way, measured floor, never a
     /// finding. B and C are the findings; USSEP-as-loser is kept apart from mod-on-mod because it

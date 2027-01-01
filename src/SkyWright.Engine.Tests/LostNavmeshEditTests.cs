@@ -24,6 +24,20 @@ public sealed class LostNavmeshEditTests
         Assert.Equal((1, 4, true), Find("oabbb"));
     }
 
+    static int Supplier(string versions) =>
+        DetectorModel.WinningVersionSupplier(Enumerable.Range(0, versions.Length).ToList(), p => (1, 1, versions[p]));
+
+    /// <summary>Definer, A (55 triangles), B (93), C forwarding B: C wins with B's version.</summary>
+    [Fact]
+    public void A_forwarded_version_keeps_its_winner_and_names_its_supplier()
+    {
+        Assert.Equal((1, 3, true), Find("oabb"));
+        Assert.Equal(2, Supplier("oabb"));
+        Assert.Equal(2, Supplier("oab"));       // the winner's own version
+        Assert.Equal(0, Supplier("oao"));       // the original put back
+        Assert.Null(Find("oob"));               // A copied the original: nothing of A's is lost to B
+    }
+
     /// <summary>A carries the original along unchanged, so B's edit takes nothing from it.</summary>
     [Fact]
     public void An_unchanged_copy_is_no_edit_so_nobody_is_blamed_for_it()

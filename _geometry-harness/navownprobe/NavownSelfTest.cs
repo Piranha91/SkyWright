@@ -183,6 +183,27 @@ static class NavownSelfTest
             string Row((FormKey Nav, int Loser, int Winner, int LoserT, int WinnerT, bool Material) c)
                 => $"{NvName(c.Nav)} {o6.Names[c.Loser]}->{o6.Names[c.Winner]}";
 
+            // Definer -> A (55) -> B (93) -> C, which forwards B: C wins, B is named as the supplier. An unchanged A loses nothing.
+            {
+                var nav = NavownFixture.NMOD;
+                (string Loser, string Winner, string Says)? Chain(params int[] tris)
+                {
+                    string[] names = ["Definer.esm", "EditA.esp", "RecutB.esp", "ForwardC.esp"];
+                    var provs = Enumerable.Range(0, tris.Length).ToList();
+                    var size = provs.ToDictionary(p => (nav, p), p => (V: tris[p], T: tris[p], H: tris[p]));
+                    var rows = ClobberFindings.Find(new Dictionary<FormKey, List<int>> { [nav] = provs }, provs.Select(_ => new HashSet<int>()).ToList(), size, _ => true);
+                    if (rows.Count == 0) return null;
+                    string by = names[DetectorModel.WinningVersionSupplier(provs, p => size[(nav, p)])];
+                    return (names[rows[0].Loser], names[rows[0].Winner], ClobberFindings.Summary(1, names[rows[0].Loser], by, names[rows[0].Winner]));
+                }
+                var forwarded = Chain(40, 55, 93, 93); var recut = Chain(40, 55, 93);
+                t.Check("PD-N1 a forwarded version names its supplier and keeps the winner; a re-cut keeps its words; a copy of the original loses nothing",
+                    forwarded is { Loser: "EditA.esp", Winner: "ForwardC.esp" } f
+                    && f.Says.Contains("RecutB.esp supplied the winning version and ForwardC.esp forwarded it unchanged") && !f.Says.Contains("re-cut again")
+                    && recut is { Loser: "EditA.esp", Winner: "RecutB.esp" } r && r.Says.Contains("re-cut again by RecutB.esp")
+                    && Chain(40, 40, 93) is null, $"{forwarded} | {recut}");
+            }
+
             // PD-N1: the findings are the material clobbers outside the Bethesda floor.
             var findings = clob.Where(c => ClobberFindings.IsFinding(c.Material, PopOf(c))).Select(Row).OrderBy(x => x).ToList();
             t.Check("PD-N1 clobber findings: NMOD and NNEAR (NvA->NvB) and NUS (USSEP->NvB); NVAN (class A) and NFWD (not material) withheld",
