@@ -235,6 +235,65 @@ public sealed class OcclusionAttributionTests
                "a rock enabled only by another mod's enable parent was not attributed to that mod");
     }
 
+    /// <summary>A switch that starts off in the base game, is turned on by <paramref name="by"/>, then only copied.</summary>
+    static void Switch(OcclusionChains c, string by, params string[] copiers)
+    {
+        c.Add(E, Content(0, Base, Outside, disabled: true)); c.Add(E, Content(1, by, Outside));
+        for (int i = 0; i < copiers.Length; i++) c.Add(E, Content(5 + i, copiers[i], Outside));
+    }
+
+    [Fact]
+    public void A_copied_enable_parent_keeps_the_mod_that_switched_the_object_on()
+    {
+        foreach (var copiers in new[] { new[] { "Copy" }, new[] { "Copy", "Copy2" }, new[] { S } })
+        {
+            var c = new OcclusionChains();
+            c.Add(P, Plane(2, S)); Switch(c, U, copiers); c.Add(R, Content(0, Base, Inside, parent: E));
+            Expect(Run(c), AttributionKind.Candidate, OcclusionAttribution.CandidateText, S, U,
+                   $"copying the switch ({string.Join(", ", copiers)}) hid the mod that turned it on");
+        }
+    }
+
+    [Fact]
+    public void A_base_plane_a_mod_switches_on_is_that_mods_plane_also_through_a_copy()
+    {
+        foreach (var copiers in new[] { Array.Empty<string>(), new[] { "Copy" }, new[] { U } })
+        {
+            var c = new OcclusionChains();
+            c.Add(P, Plane(0, Base) with { EnableParent = E }); Switch(c, S, copiers); c.Add(R, Content(1, U, Inside));
+            Expect(Run(c), AttributionKind.Candidate, OcclusionAttribution.CandidateText, S, U,
+                   $"a base plane switched on by a mod (copied by {copiers.Length}) was called a base plane");
+        }
+    }
+
+    [Fact]
+    public void A_switch_a_mod_only_copied_blames_nobody()
+    {
+        var c = new OcclusionChains();
+        c.Add(P, Plane(2, S)); c.Add(E, Content(0, Base, Outside)); c.Add(E, Content(1, U, Outside));
+        c.Add(R, Content(0, Base, Inside, parent: E));
+        Expect(Run(c), AttributionKind.Counted, OcclusionAttribution.ModPlaneOverBase, S, Base,
+               "a mod that only copied a switch was blamed for it");
+    }
+
+    [Fact]
+    public void A_far_switch_up_the_chain_is_found_past_a_copied_near_one()
+    {
+        var far = FormKey.Factory("000803:Skyrim.esm"); var c = new OcclusionChains();
+        c.Add(P, Plane(2, S)); c.Add(far, Content(0, Base, Outside, disabled: true)); c.Add(far, Content(1, U, Outside));
+        c.Add(E, Content(0, Base, Outside, parent: far)); c.Add(E, Content(3, "Copy", Outside, parent: far));
+        c.Add(R, Content(0, Base, Inside, parent: E));
+        Expect(Run(c), AttributionKind.Candidate, OcclusionAttribution.CandidateText, S, U, "the far switch was missed");
+    }
+
+    [Fact]
+    public void A_mods_plane_over_another_mods_object_stays_a_candidate_when_the_plane_mod_also_switches_it_on()
+    {
+        var c = new OcclusionChains();
+        c.Add(P, Plane(2, S)); Switch(c, S); c.Add(R, Content(3, U, Inside, parent: E));
+        Expect(Run(c), AttributionKind.Candidate, OcclusionAttribution.CandidateText, S, U, "the object's own mod was dropped");
+    }
+
     [Fact]
     public void KA_C8_attribution_follows_the_plugins_mods()
     {

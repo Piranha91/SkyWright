@@ -209,24 +209,26 @@ public static class OcclusionAttribution
             viaDependent |= chains.FromDependent(earlier, gone);
             contentMod = earlier.Mod;        // the hiding does not need contentMod
         }
-        // an object another mod switches on through its enable parent is that mod's content for this rule: the first mod
-        // on the winning parent chain without which the object is disabled
-        if (contentMod == baseGame || contentMod == r.Mod)
-            foreach (var enabler in ParentChainMods(content, chains))
-            {
-                if (enabler == contentMod) continue;
-                var off = Enabled(content, r, chains, new HashSet<string>(StringComparer.Ordinal) { enabler });
-                Note("without enabler mod", r, new HashSet<string>(StringComparer.Ordinal) { enabler },
-                    off is null ? "enable unresolved" : off.Value ? "enabled" : "disabled");
-                if (off is null) return new(AttributionKind.CannotTell, planeMod, contentMod, EnableUnresolved);
-                if (off == false) { contentMod = enabler; break; }
-            }
+        // Something another mod switches on through its enable parent needs that mod too. Each side is then held by its
+        // own record's mod and by the mod whose change to a switch keeps it enabled. Copies of a switch change nothing.
+        var (planeEnabler, planeSwitchRead) = EnablerOf(plane, p, chains, "plane", Note);
+        if (!planeSwitchRead) return new(AttributionKind.CannotTell, planeMod, contentMod, EnableUnresolved);
+        var (contentEnabler, contentSwitchRead) = EnablerOf(content, r, chains, "content", Note);
+        if (!contentSwitchRead) return new(AttributionKind.CannotTell, planeMod, contentMod, EnableUnresolved);
+        // Two different mods, one needed on each side, make a candidate. The enabler is named first: without it the
+        // record is there and does nothing.
+        var planeNeeds = Needs(planeEnabler, planeMod); var contentNeeds = Needs(contentEnabler, contentMod);
+        foreach (string ours in planeNeeds)
+            foreach (string theirs in contentNeeds)
+                if (ours != theirs) return new(AttributionKind.Candidate, ours, theirs, CandidateText, viaDependent);
+        planeMod = planeNeeds.FirstOrDefault() ?? planeMod; contentMod = contentNeeds.FirstOrDefault() ?? contentMod;
+        IReadOnlyList<string> Needs(string? enabler, string owner)
+            => new[] { enabler, owner }.OfType<string>().Where(m => m != baseGame).Distinct(StringComparer.Ordinal).ToArray();
         bool pb = planeMod == baseGame, cb = contentMod == baseGame;
         if (pb && cb) return new(AttributionKind.Counted, planeMod, contentMod, BaseOverBase, viaDependent);
         if (cb) return new(AttributionKind.Counted, planeMod, contentMod, ModPlaneOverBase, viaDependent);
         if (pb) return new(AttributionKind.Counted, planeMod, contentMod, BasePlaneOverMod, viaDependent);
-        if (planeMod == contentMod) return new(AttributionKind.Counted, planeMod, contentMod, OwnPlane, viaDependent);
-        return new(AttributionKind.Candidate, planeMod, contentMod, CandidateText, viaDependent);
+        return new(AttributionKind.Counted, planeMod, contentMod, OwnPlane, viaDependent);
     }
 
     static bool Incomplete(OcclusionVersion? version) => version is { Deleted: false, FactsComplete: false };
@@ -248,16 +250,29 @@ public static class OcclusionAttribution
         return new(false, false, false);
     }
 
-    /// <summary>The mods of the winning versions on <paramref name="key"/>'s enable-parent chain, nearest first.</summary>
-    static IEnumerable<string> ParentChainMods(FormKey key, OcclusionChains chains)
+    /// <summary>The mod whose change to a switch on <paramref name="key"/>'s enable-parent chain keeps it enabled, nearest
+    /// switch first; null when no mod's change does. The versions of a switch are taken away from the last one back, so a
+    /// mod that only copied it is passed over. <c>Read</c> is false when an earlier state does not resolve.</summary>
+    static (string? Mod, bool Read) EnablerOf(FormKey key, OcclusionVersion v, OcclusionChains chains, string side,
+        Action<string, OcclusionVersion?, IReadOnlySet<string>?, string> note)
     {
-        var seen = new HashSet<FormKey>();
-        var at = chains.Version(key, null)?.EnableParent;
-        while (at is { } k && seen.Add(k) && chains.Version(k, null) is { } v)
+        var seen = new HashSet<FormKey> { key };
+        for (var at = v.EnableParent; at is { } k && k.ID != EnableState.PlayerRefId && seen.Add(k) && chains.Version(k, null) is { } last; at = last.EnableParent)
         {
-            yield return v.Mod;
-            at = v.EnableParent;
+            var gone = new HashSet<string>(StringComparer.Ordinal);
+            // A switch with no earlier version is new, not changed: nothing says what the reference did without it.
+            for (var version = last; ; )
+            {
+                gone.Add(version.Mod);
+                if (chains.Version(k, gone) is not { } earlier) break;
+                var on = Enabled(key, v, chains, gone);
+                note($"without {side} enabler mod", v, gone, on is null ? "enable unresolved" : on.Value ? "enabled" : "disabled");
+                if (on is null) return (null, false);
+                if (on == false) return (version.Mod, true);
+                version = earlier;
+            }
         }
+        return (null, true);
     }
 
     /// <summary>The version's runtime enable state with every other reference on its parent chain taken without the same
