@@ -90,7 +90,7 @@ FAILURES, PASSED = [], []
 ORDER = ["MaRoom.esm", "MaObjects.esp", "MaMover.esp"]
 OBJECTS = ["A", "N", "B", "M", "D"]          # act-box, act-nc, act-bare, act-model, door-bare (ModellessActivatorFixture)
 STATES = [f"MaSw{o}" for o in OBJECTS] + ["MaSwK", "MaSwG", "MaSwP"]
-EXTRA = ["T", "Q", "R", "H", "E", "F", "I", "O", "Z", "N"]   # ModellessActivatorFixture.Extra
+EXTRA = ["T", "Q", "R", "H", "E", "F", "I", "O", "Z", "V"]   # ModellessActivatorFixture.Extra
 COLLISION_BOX = "00080C:MaRoom.esm"                      # ModellessActivatorFixture.CollisionBox
 TABLE = [{"kind": "base", "value": COLLISION_BOX, "layer": "none", "verdict": "solid", "stops": ["player", "items"], "evidence": "fixture"},
          {"kind": "base", "value": COLLISION_BOX, "layer": "L_NONCOLLIDABLE", "verdict": "not_solid", "stops": [], "evidence": "fixture"}]
@@ -414,7 +414,7 @@ def main() -> int:
             # Rejects: a solid mesh left unjudged for its folder or editor id, or a mesh with no surface counted as judged.
             unj, aside, c = parts("no-F")
             assert c.get("Judged") == 1 and not unj.get("EffectVolume"), f"the solid cube was not judged: {c}"
-            unj, aside, c = parts("no-N")
+            unj, aside, c = parts("no-V")
             assert c.get("Judged") == 0 and sum(unj.values()) - unj.get("NoBox", 0) == 1, f"the empty mesh was not left unjudged: {c}"
 
         for name, fn in [("1640 a layer-stated marker primitive measured not solid is set aside", c1640),

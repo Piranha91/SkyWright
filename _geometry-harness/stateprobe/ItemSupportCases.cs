@@ -21,7 +21,7 @@ static class ItemSupportCases
         void Case(string name, Vec3 pos, bool departing = false, bool expected = false, string evidence = "items",
                   bool replace = false, bool fixedObject = false, bool mesh = false, float scale = 1,
                   float pitch = 0, char itemSource = 'c', string? candidate = null, bool uncertain = false, bool moved = false, bool sunk = false, bool dynamicBody = false,
-                  bool portal = false, bool measured = false, float radius = 0, bool failedShell = false, float itemScale = 1, bool apart = false)
+                  bool portal = false, bool measured = false, float radius = 0, bool failedShell = false, float itemScale = 1, Vec3? stood = null, float stoodPitch = 0)
         {
             var bodyModel = Mesh(2, 2, 2);
             if (radius > 0)
@@ -79,7 +79,8 @@ static class ItemSupportCases
             }
             if (moved || sunk)
             {
-                Place(K(7), shelf, new(150, 200, apart ? 20 : 30));
+                idx.Record(0, cell, FormKey.Null, new(K(7), "PlacedObject", null, stood ?? new(150, 200, 30), new(0, stoodPitch, 0), 1f, shelf,
+                    false, false, false, null, false));
                 idx.Record(1, cell, FormKey.Null, new(K(7), "PlacedObject", null, new(150, 200, sunk ? 42 : 10),
                     default, 1f, shelf, false, false, false, null, false));
             }
@@ -109,7 +110,7 @@ static class ItemSupportCases
                     : rows.Count == 0
                 : counts.TouchingOnArrival == (expected ? 1 : 0) && counts.FloatingOnArrival == (expected || uncertain ? 0 : 1)
                     && counts.ContactUnmeasured == (uncertain ? 1 : 0)
-                    && (moved && !apart && !uncertain && !expected ? rows.Count == 1 && rows[0].ContactVerdict == ContactVerdict.Stranded : rows.Count == 0);
+                    && (moved && stood is null && !uncertain && !expected ? rows.Count == 1 && rows[0].ContactVerdict == ContactVerdict.Stranded : rows.Count == 0);
             t.Check("item support " + name, ok && index.Summary(marker) is null && index.GeomOf(marker) is null,
                 $"touching {counts.TouchingOnArrival}, floating {counts.FloatingOnArrival}, supported again {counts.ReSupported}, unmeasured {counts.ContactUnmeasured}, rows {rows.Count}");
             if (departing)
@@ -223,7 +224,9 @@ static class ItemSupportCases
         Case("spare shelf that stays", onA, mesh: true, departing: true, candidate: "spare shelf", replace: true);
         Case("spare shelf that leaves too", onA, mesh: true, departing: true, candidate: "departing shelf", expected: true);
         Case("support it touched was moved away", onA, evidence: "pass", moved: true);
-        Case("moved object it never touched", onA, evidence: "pass", moved: true, apart: true);
+        Case("moved object that hung 6 units over it", onA, evidence: "pass", moved: true, stood: new(150, 200, 60));
+        // the mountain's shape: the item is well inside the object's bounding box and clear of its surface
+        Case("moved object whose box held it and whose surface did not", onA, evidence: "pass", moved: true, stood: new(185, 200, 42), stoodPitch: MathF.PI / 4);
         Case("ordinary mesh", onA, mesh: true, expected: true);
         foreach (string kind in new[] { "unknown", "edge", "pass", "far", "disabled", "other cell" })
             Case("arrival with later move " + kind, onA, evidence: "pass", candidate: kind, moved: true,

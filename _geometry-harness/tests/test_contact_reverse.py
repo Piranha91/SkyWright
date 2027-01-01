@@ -225,7 +225,7 @@ TERRAIN_FLAGS = ["--terrain", "--float-threshold", "8", "--burial-threshold", "8
 MODE_POLICY = {
     "terrain": "terrain_support_v2|eps 4|float 8|burial 8|burial-share 0.5|sample 1|absolute off|support-reach 256|radius on|bos on|force-enable none",
     # Both modes now exclude hidden, effect and refractive shapes from fallback geometry.
-    "empty-space": "empty_space_v4|eps 4|reach 128|min-anchor 64|max-members 256|anchor-report 512|radius on|bos on|force-enable none",
+    "empty-space": "empty_space_v5|eps 4|reach 128|min-anchor 64|max-members 256|anchor-report 512|radius on|bos on|force-enable none",
 }
 # a real run under one changed option per mode, and the words its policy then carries
 MODE_OTHER = {"terrain": (["--float-threshold", "16"], "|float 16|"), "empty-space": (["--eps", "6"], "|eps 6|")}

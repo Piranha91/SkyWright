@@ -41,7 +41,7 @@ namespace HarnessShared;
 //   T Q R  the CollisionMarker-shaped marker: a Box stating L_NONCOLLIDABLE / a Box at scale 2 / a Sphere (station Q's table)
 //   H E F  a placed NPC / a decal (a placed TextureSet) / a static whose model is under effects\ and whose editor id starts FX, a solid cube (judged by its shape)
 //   I O Z  an idle marker with 20 u bounds (a type in no role) / one with 6,000 u bounds (over the cap) / a placed hazard
-//   N      like F, but its mesh holds no surface at all (in no role)
+//   V      like F, but its mesh holds no surface at all (in no role)
 public static class ModellessActivatorFixture
 {
     public const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
@@ -59,7 +59,7 @@ public static class ModellessActivatorFixture
     const int IsMarkerFlag = 0x00800000;
 
     /// <summary>Item 30's cells, by switch letter: the cell, the slab, the switch and the one object. Bases at 0x840+.</summary>
-    public static readonly string[] Extra = { "T", "Q", "R", "H", "E", "F", "I", "O", "Z", "N" };
+    public static readonly string[] Extra = { "T", "Q", "R", "H", "E", "F", "I", "O", "Z", "V" };
     public static readonly FormKey NpcBase = K(0x840), DecalBase = K(0x841), FxStatic = K(0x842), IdleSmall = K(0x843), IdleBig = K(0x844), HazardBase = K(0x845), FxEmpty = K(0x846);
     public const string FxMesh = "effects\\ma\\mist.nif", FxEmptyMesh = "effects\\ma\\empty.nif";
     public static FormKey ExtraSwitch(int j) => KO(0x940u + (uint)j);
@@ -99,7 +99,7 @@ public static class ModellessActivatorFixture
             h.EnableParent.Reference.SetTo(parent);
             return h;
         }
-        var r = Ref(key, x switch { "T" or "Q" or "R" => CollisionBox, "E" => DecalBase, "F" => FxStatic, "N" => FxEmpty, "I" => IdleSmall, "O" => IdleBig, _ => Crate },
+        var r = Ref(key, x switch { "T" or "Q" or "R" => CollisionBox, "E" => DecalBase, "F" => FxStatic, "V" => FxEmpty, "I" => IdleSmall, "O" => IdleBig, _ => Crate },
                     0, 0, 0, null, parent);
         if (x is "T" or "Q" or "R")
             r.Primitive = new PlacedPrimitive { Type = x == "R" ? PlacedPrimitive.TypeEnum.Sphere : PlacedPrimitive.TypeEnum.Box, Bounds = new P3Float(40, 40, 40),
