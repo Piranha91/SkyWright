@@ -34,17 +34,22 @@ internal sealed class StationEnvironmentReader
                              Func<string, WorldFacts?> worldAt, string worldspace,
                              IReadOnlyDictionary<(int, int), string>? unreadableLand = null,
                              FloorFeed.FloorReach? reach = null, int? maxFields = null,
-                             Func<int, int, string, Exception>? floorRefusal = null)
+                             Func<int, int, string, Exception>? floorRefusal = null,
+                             Func<PlacedRef, (Aabb? Extent, string Why)?>? unreadFloor = null)
     {
         if (maxFields is <= 0) throw new ArgumentOutOfRangeException(nameof(maxFields), "The station floor cache must retain at least one field.");
         _navsNear = navsNear; _refs = refsByGrid; _land = landByGrid; _geometry = geometry;
         _enabled = enabled; _cellAt = cellAt; _worldAt = worldAt; _worldspace = worldspace;
         _unreadableLand = unreadableLand; _reach = reach;
         _maxFields = maxFields;
-        _floorRefusal = floorRefusal;
+        _floorRefusal = floorRefusal; _unreadFloor = unreadFloor;
     }
     readonly IReadOnlyDictionary<(int, int), string>? _unreadableLand;
     readonly FloorFeed.FloorReach? _reach;
+    // A floor model that was not fully read: left out of the field, and refused only where it stands. Kept per field, so
+    // an answer never depends on which other squares were read before.
+    readonly Func<PlacedRef, (Aabb? Extent, string Why)?>? _unreadFloor;
+    readonly Dictionary<(int, int), List<(Aabb? Box, string Why)>> _unread = new();
 
     /// <summary>The floor field per grid square: FloorFeed reads the 3x3 neighbourhood because neighbouring
     /// meshes can reach under it. A bounded reader evicts the oldest resident field before building another.
@@ -61,8 +66,15 @@ internal sealed class StationEnvironmentReader
         _reach?.Admit(g, refs);   // the reach beyond the 3x3 (FloorFeed.FloorReach)
         if (_maxFields is { } limit)
             while (Fields.Count >= limit && _fieldOrder.TryDequeue(out var oldest))
-                if (Fields.Remove(oldest)) FieldsEvicted++;
-        f = FloorFeed.Build(refs, _geometry, land, enabled: _enabled);
+                if (Fields.Remove(oldest)) { FieldsEvicted++; _unread.Remove(oldest); }
+        var unread = new List<(Aabb? Box, string Why)>();
+        f = FloorFeed.Build(refs, _unreadFloor is null ? _geometry : r =>
+        {
+            if (_unreadFloor(r) is not { } open) return _geometry(r);
+            unread.Add((open.Extent is { } box ? SpatialOverlap.ToWorld(box, r.Position, r.Rotation, r.Scale) : null, open.Why));
+            return null;
+        }, land, enabled: _enabled);
+        if (unread.Count > 0) _unread[g] = unread;
         FieldsBuilt++;
         Fields[g] = f;
         if (_maxFields is not null) _fieldOrder.Enqueue(g);
@@ -91,6 +103,10 @@ internal sealed class StationEnvironmentReader
         if (_land.TryGetValue(place.Grid, out var heights))
             terrainZ = NavmeshFloor.LandHeightAt(heights, place.Grid.X, place.Grid.Y, x, y, out _);
         var field = FieldFor(place.Grid);
+        if (_unread.TryGetValue(place.Grid, out var unread))
+            foreach (var (box, why) in unread)
+                if (box is not { } b || x >= b.Min.X && x <= b.Max.X && y >= b.Min.Y && y <= b.Max.Y)
+                    throw _floorRefusal?.Invoke(place.Grid.X, place.Grid.Y, why) ?? new StationFloorUnreadable(place.Grid.X, place.Grid.Y, why);
         var ground = StationGround.Read(z => field.Read(x, y, z), navZ, terrainZ);
         if (ground.TerrainIsAnotherStorey) Buried++;
         return (new StationEnvironment(answered, covered, drawn, navZ, ground.Floor,

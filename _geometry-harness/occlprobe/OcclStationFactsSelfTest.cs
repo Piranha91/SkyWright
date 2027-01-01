@@ -58,6 +58,11 @@ static class OcclStationFactsSelfTest
             Refuses("SF5 an eye outside the read squares refuses", () => reader.Read(0, 0));
             var unread = facts.Reader(_ => new[] { nav }, _ => new(null, false, "fallback", "incomplete actor collision"), 1);
             Refuses("SF6 diagnostic fallback cannot prove the live floor", () => unread.Read(20580, 100));
+            StationEnvironment Near(Vec3 min, Vec3 max) => facts.Reader(_ => new[] { nav },
+                _ => new(null, false, "unread", "incomplete actor collision") { Extent = new Aabb(min, max, false) }, 1).Read(20580, 100).Env;
+            check("SF22 an unread floor model elsewhere does not refuse this spot", Near(new(-1, -1, -1), new(1, 1, 1)).Floor.FloorZ == 160,
+                "its own box is far from the eye");
+            Refuses("SF23 an unread floor model that stands over this spot refuses it", () => Near(new(-60000, -60000, -1), new(60000, 60000, 1)));
             var partial = OcclusionSnapshot.Read(read, new[] { MovedRefFixture.T }, Array.Empty<FormKey>(), names, masters);
             int beforeRefusal = source.MetadataPluginReads;
             var incomplete = new StationSceneFacts(source, partial, MovedRefFixture.W, squares);

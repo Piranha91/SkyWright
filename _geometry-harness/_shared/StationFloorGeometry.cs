@@ -5,7 +5,12 @@ namespace HarnessShared;
 /// <summary>The station reader's existing actor-solid selection. Diagnostic consumers may use
 /// Geometry even when Complete is false; a station proof must retain that uncertainty.</summary>
 internal sealed record StationFloorModel((Aabb Box, TriangleSoup Soup)? Geometry,
-    bool Complete, string Source, string? Refusal);
+    bool Complete, string Source, string? Refusal)
+{
+    /// <summary>For an incomplete model, the box round everything the mesh holds, in the model's space: its solid cannot
+    /// matter outside it. Null when the mesh itself was not fully read.</summary>
+    internal Aabb? Extent { get; init; }
+}
 
 internal static class StationFloorGeometry
 {
@@ -18,6 +23,19 @@ internal static class StationFloorGeometry
     /// <summary>Preserves viewprobe's collision / render fallback / no-floor projection. The
     /// fallback limit belongs to that diagnostic projection, never to a proof of empty space.</summary>
     internal static StationFloorModel Select(NifGeometryModel? model)
+        => Choose(model) is { Complete: false } open ? open with { Extent = ExtentOf(model) } : Choose(model);
+
+    static Aabb? ExtentOf(NifGeometryModel? model)
+    {
+        if (model is not { RenderComplete: true } m || m.Bounds.IsEmpty) return null;
+        var box = m.Bounds;
+        if (m.HasCollision && m.CollisionSoupFor(_ => true) is { } read)
+            foreach (var v in read.Vertices) box = box.Add(v);
+        bool finite = float.IsFinite(box.Min.X + box.Min.Y + box.Min.Z + box.Max.X + box.Max.Y + box.Max.Z);
+        return finite ? box : null;
+    }
+
+    static StationFloorModel Choose(NifGeometryModel? model)
     {
         if (model is not { } m) return new(null, false, "unread", "model was not decoded");
         bool anySolid = m.CollisionBodies is not null

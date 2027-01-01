@@ -301,9 +301,13 @@ sealed class StationSceneFacts
         {
             string? path = ModelOf(r);
             if (string.IsNullOrEmpty(path)) return null;
-            var selected = model(path);
-            if (!selected.Complete) throw new StationSceneUnreadable($"floor model {path}: {selected.Refusal}");
-            return selected.Geometry;
+            return model(path).Geometry;
+        }
+        (Aabb? Extent, string Why)? Unread(PlacedRef r)
+        {
+            string? path = ModelOf(r);
+            return !string.IsNullOrEmpty(path) && model(path) is { Complete: false } open
+                ? (open.Extent, $"floor model {path}: {open.Refusal}") : null;
         }
         IEnumerable<NavmeshGeometry> Navs((float X, float Y) xy)
         {
@@ -316,7 +320,7 @@ sealed class StationSceneFacts
         return new(Navs, _floor.RefsOf(_world), _floor.LandOf(_world), Geometry, Enabled,
             g => _cells.TryGetValue(g, out var cell) ? cell : null,
             name => _worlds.TryGetValue(name, out var ws) ? ws : null, _world.ToString(), unreadLand,
-            _floor.ReachOf(_world), maxFields, (_, _, why) => new StationSceneUnreadable(why));
+            _floor.ReachOf(_world), maxFields, (_, _, why) => new StationSceneUnreadable(why), Unread);
     }
 
     internal bool Enabled(FormKey key)
