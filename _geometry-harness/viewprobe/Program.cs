@@ -2933,7 +2933,12 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             scene.Add(new ViewProbe.SceneRef(rel, rPos, rRot, rScale,
                                              explicitlyHighlighted || conflictDoors.Contains(r.FormKey), isMarker,
                                              r.FormKey, bk, baseEditorId.TryGetValue(bk, out var bEd) ? bEd : null,
-                                             bosRecordBase, bosLabel, bosRandom, stateChange, stateLabel, constructedRefs.Contains(r.FormKey), highlightColor));
+                                             bosRecordBase, bosLabel, bosRandom, stateChange, stateLabel, constructedRefs.Contains(r.FormKey), highlightColor)
+            {
+                Movable = refEnableParent.TryGetValue(r.FormKey, out var switchOf) && switchOf.Parent.ID != EnableState.PlayerRefId
+                          || ViewProbe.RenderBaseFacts.CanMove(baseType.GetValueOrDefault(bk)),
+                RecordBounds = baseObnd.TryGetValue(bk, out var recordBox) ? recordBox : null,
+            });
         }
         foreach (var (qx, qy, qr) in refsAt)
         {

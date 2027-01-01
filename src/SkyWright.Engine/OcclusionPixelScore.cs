@@ -20,6 +20,7 @@ public static class OcclusionPixelScore
     public const string Policy = "occlusion-visible-band/1";
     public const int Width = 1200, Height = 1200, FirstRow = 262, EndRow = 938;
     public const double NativePerRaster = 10.24;
+    public const string IncompleteScene = "the rendered blocker population or its inputs are incomplete";
 
     public static OcclusionBandCount FromDepth(ReadOnlySpan<float> isolated, ReadOnlySpan<float> scene,
         int width, int height, ShapeVisibility whole)
@@ -42,11 +43,14 @@ public static class OcclusionPixelScore
             && whole.RasterPixels >= 0 && whole.HiddenPixels == whole.RasterPixels
                 ? new(Policy, 0, null) : new(Policy, null, "a zero-band shortcut needs a validated zero-visible 1200-square frame");
 
+    /// <summary>A switched or moving object can hide a shape even in a fully drawn scene, so a measured check always
+    /// counts; an incomplete scene needs one. Each shape's own <see cref="BlockerCheck"/> decides: no visible pixels counts
+    /// when fixed objects alone already hide the shape, and visible pixels count when no undrawn object may hide them.
+    /// A shape that is certainly visible settles the view, whatever stays open about the others.</summary>
     public static OcclusionPixelResult Score(IEnumerable<OcclusionPixelRow> rows, bool sceneComplete)
     {
         long band = 0, raster = 0; int largest = 0, visible = 0, unknown = 0;
-        var issues = new List<string>(); var ids = new HashSet<string>(StringComparer.Ordinal);
-        if (!sceneComplete) issues.Add("the rendered blocker population or its inputs are incomplete");
+        var issues = new List<string>(); var doubts = new List<string>(); var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             if (!ids.Add(row.Id)) { unknown++; issues.Add("a shape occurs more than once in this plane's score"); continue; }
@@ -55,11 +59,27 @@ public static class OcclusionPixelScore
             if (v is not { Assessed: true } || v.RasterPixels < 0 || v.VisiblePixels < 0
                 || v.HiddenPixels < 0 || (long)v.VisiblePixels + v.HiddenPixels != v.RasterPixels)
             { unknown++; issues.Add(v?.Issue ?? "a predicted-culled shape has no valid visibility measurement"); continue; }
+            int count = 0;
+            if (v.VisiblePixels > 0)
+            {
+                if (v.Band is not { Assessed: true, Policy: Policy, InBandPixels: { } inBand } || inBand < 0 || inBand > v.VisiblePixels)
+                { unknown++; issues.Add(v.Band?.Issue ?? "a visible predicted-culled shape has no valid in-band count"); continue; }
+                count = inBand;
+            }
+            if (!sceneComplete || v.Blockers is not null)
+            {
+                // taking blockers away can only uncover pixels, so a smaller count is not a measurement
+                if (v.Blockers is not { InBandPastFixed: { } past } check || past < count)
+                    issues.Add(IncompleteScene);
+                else if (count == 0 && past > 0)
+                { unknown++; doubts.Add($"{check.Moving ?? "An object that can move or be switched off"} is in the way in this view. Without it the hidden object would show."); continue; }
+                else if (count > 0 && check.Missing is { } missing)
+                { unknown++; doubts.Add($"{missing} could not be fully drawn and may already hide the object from here."); continue; }
+            }
             if (v.VisiblePixels == 0) continue;
-            if (v.Band is not { Assessed: true, Policy: Policy, InBandPixels: { } count } || count < 0 || count > v.VisiblePixels)
-            { unknown++; issues.Add(v.Band?.Issue ?? "a visible predicted-culled shape has no valid in-band count"); continue; }
             band += count; raster += v.VisiblePixels; largest = Math.Max(largest, count); visible++;
         }
+        if (band == 0) issues.AddRange(doubts);
         return new(issues.Count == 0, band, raster, checked((long)Math.Round(band * NativePerRaster)), largest,
             visible, unknown, issues.Distinct(StringComparer.Ordinal).ToArray());
     }

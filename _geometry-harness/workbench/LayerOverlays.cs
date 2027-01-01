@@ -202,6 +202,7 @@ internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool 
         marker ? (baseType is null or "Static" ? (string.IsNullOrWhiteSpace(baseEditorId) ? "Unnamed marker" : baseEditorId!) : $"{Words(baseType)} marker")
                : string.IsNullOrWhiteSpace(baseType) ? "Other, no model"
                : baseType == "TextureSet" ? "Decal (texture set)"
+               : baseType is "Npc" or "LeveledNpc" ? "NPC"
                : $"{Words(baseType!)}, no model";
 
     /// <summary>"MoveableStatic" as "Moveable static".</summary>

@@ -32,7 +32,13 @@ static class DepthCoverageSelfTest
         check("DC6 unread source vertices or unequal counts stay unknown", Complete(Source(shape with { VerticesRead = false }), Upload())
             || Complete(Source(shape with { TriangleCount = 2 }), Upload()) || Complete(Source(shape with { VertexCount = 4 }), Upload()), false);
         check("DC7 unenumerated shapes and ambiguous joins stay unknown", Complete(Source(shape) with { RenderUnread = new[] { "unread block" } }, Upload())
-            || Complete(Source(shape, shape), Upload(), Upload()) || Complete(Source(shape), Upload(), Upload()), false);
+            || Complete(Source(shape, shape), Upload()) || Complete(Source(shape), Upload(), Upload())
+            || Complete(Source(shape, shape with { VertexCount = 4 }), Upload(), Upload()), false);
+        check("DC13 shapes that share a name are drawn when their sizes pair off", Complete(Source(shape, shape), Upload(), Upload()), true);
+        check("DC14 only a shape that can move is told apart from missing geometry",
+            DepthCoverage.Model(Source(shape with { PoseIssue = "controller" }), new[] { Upload() }).All(i => i.Moves)
+            && DepthCoverage.Model(Source(shape), Array.Empty<NifMeshBuilder.BuiltMesh>()).Any(i => !i.Moves), true);
+        DoubtfulBlockersSelfTest.Run(check);
         check("DC8 runtime pose failures remain unknown even for a hidden source", Complete(Source(shape with { PoseIssue = "controller" }), Upload())
             || Complete(Source(shape with { Hidden = true, PoseIssue = "controller" })), false);
         check("DC9 static hidden shapes and effects need no depth upload", Complete(Source(shape with { Hidden = true }))

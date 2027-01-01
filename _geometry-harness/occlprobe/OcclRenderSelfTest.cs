@@ -116,6 +116,24 @@ static class OcclRenderSelfTest
             && Read(baseMissing).Score.Issues.Any(x => x.Contains("1 placement.") && !x.Contains("1 placements"))
             && Read(issue).Score.Issues.Any(x => x.Contains("missing far wall")),
             "where a wall might hide the object the modder needs the reason for withholding the score");
+        OcclusionPixelResult Judged(ShapeVisibility seen, int unknownBases = 0)
+        {
+            var report = Report(); report["depthScene"]!["complete"] = false; report["depthScene"]!["unreadBase"] = unknownBases;
+            report["depthScene"]!["issues"]!.AsArray().Add("mill.nif: live pose");
+            foreach (var c in report["planes"]![0]!["candidates"]!.AsArray())
+                if (c!["visibility"] is not null) c["visibility"] = JsonSerializer.SerializeToNode(seen);
+            return Read(report).Score;
+        }
+        var shown = new ShapeVisibility(12, 10, 2, null) { Band = new(OcclusionPixelScore.Policy, 3, null), Blockers = new(3, null, null) };
+        var covered = new ShapeVisibility(12, 0, 12, null) { Band = new(OcclusionPixelScore.Policy, 0, null), Blockers = new(0, null, "Bridge") };
+        check("RV37 an object that can move elsewhere in the scene does not undo a visible loss", Judged(shown) is { Assessed: true, VisibleHiding: true }, "nothing undrawn stands in the way");
+        check("RV38 an undrawn bridge that may already hide the object keeps the loss open, and is named",
+            Judged(shown with { Blockers = new(3, null, "Bridge") }) is { Assessed: false } b && b.Issues.Any(x => x.Contains("Bridge")), "the missing-bridge control");
+        check("RV39 fixed objects that hide the shape settle the view", Judged(covered) is { Assessed: true, VisibleHiding: false }
+            && Judged(covered, 2) is { Assessed: true, VisibleHiding: false }, "more objects can only hide more");
+        check("RV40 a gate that hides the shape keeps the view open, and is named",
+            Judged(covered with { Blockers = new(4, "Gate", null) }) is { Assessed: false } g && g.Issues.Any(x => x.Contains("Gate")), "opening it would show the object");
+        check("RV41 an unknown base may hide a visible loss", !Judged(shown, 2).Assessed, "its size is unknown");
         bool changed = false;
         try { OcclRenderEvidence.Read(Report(), plan, expected, _ => throw new IOException("asset changed")); } catch (IOException) { changed = true; }
         check("RV28 changed consumed assets cannot publish a score", changed, "fresh resolver verification is required");

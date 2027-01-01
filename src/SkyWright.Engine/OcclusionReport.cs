@@ -126,6 +126,19 @@ public static class OcclusionReport
             if (measured.Assessed != bandAssessed) return Bad();
             result = result with { Band = measured };
         }
+        if (obj["Blockers"] is not null)
+        {
+            if (obj["Blockers"] is not JsonObject check || !check.ContainsKey("InBandPastFixed")
+                || (check["Moving"] is not null && Text(check["Moving"]) is null)
+                || (check["Missing"] is not null && Text(check["Missing"]) is null)) return Bad();
+            int? past = null;
+            if (check["InBandPastFixed"] is { } raw)
+            {
+                if (raw is not JsonValue pv || !pv.TryGetValue<int>(out int n)) return Bad();
+                past = n;
+            }
+            result = result with { Blockers = new(past, Text(check["Moving"]), Text(check["Missing"])) };
+        }
         return result;
     }
 }

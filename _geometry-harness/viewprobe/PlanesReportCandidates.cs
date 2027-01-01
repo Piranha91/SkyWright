@@ -309,7 +309,7 @@ static class PlanesReportCandidatesSelfTest
         var isolated = depth.SelectMeasurements(state)!;
         int calls = 0;
         var expectedVisibility = new SkyWright.Engine.ShapeVisibility(100, 12, 88, null);
-        state.MarkVisible(s => { calls++; return expectedVisibility; }, isolated);
+        state.MarkVisible((_, s) => { calls++; return expectedVisibility; }, isolated);
         Check(calls == 1 && isolated.Count == 1 && state.Refs.Count == 4 && state.Planes.Count == 2
               && ReferenceEquals(state.Refs[0], measureRefs[0]) && measureRefs[0].Parts[0].CulledBy.Count == 2,
             "PM1 selected isolation leaves complete scene and all culling owners intact");
@@ -322,13 +322,13 @@ static class PlanesReportCandidatesSelfTest
         Check(scope["sceneEligibleShapes"]!.GetValue<int>() == 2 && scope["selectedShapes"]!.GetValue<int>() == 1
               && scope["omittedShapes"]!.GetValue<int>() == 1 && scope["selectionSha256"]!.GetValue<string>() == selection.Sha256,
             "PM4 selection metadata accounts for every eligible shape and identifies the request");
-        calls = 0; state.MarkVisible(s => { calls++; return expectedVisibility; });
+        calls = 0; state.MarkVisible((_, s) => { calls++; return expectedVisibility; });
         Check(calls == 2 && measureRefs[0].Parts.All(s => s.Visibility == expectedVisibility),
             "PM5 legacy measurement without a selector still measures every eligible shape");
         Check(new DepthMeasurement().SelectMeasurements(state) is null,
             "PM6 report projection alone never selects measurements");
         var emptyDepth = new DepthMeasurement { MeasurementSelection = Selection(",\"subjects\":[]") };
-        calls = 0; state.MarkVisible(s => { calls++; return expectedVisibility; }, emptyDepth.SelectMeasurements(state));
+        calls = 0; state.MarkVisible((_, s) => { calls++; return expectedVisibility; }, emptyDepth.SelectMeasurements(state));
         Check(calls == 0 && measureRefs[0].Parts.All(s => s.Visibility is { Assessed: false }),
             "PM7 explicit empty selection has no measurements rather than zero-valued clear results");
 

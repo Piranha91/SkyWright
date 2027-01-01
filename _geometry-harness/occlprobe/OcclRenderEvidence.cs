@@ -118,16 +118,20 @@ sealed record OcclRenderEvidence(OcclusionPixelResult Score, string SceneDepthSh
                 && Vector(row["refPosition"], V(subject.Position)) && Vector(row["refRotation"], V(subject.Rotation))
                 && Number(row["refScale"], subject.Scale), "subject geometry");
         }
-        bool complete = Bool(scene!["complete"], true) && scene["issues"]!.AsArray().Count == 0 && Number(scene["unreadBase"], 0)
-            && Bool(inputs["complete"], true) && inputs["issues"]!.AsArray().Count == 0 && assets.All(a => a.Complete)
+        // A file that could not be read leaves the whole view open. An object that can move or was not fully drawn is
+        // judged shape by shape (BlockerCheck); one whose record is unknown has no known size, so it may hide anything.
+        bool read = Bool(inputs["complete"], true) && inputs["issues"]!.AsArray().Count == 0 && assets.All(a => a.Complete)
             && doc["unreadableAssets"] is null && doc["terrainLayersUnreadable"] is null;
+        bool drawn = Bool(scene!["complete"], true) && scene["issues"]!.AsArray().Count == 0;
+        int unread = scene["unreadBase"] is JsonValue count && count.TryGetValue<int>(out int n) ? n : int.MaxValue;
         revalidate(assets);
-        var score = OcclusionReport.ScoreSubject(planes[0], plan.Subject, complete);
-        if (!complete)
+        var score = OcclusionReport.ScoreSubject(planes[0], plan.Subject, drawn && read && unread == 0);
+        bool open = !read || unread > 0 && score.VisibleHiding;
+        if (open || score.Issues.Contains(OcclusionPixelScore.IncompleteScene))
         {
             // Carry the cause into the portable result. Keep the full list in the renderer receipt.
             var reasons = score.Issues.ToList();
-            if (scene["unreadBase"] is JsonValue count && count.TryGetValue<int>(out int unread) && unread > 0)
+            if (unread > 0)
                 reasons.Add($"SkyWright could not identify the base record for {unread} placement{(unread == 1 ? "" : "s")}.");
             if (scene["issues"]!.AsArray().FirstOrDefault() is { } obstacle && Text(obstacle) is { Length: > 0 } why)
                 reasons.Add($"An object that could block the view has incomplete geometry. {why}");
@@ -137,7 +141,7 @@ sealed record OcclRenderEvidence(OcclusionPixelResult Score, string SceneDepthSh
                 reasons.Add("SkyWright could not read all terrain layers in this view.");
             if (doc["unreadableAssets"] is not null)
                 reasons.Add("SkyWright could not read all the files needed to draw this view.");
-            score = score with { Issues = reasons };
+            score = score with { Assessed = false, Issues = reasons };
         }
         return new(score, Text(doc["sceneDepthSha256"])!, Text(doc["inputSha256"])!, assets);
     }

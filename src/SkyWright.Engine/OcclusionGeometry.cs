@@ -160,6 +160,9 @@ public sealed record ShapeVisibility(int RasterPixels, int VisiblePixels, int Hi
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OcclusionBandCount? Band { get; init; }
+    /// <summary>Set when some blockers in the scene are incomplete or can move; null when it was not measured.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BlockerCheck? Blockers { get; init; }
     public bool Assessed => Issue is null;
     public static ShapeVisibility Compare(ReadOnlySpan<float> shapeDepth, ReadOnlySpan<float> sceneDepth,
                                            float depthTolerance = 0)

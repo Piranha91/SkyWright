@@ -20,8 +20,8 @@ static class RenderBaseFacts
         {
             // a base with no model at all (a sound marker, a texture set placed as a decal): its editor ID and record type
             // still name it in the 3D view's marker menu and tip, where it was "Other, no model" (correction 13); it has no
-            // mesh, mark or box
-            if (record is IPlaceableObjectGetter or ITextureSetGetter && record is ISkyrimMajorRecordGetter pr)
+            // mesh, mark or box. People and creatures are known too: they stand or walk, and are never a fixed obstacle.
+            if (record is IPlaceableObjectGetter or ITextureSetGetter or INpcSpawnGetter && record is ISkyrimMajorRecordGetter pr)
             {
                 if (!string.IsNullOrWhiteSpace(pr.EditorID)) editorIds[pr.FormKey] = pr.EditorID!;
                 else editorIds.Remove(pr.FormKey);
@@ -63,6 +63,10 @@ static class RenderBaseFacts
         else bounds.Remove(rec.FormKey);
     }
 
+    /// <summary>Whether the game can move a placed object of this base type: a door opens, a loose object is pushed or taken.</summary>
+    internal static bool CanMove(string? type) => type is "Door" or "MoveableStatic" or "MiscItem" or "Weapon" or "Armor"
+        or "Ammunition" or "Book" or "Ingredient" or "Ingestible" or "Key" or "SoulGem" or "Scroll" or "AlchemicalApparatus";
+
     /// <summary>A light's kind in the editor's words, from its flags: a spot or not, and whether it casts shadows (the
     /// 3D view's Markers layer picks the light's marker shape by it).</summary>
     internal static string LightKind(Light.Flag flags) =>
@@ -96,6 +100,9 @@ static class RenderBaseFacts
         check("RB4 known model-less base is not an unread base", types.GetValueOrDefault(key) == "Static", true);
         var light = new FormKey(mod, 0x801); Observe(new Light(light, SkyrimRelease.SkyrimSE));
         check("RB5 model-less lights retain known identity", types.GetValueOrDefault(light) == "Light" && !meshes.ContainsKey(light), true);
+        var person = new FormKey(mod, 0x804); Observe(new Npc(person, SkyrimRelease.SkyrimSE) { EditorID = "Lod" });
+        check("RB12 a person is a known base, not an unread one", types.GetValueOrDefault(person) == "Npc" && !meshes.ContainsKey(person), true);
+        check("RB13 a door can move and a static cannot", CanMove("Door") && !CanMove("Static") && !CanMove(null), true);
         check("RB6 a genuinely absent base remains unknown", types.ContainsKey(new FormKey(mod, 0x999)), false);
         Observe(new Static(key, SkyrimRelease.SkyrimSE) { Model = new Model { File = "new.nif" }, EditorID = "new" });
         check("RB7 later model and name are used", meshes[key] == "new.nif" && edids[key] == "new", true);

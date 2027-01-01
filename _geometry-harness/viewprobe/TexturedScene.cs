@@ -193,6 +193,10 @@ readonly record struct SceneRef(string MeshRelPath, Vec3 Position, Vec3 Rotation
                                 bool BosRandom = false, int StateChange = 0, string? StateLabel = null,
                                 bool Constructed = false, Vector3 HighlightColor = default)
 {
+    /// <summary>A door, a loose object, or one an enable parent can switch off: it may not stay where it is drawn.</summary>
+    public bool Movable { get; init; }
+    /// <summary>The base record's own bounds, in the model's space.</summary>
+    public (Vec3 Min, Vec3 Max)? RecordBounds { get; init; }
     public bool BosSwapped => BosRecordBase is not null;
     /// <summary>--state: +1 the flip brings this ref in, −1 it takes it out (drawn only in the diff view), 0 unchanged.</summary>
     public bool StateArrives => StateChange > 0;
@@ -1410,9 +1414,11 @@ static class TexturedScene
             if (geometryInputIssues.TryGetValue(rel, out var geometryInputIssue)) ro.Issue ??= geometryInputIssue;
             if (depthMeasurement is not null && depthCoverageRead.Add(rel))
             {
-                if (source.Issue is not null) occl.DepthIssues.Add($"{rel}: {source.Issue}");
-                if (geometryInputIssue is not null) occl.DepthIssues.Add($"{rel}: {geometryInputIssue}");
-                foreach (var issue in DepthCoverage.Model(source.Model, built)) occl.DepthIssues.Add($"{rel}: {issue}");
+                var issues = DepthCoverage.Model(source.Model, built).ToList();
+                if (geometryInputIssue is not null) issues.Insert(0, geometryInputIssue);
+                if (source.Issue is not null) issues.Insert(0, source.Issue);
+                occl.DepthIssues.AddRange(issues.Select(i => $"{rel}: {i.Text}"));
+                if (issues.Count > 0) occl.DepthDoubts[r.MeshRelPath] = issues.Any(i => !i.Moves);
             }
             if (built is null || built.Count == 0)
             {
@@ -2920,7 +2926,27 @@ static class TexturedScene
                 // not mean the same mask.
                 var maskCache = new ViewProbe.MaskEvidenceCache(ViewProbe.MaskEvidence.VerifyRequested);
                 var measurementSelection = depthMeasurement?.SelectMeasurements(occl);
-                occl.MarkVisible(part =>
+                // --occlusion-band-counts: what the fixed objects hide on their own (DoubtfulBlockers.cs)
+                DoubtfulBlockers? doubtful = null; var fixedDepth = plainDepth;
+                if (depthMeasurement?.VisibleBand == true && cullAbove is null && stateView.BuiltMode != "diff")
+                {
+                    doubtful = new DoubtfulBlockers(occl, measurementSelection);
+                    foreach (var actor in npcActors) doubtful.Hidden.UnionWith(actor.Meshes);
+                    if (doubtful.Hidden.Any(m => savedVisibility.GetValueOrDefault(m)))
+                        try
+                        {
+                            foreach (var m in allMeshes) m.IsRendering = savedVisibility[m] && !doubtful.Hidden.Contains(m);
+                            Draw(fixedDepth = new float[sizeW * sizeH], singleSample: true, readColour: false);
+                        }
+                        finally { foreach (var (m, visible) in savedVisibility) m.IsRendering = visible; }
+                }
+                var invViewProj = viewProj.Inverted();
+                Vector3 WorldAt(int x, int y, float depth)
+                {
+                    var c = GlVec4.TransformRow(new GlVec4((x + 0.5f) / sizeW * 2 - 1, (y + 0.5f) / sizeH * 2 - 1, depth * 2 - 1, 1f), invViewProj);
+                    return new Vector3(c.X, -c.Z, c.Y) / c.W;
+                }
+                occl.MarkVisible((subject, part) =>
                 {
                     if (occl.VisibilityDraws >= occl.VisibilityBudget)
                         return new ShapeVisibility(0, 0, 0, "explicit per-view visibility draw budget exhausted");
@@ -2952,7 +2978,8 @@ static class TexturedScene
                         part.IsolatedDepthHash = DepthHash(ownDepth);
                         var measured = ShapeVisibility.Compare(ownDepth, plainDepth);
                         if (depthMeasurement?.VisibleBand == true)
-                            measured = measured with { Band = OcclusionPixelScore.FromDepth(ownDepth, plainDepth, sizeW, sizeH, measured) };
+                            measured = measured with { Band = OcclusionPixelScore.FromDepth(ownDepth, plainDepth, sizeW, sizeH, measured),
+                                Blockers = doubtful?.Check(subject, part, cam.Eye, ownDepth, plainDepth, fixedDepth, sizeW, sizeH, WorldAt) };
                         if (counted is { } c)
                         {
                             depthMeasurement!.CpuCheckedShapes++;

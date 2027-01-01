@@ -77,6 +77,22 @@ public sealed class OcclusionReportTests
     }
 
     [Fact]
+    public void A_written_blocker_check_is_read_back_and_decides_an_incomplete_scene()
+    {
+        OcclusionPixelResult With(BlockerCheck check)
+        {
+            var doc = Report();
+            Overlay(doc)["visibility"]!["Blockers"] = System.Text.Json.JsonSerializer.SerializeToNode(check);
+            return Score(doc, complete: false);
+        }
+        Assert.True(With(new(3, null, null)).VisibleHiding);
+        Assert.Contains("Bridge", Assert.Single(With(new(3, null, "Bridge")).Issues));
+        Assert.False(With(new(null, null, null)).Assessed);
+        var bad = Report(); Overlay(bad)["visibility"]!["Blockers"] = new JsonObject { ["Moving"] = null };
+        Assert.False(Score(bad, complete: false).Assessed);
+    }
+
+    [Fact]
     public void Bad_schema_join_and_duplicate_overlays_are_rejected()
     {
         void Reject(Action<JsonObject> change)
