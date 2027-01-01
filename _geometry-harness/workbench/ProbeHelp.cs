@@ -61,15 +61,15 @@ internal static class ProbeHelp
             """),
 
         ["geometry.placement-contact"] = new(
-            "Looks for objects left floating or sunken when another mod moves or removes their support.",
-            """
+            "Looks for objects left floating when another mod moves or removes their support.",
+            $"""
             Nothing in the game's data says that a plate sits on a table or a lantern hangs on a wall, so the check works it out from the shapes.
 
             For every placed object that a mod moved, turned, resized, sent to another area or removed, it rebuilds the scene as it was without that mod and finds what was touching the object there: things resting on it or fixed against it, judged by their solid shapes. Then it looks at the same things in your load order. Is the object still holding them up, has something else taken its place, or is there nothing within a hair's breadth? Nothing means the thing is left floating where its support used to be.
 
-            Only fixed objects count. Loose items such as cups and books drop to the floor when the area loads, so they are listed apart as information. Something that already floated before the mod made its change is not counted against it.
+            Fixed objects are always listed. A loose item such as a cup or a book is listed when it lost its only measured support and nothing was measured beneath it within 128 units, or when a quest uses it. Where a loose item ends up depends on the game's physics, which the check does not predict. Something that already floated before the mod made its change is not counted against it.
 
-            Supports it cannot read are counted as not judged. Outdoors the ground itself is not treated as a support here, so it may point at an object that is really standing on the ground.
+            Loose clutter never counts as holding up a fixed object, and outdoors the ground counts as a support. An object or ground it cannot read is counted as not judged, and so stays unconfirmed when a fix is rechecked. An object that now sits inside another one is left to the {Named("geometry.object-overlap")} check.
             """),
 
         ["loadability.dangling-references"] = new(

@@ -865,7 +865,7 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(1500, ended: true);
         var expect = new Dictionary<string, (string Word, string Starts)>
         {
-            ["geometry.placement-contact"] = ("ended with an error", "\"Floating or sunken objects\" ended with an error, so it has no result."),
+            ["geometry.placement-contact"] = ("ended with an error", "\"Floating objects\" ended with an error, so it has no result."),
             ["records.cell-attributes"] = ("needed another check to pass", "\"Reverted cell settings\" needs \"Missing masters and load order\" to "),
             ["geometry.route-cut"] = ("found no program to run", "\"Blocked NPC paths\" could not run because its program is missing from this SkyWright folder."),
             ["environment.lighting"] = ("could not read a plugin", "\"Orphaned or blocked lights\" could not read the header of Odd.esp"),

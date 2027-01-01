@@ -15,7 +15,7 @@ internal static class ProbeNames
     internal static string? Title(string id) => id switch
     {
         "loadability.masters-and-order" => "Missing masters and load order",
-        "geometry.placement-contact" => "Floating or sunken objects",
+        "geometry.placement-contact" => "Floating objects",
         "geometry.navmesh-ownership" => "Lost navmesh edits",
         "geometry.object-overlap" => "Overlapping objects",
         "environment.land-seams" => "Gaps in the landscape",

@@ -2959,7 +2959,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var b = Shell.Bundle ?? throw new InvalidOperationException("Open the scan results before checking a move.");
         mark?.Invoke("press");
         if (Recheck.ContactArm(b.Dir, b.Arm, new[] { key.ToString() }).Why is not null)
-            throw new InvalidOperationException("Run the Floating or sunken objects check before using Nudge.");
+            throw new InvalidOperationException("Run the Floating objects check before using Nudge.");
         mark?.Invoke("contactArm");
         if (((IWorkbenchScene)this).Trials is not { } trials || trials.WorkFolder is null)
             throw new InvalidOperationException("In Settings, choose a Scan work folder outside the MO2 instance and game folders.");
@@ -3233,7 +3233,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (scope is not ("cell" or "plugin")) throw new InvalidOperationException($"'{scope}' is not a batch nudge; nudge a cell or a plugin.");
         var b = Shell.Bundle ?? throw new InvalidOperationException("Open the scan results before checking a move.");
         if (Recheck.ContactArm(b.Dir, b.Arm, new[] { "x" }).Why is not null)
-            throw new InvalidOperationException("Run the Floating or sunken objects check before using Nudge.");
+            throw new InvalidOperationException("Run the Floating objects check before using Nudge.");
         var work = new LiveSurface().WorkFolder ?? throw new InvalidOperationException("In Settings, choose a Scan work folder outside the MO2 instance and game folders.");
         var harness = Shell.Launcher.Engine.HarnessDir();
         var probeExe = HarnessShared.CheckoutLayout.ProgramExe(harness, "overlapprobe");

@@ -616,7 +616,7 @@ internal static class NudgeProofRule
         if (rc.Result.Disabled is { } off && (rc.Result.Nudged is null || rc.Result.Scene is null))
             return Missing($"SkyWright could not check the move together with disabling {off}. Check the staged changes again.");
         if (rc.Result.ContactNote is not null || rc.ContactNew is null)
-            return Missing("SkyWright could not check what rests on these objects. Run the Floating or sunken objects check and try again.");
+            return Missing("SkyWright could not check what rests on these objects. Run the Floating objects check and try again.");
         if (rc.Result.Scene?.Incomplete is { } reason) return Missing(reason);
         if (rc.Result.Delta is { Class: PatchClass.Outside } || rc.Result.Coverage is { Lost.Count: > 0 })
             return Missing("The checks could not cover every change in the trial. Review the edits and try again.");

@@ -96,7 +96,7 @@ public sealed class CheckWordsTests
         var checks = new List<PipeCheck>
         {
             new(Check, "Overlapping objects", false, "done", done, done, null, "nothing found", 0),
-            new("geometry.placement-contact", "Floating or sunken objects", false, "done", done, done, null, CheckCoverage.CountsUnread, 0),
+            new("geometry.placement-contact", "Floating objects", false, "done", done, done, null, CheckCoverage.CountsUnread, 0),
         };
         var m = new PipeModel("done", 4, "done", checks, checks.Count, checks.Count, null, 900);
         Assert.Equal("No check found a clash between Mod and your load order. 1 check's counts could not be read.", StartPage.FinishedLine("Mod", m, 0, 0));

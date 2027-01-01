@@ -737,7 +737,7 @@ public sealed class StartPageWordsTests
         Assert.False(staleAborted, "a stale press stopped a check that had ended");
     }
 
-    /// <summary>Review of round 5, should-fixes 2 and 3: in the real scan, stopping "Floating or sunken objects" also stopped
+    /// <summary>Review of round 5, should-fixes 2 and 3: in the real scan, stopping "Floating objects" also stopped
     /// "Orphaned objects" (one program does both), and the menu did not say so before the press; and the Stop sentence ("…;
     /// the rest of the scan goes on") stayed on the status line under the finished scan.</summary>
     [Fact]

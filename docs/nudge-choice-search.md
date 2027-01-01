@@ -51,7 +51,7 @@ Hover over **?** to see which objects are involved.
 
 An old blockage is listed separately. A new blockage near several edits
 can affect all of them. If SkyWright cannot finish a required check, the
-move stays unconfirmed. Include **Overlapping objects**, **Floating or sunken
+move stays unconfirmed. Include **Overlapping objects**, **Floating
 objects** and **Blocked NPC paths** in the scan. Left-click still accepts a position as a manual
 edit. Undo takes back that move.
 

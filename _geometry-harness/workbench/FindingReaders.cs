@@ -382,7 +382,7 @@ internal static class FindingWords
         "Unjudgeable" => "Could not be judged",
         "NoThroughRoute" => "No through route here",
         "OVERLAP" => "Overlap",
-        "CONTACT" => "Floating or sunken",
+        "CONTACT" => "Floating",
         // the rows that name no place (FindingReaders' notes), whose own codes are internal words
         "unreadable" or "walkFailures" => "Could not be read",
         "unreadable record" => "Record could not be read",

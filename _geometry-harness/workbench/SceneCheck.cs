@@ -64,7 +64,7 @@ internal sealed record SceneEdits(IReadOnlyList<string> Moves, IReadOnlyList<str
         }
         Read(primary, primaryIsSupport);
         if (!primaryIsSupport && contact is not null) Read(contact, true);
-        if (contact is null) incomplete = "Run the Floating or sunken objects check and try again.";
+        if (contact is null) incomplete = "Run the Floating objects check and try again.";
         if (checkedRoutes.Any(r => r.Word is not ("held" or "cut")))
             incomplete ??= "Walking routes were not checked successfully. Include Blocked NPC paths in the scan and try again.";
         var scene = new SceneCheck(this, issues, incomplete, each);
