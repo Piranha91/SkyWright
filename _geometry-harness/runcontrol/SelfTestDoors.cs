@@ -2,8 +2,8 @@ using System.Diagnostics;
 
 namespace RunControl;
 
-/// <summary>The load-door check (geometry.load-door) through runcontrol's own parts: the registry row is held (opt-in) and
-/// planned only when named, and the real conflictdiff and the sweep's created-row split read doorprobe's KD22 emits (a door a
+/// <summary>The load-door check (geometry.load-door) through runcontrol's own parts: the registry row is planned
+/// like any other check, and the real conflictdiff and the sweep's created-row split read doorprobe's KD22 emits (a door a
 /// ticked mod places, its far side broken with it, absent without it) as a new defect of the arm.</summary>
 static class SelfTestDoors
 {
@@ -21,22 +21,15 @@ static class SelfTestDoors
 
     public static void Run(Action<string, Func<string?>> Case, Action<string, string> Skip)
     {
-        Case("doors: the registry row is opt-in, planned not-opted-in without --opt-in and planned with it", () =>
+        Case("doors: the registry row is planned without being asked for", () =>
         {
             var reg = Registry.Load(Checkout.Registry);
             if (Registry.CheckById(reg, Id) is not { } check) return $"the registry has no {Id}";
-            if (check.Get("optIn") is not true) return $"{Id} is not opt-in";
             var problems = Registry.Validate(reg);
             if (problems.Count > 0) return "the registry does not validate: " + string.Join("; ", problems);
             var arms = new List<PyDict> { new() { ["armId"] = "baseline", ["kind"] = "baseline" }, new() { ["armId"] = "combined", ["kind"] = "candidate" } };
-            var app = Registry.Applicability(reg, null);
-            string StatusOf(IReadOnlySet<string> opted)
-            {
-                var (checks, _, _, _, _) = Plan.FreezeChecks([check], app, arms, "baseline", opted, new PyDict(), null, Checkout.Harness, ["unsupported", "manual"]);
-                return Py.S(checks[0]["status"]);
-            }
-            string without = StatusOf(new HashSet<string>()), with = StatusOf(new HashSet<string> { Id });
-            return without == EvalStore.NotOptedIn && with == "planned" ? null : $"without --opt-in {without}, with it {with}";
+            var (checks, _, _, _, _) = Plan.FreezeChecks([check], Registry.Applicability(reg, null), arms, "baseline", new HashSet<string>(), new PyDict(), null, Checkout.Harness, ["unsupported", "manual"]);
+            return Py.S(checks[0]["status"]) is "planned" ? null : $"its status is {Py.S(checks[0]["status"])}";
         });
 
         const string diffCase = "doors: the real conflictdiff credits KD22's row created on the arm, and the reverse makes it a new defect";
@@ -59,17 +52,12 @@ static class SelfTestDoors
                 var subject = said.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Contains("the subject is ", StringComparison.Ordinal))?.Split("the subject is ")[1].Trim();
                 if (subject is null) return "doorprobe did not name KD22's subject";
                 string b = Path.Combine(dir, "baseline.json"), a = Path.Combine(dir, "arm.json"), r = Path.Combine(dir, "reverse.json");
-                // Exercise the same receipt gate as a packaged scan. Arrival stays unassessed,
-                // while the primary population contains real return-link readings on both sides.
+                // the receipt gate a packaged scan applies
                 foreach (var file in new[] { b, a, r })
                 {
                     var lines = Validator.CoverageLines(PyValue.Dict(PyJson.Loads(File.ReadAllText(file))));
-                    if (lines.Count < 2) return $"missing door coverage in {file}";
+                    if (lines.Count != 2) return $"{lines.Count} coverage lines in {file}, expected the return link and the arrival point";
                     if (Validator.NothingAssessed(lines) is { } none) return $"{file}: {none}";
-                    var walk = lines.Single(line => PyText.Str(PyValue.Dict(line)["Population"]).Contains("characters walking", StringComparison.Ordinal));
-                    if (Validator.NothingAssessed([walk]) is null) return "walking alone must still fail the receipt gate";
-                    if (Validator.NothingAssessed([walk, .. lines.Where(l => l != walk)]) is not null)
-                        return "older files with walking first still measured the return links";
                 }
                 var (dcode, dtext) = Launch(cd, b, a);
                 var diff = OrderSweep.ParseDiff(dtext);

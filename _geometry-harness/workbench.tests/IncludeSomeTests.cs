@@ -177,7 +177,7 @@ public sealed class IncludeSomeTests : IDisposable
     [Fact]
     public void AHeldBackCheckIsPlannedOnlyWhileItsSwitchIsOn()
     {
-        const string held = "geometry.load-door";
+        const string held = "loadability.missing-assets";
         var inst = Path.Combine(_root, "inst");
         var l = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
         l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
@@ -234,7 +234,7 @@ public sealed class IncludeSomeTests : IDisposable
     [Fact]
     public void AfterAScanTheSwitchesStayAndChooseTheSecondScansChecks()
     {
-        const string held = "geometry.load-door";
+        const string held = "loadability.missing-assets";
         var inst = Path.Combine(_root, "inst");
         var l = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
         l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();

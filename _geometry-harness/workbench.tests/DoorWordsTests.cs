@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HarnessShared;
 using Workbench;
 using Xunit;
 
@@ -6,12 +7,12 @@ namespace WorkbenchTests;
 
 /// <summary>The load-door check's rows in a modder's words (DoorWords), read from the summaries doorprobe itself wrote
 /// (fixtures/doors/kd-full.json, written by `doorprobe --write-kd-emits` and committed with this test), so a wording change in
-/// the probe turns a test red (Gate A review ruling 15); and the held tile.</summary>
+/// the probe turns a test red (Gate A review ruling 15).</summary>
 [Trait("tier", "unit")]
 public sealed class DoorWordsTests
 {
     // words a modder should never meet in the rows or the tile
-    static readonly string[] Banned = { "own view", "winning", "form", "optIn", "opt-in", "emit", "predicate", "teleport", "XTEL", "DOOR-ARRIVAL", "DOOR-PAIR", "Unmeasured", "Holds", "beyond" };
+    static readonly string[] Banned = { "own view", "winning", "form", "optIn", "opt-in", "emit", "predicate", "teleport", "XTEL", "DOOR-ARRIVAL-POINT", "DOOR-PAIR", "Unmeasured", "Holds", "beyond" };
 
     static void Plain(string text)
     {
@@ -41,49 +42,13 @@ public sealed class DoorWordsTests
     static string Say(string summary) => DoorWords.Sentence(DoorWords.CheckId, summary) ?? throw new Xunit.Sdk.XunitException("no sentence for: " + summary);
 
     [Fact]
-    public void Return_links_keep_their_comparison_and_the_walking_limit_in_either_saved_order()
-    {
-        var links = new HarnessShared.CoverageLine("load doors: the far door leads back", 2212);
-        var walk = new HarnessShared.CoverageLine("load doors: characters walking on from where the door puts them", 0,
-            new Dictionary<string, long> { ["unknown landing"] = 2212 });
-        var limit = Assert.IsType<string>(DoorWords.Limits([links, walk]));
-        Assert.Equal(limit, DoorWords.Limits([walk, links]));
-        Assert.Null(DoorWords.Limits([links, walk with { Judged = 1 }]));
-        Assert.Null(DoorWords.Limits([walk]));
-        var saved = System.Text.Json.JsonSerializer.SerializeToElement(new { coverage = new[] { walk, links } });
-        string rejection = $"extraction-failed: population '{walk.Population}' judged 0 with 2212 unjudgeable: zero findings here is zero assessed subjects";
-        var line = Assert.IsType<string>(DoorWords.EarlierReceipt(saved, rejection));
-        Assert.Contains(limit, line);
-        var full = System.Text.Json.JsonSerializer.SerializeToElement(new { coverage = new[] { walk, links,
-            walk with { Population = "load doors: the player where the door puts them (falls, stuck, inside an object)" },
-            walk with { Population = "load doors: harmful fall after arrival" } } });
-        Assert.Equal(line, DoorWords.EarlierReceipt(full, rejection));
-        Assert.Null(DoorWords.EarlierReceipt(full, rejection.Replace("2212", "4")));
-        Assert.Null(DoorWords.EarlierReceipt(System.Text.Json.JsonSerializer.SerializeToElement(
-            new { coverage = new[] { walk, links, links } }), rejection));
-        Assert.Null(DoorWords.EarlierReceipt(saved, "a plugin was unreadable"));
-        var earlier = new CheckStatus(DoorWords.CheckId, "rejected", null, rejection) { Lines = [line] };
-        Assert.Equal(line, CheckStatusWords.Short(earlier));
-        Assert.Equal(line, Shell.CheckStateWords(earlier).Words);
-        var c = new CheckStatus(DoorWords.CheckId, "ran", 0, null, 2) { Lines = [limit] };
-        Assert.Contains("0 new", CheckStatusWords.Short(c));
-        Assert.Contains($"{2212:N0} return links checked.", CheckStatusWords.Short(c));
-        Assert.Contains("2 already there without them", CheckStatusWords.Rows(c));
-        Assert.Contains("walk away", CheckStatusWords.Short(c with { Rows = 1 }));
-    }
-
-    [Fact]
-    public void Tile_and_help_do_not_turn_navigation_distance_into_a_gameplay_claim()
+    public void Tile_and_help_say_what_is_compared_and_what_is_unconfirmed()
     {
         var help = ProbeHelp.Of(DoorWords.CheckId)!;
-        foreach (var text in new[] { ProbeNames.Says(DoorWords.CheckId), help.What, help.How })
-        {
-            Assert.Contains("unconfirmed", text);
-            Assert.DoesNotContain("characters cannot walk on", text);
-            Assert.DoesNotContain("have nowhere to walk on", text);
-        }
-        Assert.Contains("does not establish whether characters can walk on", help.How);
-        Assert.Contains("normal comparison", help.How);
+        Assert.Contains("no longer lead back", help.What);
+        Assert.Contains("64 units", help.How);
+        Assert.Contains("unconfirmed", help.How);
+        foreach (var text in new[] { ProbeNames.Says(DoorWords.CheckId), help.What, help.How }) Plain(text);
     }
 
     [Fact]
@@ -94,15 +59,23 @@ public sealed class DoorWordsTests
         foreach (var (_, summary) in rows) Plain(Say(summary));
     }
 
-    [Theory]
-    [InlineData("SdHall01")]
-    [InlineData("SdHall24")]
-    public void Navigation_readings_cannot_be_presented_as_unusable_arrivals(string cell)
+    [Fact]
+    public void An_arrival_point_left_behind_names_both_mods_and_claims_no_landing()
     {
-        var s = Say(Row("DOOR-ARRIVAL", cell));
-        Assert.Contains("not judged.", s);
-        Assert.Contains("Distance from the navmesh does not establish whether characters can walk on", s);
-        Assert.DoesNotContain("cannot walk on from where it puts them", s);
+        var s = Say(Row("DOOR-ARRIVAL-POINT", "SdHall26"));
+        Assert.Contains("in SdHall26 from SdA.esp sends you to a point set for where its partner door in SdRoom26 used to stand.", s);
+        Assert.Contains("SdB.esp moved that door 300 units sideways and 100 units up, so the arrival point, once 50 units from the door, is now 320 units from it.", s);
+        Assert.Contains("unconfirmed", s);
+        Plain(s);
+    }
+
+    [Theory]
+    [InlineData("the far door leads nowhere with SdB.esp, carried on by SdPatch.esp; it led back with its own plugin's records")]
+    [InlineData("SdB.esp, carried on by SdPatch.esp moved the far door 3.0 u across and -70.2 u up; the arrival point was 50.0 u from the far door and is now 99.0 u from it")]
+    public void A_plugin_that_only_carries_a_change_on_is_shown_beside_the_mod_that_made_it(string rest)
+    {
+        var s = Say("door 000123:SdA.esp from SdA.esp in Hall; to 000124:SdA.esp in Outside; " + rest);
+        Assert.Contains("SdPatch.esp loads last for that door and carries SdB.esp's change on.", s);
         Plain(s);
     }
 
@@ -119,10 +92,8 @@ public sealed class DoorWordsTests
 
     [Fact]
     public void A_door_not_judged_says_so_and_why()
-    {
-        var s = Say(Row("DOOR-ARRIVAL", "SdHall02"));
-        Assert.Contains(" in SdHall02 from SdA.esp: not judged. Distance from the navmesh", s);
-    }
+        => Assert.Equal("The door 000123:SdA.esp in Hall from SdA.esp: not judged. The record could not be read.",
+            Say("door 000123:SdA.esp from SdA.esp in Hall; to 000124:SdA.esp in Outside; not judged: the record could not be read"));
 
     [Fact]
     public void Another_checks_row_or_an_unknown_shape_gets_no_sentence()
@@ -132,24 +103,32 @@ public sealed class DoorWordsTests
         Assert.Null(DoorWords.Sentence(DoorWords.CheckId, "something else"));
     }
 
+    /// <summary>Both doors of a passage can have an arrival point left behind, each by the other's mod: two rows, neither hiding
+    /// the other, and a recheck credits each.</summary>
     [Fact]
-    public void Historical_distance_rows_preserve_measurements_without_repeating_the_rejected_behavior_claim()
+    public void Both_directions_of_one_passage_are_rows_of_their_own()
     {
-        var said = Say("door 000123:SdA.esp from SdA.esp in Hall; to 000124:SdA.esp in Outside; characters: 259.7 u across and 0 u up from SdB.esp's navmesh; own: 0 u across and 0 u up; across");
-        Assert.Contains("An older check measured", said);
-        Assert.Contains("260 units", said);
-        Assert.Contains("does not establish whether characters can walk on", said);
-        Assert.DoesNotContain("cannot walk on from where it puts them", said);
-        Plain(said);
+        var file = ConflictIo.Read(FixturePath());
+        var both = file with { Conflicts = file.Conflicts.Where(c => c.Kind == "DOOR-ARRIVAL-POINT").ToList() };
+        Assert.Equal(new[] { ("SdA.esp", "SdB.esp"), ("SdB.esp", "SdA.esp") }, both.Conflicts.Select(c => (c.A, c.B)).Order());
+        Assert.Equal(2, BundleConflicts.FindingRowsOf(both, DoorWords.CheckId, null).Select(r => r.Identity).Distinct().Count());
+        var cleared = both with
+        {
+            Conflicts = [],
+            Predicates = both.Conflicts.Select(c => new Predicate(c.Kind, c.A, c.B, c.Necessary[0].FormKey, c.Alternative![0].FormKey, PhysicalState.Gone, "back in place")).ToList(),
+        };
+        var credit = DifferentialRows.Credit(both, cleared);
+        Assert.Equal(2, credit.Outcome.Count);
+        Assert.All(credit.Outcome.Values, o => Assert.Equal(CreditOutcome.Repaired, o));
     }
 
     [Fact]
-    public void The_check_is_held_with_its_own_sentence_from_the_registry()
+    public void The_check_runs_by_default_and_its_rows_can_be_rechecked()
     {
-        var held = Launcher.Registry().Single(c => c.Id == DoorWords.CheckId);
-        Assert.True(held.Held);
-        Assert.Equal("the arrival rules still need confirmation in the game", held.HeldReason);
-        Assert.Equal(held.HeldReason, new Launcher().WhyNotHere(held));
-        Plain(held.HeldReason!);
+        var check = Launcher.Registry().Single(c => c.Id == DoorWords.CheckId);
+        Assert.False(check.Held);
+        Assert.Null(PipelineView.HeldNote(check.Id));
+        Assert.Contains(check.Id, new Launcher().SwitchedOn());
+        Assert.Equal("doorprobe", Recheck.ProbeOfCheck[check.Id]);
     }
 }

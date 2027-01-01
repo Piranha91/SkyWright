@@ -4,45 +4,36 @@ using SkyWright.Engine;
 
 /// <summary>The conflict file and its sidecar. Summary shapes (the app's DoorWords reads them; doorprobe --write-kd-emits
 /// writes a fixture the workbench test reads, so a wording change here turns that test red):
-///   arrival   "door {door} from {plugin} in {cell}; to {far door} in {arrival}; characters: {reading} from {B}'s navmesh; own: {reading}; {side}"
-///   pairing   "door {door} from {plugin} in {cell}; to {far door} in {arrival}; the far door {leads to X|leads nowhere|was removed} with {B}; it led back with its own plugin's records"
-///   not judged "door {door} from {plugin} in {cell}; to {far door} in {arrival}; not judged: {reason}"
-/// where {reading} is "{h} u across and {v} u up" or "more than {N} u across".</summary>
+///   head      "door {door} from {plugin} in {cell}; to {far door} in {arrival}; "
+///   pairing   head + "the far door {leads to X|leads nowhere|was removed} with {B}{carried}; it led back with its own plugin's records"
+///   arrival   head + "{B}{carried} moved the far door {h} u across and {v} u up; the arrival point was {n} u from the far door and is now {n} u from it"
+///   not judged head + "not judged: {reason}"
+/// where {carried} is empty, or ", carried on by {the plugin whose copy loads}".</summary>
 static class DoorEmit
 {
-    public const string ArrivalKind = "DOOR-ARRIVAL";
     public const string PairKind = "DOOR-PAIR";
+    public const string ArrivalKind = "DOOR-ARRIVAL-POINT";
 
-    static PhysicalState Physical(DoorState s) => s == DoorState.Reported ? PhysicalState.Holds : PhysicalState.Unmeasured;
-
-    static string Reading(ArrivalReading r) => r.Status switch
-    {
-        "measured" => $"{r.Across:0.0} u across and {r.Up:+0.0;-0.0;0.0} u up",
-        "beyond" => $"more than {r.AtLeast:0} u across",
-        _ => "not measured: " + r.Reason,
-    };
-
-    static string Head(DoorRow r, IReadOnlyList<string> names) =>
-        $"door {(r.DoorEdid is { Length: > 0 } e ? $"{e} ({r.Door})" : r.Door.ToString())} from {names[r.Winner]} in {r.CellEdid ?? r.Cell.ToString()}; to {r.FarDoor} in {r.ArrivalName ?? "?"}";
+    static string N(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
     public static string Summary(DoorRow r, string kind, IReadOnlyList<string> names)
     {
-        var v = kind == ArrivalKind ? r.Characters : r.Pair;
-        if (v.State == DoorState.NotJudged) return $"{Head(r, names)}; not judged: {v.Reason}";
-        if (kind == ArrivalKind)
-            return $"{Head(r, names)}; characters: {Reading(r.Win.Reading)} from {(r.CharB is { } b ? names[b] : "?")}'s navmesh; own: {Reading(r.Own.Reading)}; {v.Failed}";
-        return $"{Head(r, names)}; the far door {r.PairWinState} with {(r.PairB is { } pb ? names[pb] : "?")}; it led back with its own plugin's records";
+        var (v, by, other) = kind == PairKind ? (r.Pair, r.LinkBy, r.PairB) : (r.ArrivalPoint, r.ArrivalBy ?? r.Winner, r.MovedBy);
+        string head = $"door {(r.DoorEdid is { Length: > 0 } e ? $"{e} ({r.Door})" : r.Door.ToString())} from {names[by]} in {r.CellEdid ?? r.Cell.ToString()}; to {r.FarDoor} in {r.ArrivalName ?? "?"}; ";
+        if (v.State == DoorState.NotJudged) return $"{head}not judged: {v.Reason}";
+        string b = names[other!.Value], carried = r.Win.Far!.Plugin == other ? "" : $", carried on by {names[r.Win.Far.Plugin]}";
+        return kind == PairKind
+            ? $"{head}the far door {r.PairWinState} with {b}{carried}; it led back with its own plugin's records"
+            : $"{head}{b}{carried} moved the far door {N(r.MovedAcross!.Value)} u across and {N(r.MovedUp!.Value)} u up; {v.Reason}";
     }
 
-    static IEnumerable<(DoorRow Row, string Kind, DoorVerdict V, int? B)> Rows(DoorResult res)
+    /// <summary>The listed rows. An arrival point that could not be compared is counted in the coverage, not listed.</summary>
+    static IEnumerable<(DoorRow Row, string Kind, DoorVerdict V, int A, int? B)> Rows(DoorResult res)
     {
         foreach (var r in res.Rows)
         {
-            // The deleted far door already has its pairing row. Its arrival remains unassessed in coverage.
-            if (r.ArrivalConflictCandidate && r.CharB is { } other && other != r.Winner
-                && r.Characters.State != DoorState.NoRow && !(r.Win.Far?.Deleted == true && r.Pair.State == DoorState.Reported))
-                yield return (r, ArrivalKind, r.Characters, r.CharB);
-            if (r.Pair.State != DoorState.NoRow) yield return (r, PairKind, r.Pair, r.PairB);
+            if (r.Pair.State != DoorState.NoRow) yield return (r, PairKind, r.Pair, r.LinkBy, r.PairB);
+            if (r.ArrivalPoint.State == DoorState.Reported) yield return (r, ArrivalKind, r.ArrivalPoint, r.ArrivalBy!.Value, r.MovedBy);
         }
     }
 
@@ -58,78 +49,66 @@ static class DoorEmit
             foreach (var n in c.Necessary)
             {
                 string? destination = c.Alternative?.FirstOrDefault()?.FormKey;
-                var (state, detail) = c.Kind == ArrivalKind
-                    ? (PhysicalState.Unmeasured, LoadDoorRule.CharacterHeld)
-                    : here.Unassessed.TryGetValue(n.FormKey, out var why)
+                var (state, detail) = here.Unassessed.TryGetValue(n.FormKey, out var why)
                     ? (PhysicalState.Unmeasured, why)
                     : here.Scoped && !here.SelectedDoors.Contains(n.FormKey)
                     ? (PhysicalState.Unmeasured, "The door is outside the selected cells.")
                     : !doors.TryGetValue(n.FormKey, out var row)
                     ? (PhysicalState.Unmeasured, "The source door or its destination was missing.")
-                    // The same door with another destination: when that far door leads back, the door works both ways
-                    // here, so the earlier broken pair is not present. This is also how a pair made by re-targeting a
-                    // door reads under the order without the mod that re-targeted it. Anything else proves no return.
-                    : !string.Equals(row.FarDoor.ToString(), destination, StringComparison.OrdinalIgnoreCase)
-                    ? row.Pair is { State: DoorState.NoRow, Reason: LoadDoorRule.LeadsBack }
-                        ? (PhysicalState.Gone, ElsewhereAndBack)
-                        : (PhysicalState.Unmeasured, "The door no longer has the same destination.")
-                    : row.Pair.State == DoorState.Reported
-                    ? (PhysicalState.Holds, row.PairWinState)
-                    : row.Pair is { State: DoorState.NoRow, Reason: LoadDoorRule.LeadsBack }
-                    ? (PhysicalState.Gone, LoadDoorRule.LeadsBack)
-                    : (PhysicalState.Unmeasured, row.Pair.Reason);
+                    : c.Kind == PairKind ? PairNow(row, destination) : ArrivalNow(row, destination, LoadDoorRule.DistanceBefore(n.PhysicalDetail));
                 // keyed as the row is (ConflictIo.RowIdentity over the door and its far door, the row's Alternative), so the
                 // sweep's created-row split finds it
                 var p = new Predicate(c.Kind, c.A, c.B, n.FormKey, destination, state, detail);
-                list.Add(c.Kind == PairKind ? p.WithSource(plugins) : p);
+                list.Add(p.WithSource(plugins));
             }
         return list;
+    }
+
+    static (PhysicalState, string?) PairNow(DoorRow row, string? destination) =>
+        // The same door with another destination: when that far door leads back, the door works both ways
+        // here, so the earlier broken pair is not present. This is also how a pair made by re-targeting a
+        // door reads under the order without the mod that re-targeted it. Anything else proves no return.
+        !string.Equals(row.FarDoor.ToString(), destination, StringComparison.OrdinalIgnoreCase)
+            ? row.Pair is { State: DoorState.NoRow, Reason: LoadDoorRule.LeadsBack }
+                ? (PhysicalState.Gone, ElsewhereAndBack)
+                : (PhysicalState.Unmeasured, "The door no longer has the same destination.")
+            : row.Pair.State == DoorState.Reported ? (PhysicalState.Holds, row.PairWinState)
+            : row.Pair is { State: DoorState.NoRow, Reason: LoadDoorRule.LeadsBack } ? (PhysicalState.Gone, LoadDoorRule.LeadsBack)
+            : (PhysicalState.Unmeasured, row.Pair.Reason);
+
+    /// <summary>Asked of the distance itself, whoever wrote the records: a patch that masters both mods and changes nothing
+    /// that matters leaves the arrival point as far from the door as it was, and clears nothing.</summary>
+    static (PhysicalState, string?) ArrivalNow(DoorRow row, string? destination, double? before)
+    {
+        if (!string.Equals(row.FarDoor.ToString(), destination, StringComparison.OrdinalIgnoreCase))
+            return (PhysicalState.Unmeasured, "The door no longer has the same destination.");
+        if (row.ArrivalPoint.State == DoorState.Reported) return (PhysicalState.Holds, row.ArrivalPoint.Reason);
+        if (row.ArrivalPoint.State == DoorState.NotJudged || row.Now is not { } now || before is not { } was)
+            return (PhysicalState.Unmeasured, row.Now is null || row.ArrivalPoint.State == DoorState.NotJudged ? row.ArrivalPoint.Reason : "The earlier distance could not be read.");
+        string said = $"the arrival point is {N(now)} u from the far door; it was {N(was)} u before that door was moved";
+        return (now <= was + LoadDoorRule.ArrivalNudge ? PhysicalState.Gone : PhysicalState.Holds, said);
     }
 
     public static ConflictFile File(DoorResult res, ConflictFile? baseFile, string? basePath, string instance, ConfigurationIdentity? identity)
     {
         var names = res.Names;
-        var conflicts = Rows(res).Select(x => new Conflict(x.Kind, names[x.Row.Winner], x.B is { } b ? names[b] : "", Summary(x.Row, x.Kind, names),
-            new[] { new ConflictRecord(x.Row.Door.ToString(), "door", x.Row.CellEdid, Physical(x.V.State), x.V.Reason) },
+        var conflicts = Rows(res).Select(x => new Conflict(x.Kind, names[x.A], x.B is { } b ? names[b] : "", Summary(x.Row, x.Kind, names),
+            new[] { new ConflictRecord(x.Row.Door.ToString(), "door", x.Row.CellEdid, x.V.State == DoorState.Reported ? PhysicalState.Holds : PhysicalState.Unmeasured, x.V.Reason) },
             new[] { new ConflictRecord(x.Row.FarDoor.ToString(), "far door", x.Row.ArrivalName) })).ToList();
-        CoverageLine Line(string population, SortedDictionary<string, long> cov, string note)
+        CoverageLine Line(string population, SortedDictionary<string, long> cov)
         {
             var notJudged = cov.Where(kv => kv.Key.StartsWith("not judged: ", StringComparison.Ordinal)).ToDictionary(kv => kv.Key["not judged: ".Length..], kv => kv.Value);
             var noRow = cov.Where(kv => kv.Key != "reported" && !kv.Key.StartsWith("not judged: ", StringComparison.Ordinal));
             return new CoverageLine(population, res.Population - notJudged.Values.Sum(), notJudged,
                 res.SetAside.ToDictionary(kv => kv.Key, kv => kv.Value),
-                $"population {res.Population}; reported {cov.GetValueOrDefault("reported")}; no row: " + string.Join("; ", noRow.Select(kv => $"{kv.Key} {kv.Value}")) + note);
+                $"population {res.Population}; reported {cov.GetValueOrDefault("reported")}; no row: " + string.Join("; ", noRow.Select(kv => $"{kv.Key} {kv.Value}")) + $"; rule {LoadDoorRule.Identity}");
         }
+        // Runcontrol reads the first population as the check's main measurement.
         var coverage = new List<CoverageLine>
         {
-            // Runcontrol validates the first population as the primary measurement.
-            // Pairing is the admitted check. Keep the separate arrival limits visible below it.
-            Line("load doors: the far door leads back", res.PairCoverage, ""),
-            Line("load doors: characters walking on from where the door puts them", res.CharCoverage,
-                 $"; rule {LoadDoorRule.Identity}; character clause held; navmesh distances are descriptive facts only"),
-            // clause (i), the player, is not built: every door is counted not judged, never a silent pass (ruling 5)
-            LoadDoorRule.PlayerClauseBuilt
-                ? throw new InvalidOperationException("the player clause is marked built but doorprobe does not judge it")
-                : new CoverageLine("load doors: the player where the door puts them (falls, stuck, inside an object)", 0,
-                                   new Dictionary<string, long> { [LoadDoorRule.PlayerNotBuilt] = res.Population },
-                                   res.SetAside.ToDictionary(kv => kv.Key, kv => kv.Value), $"population {res.Population}; not built"),
-            new CoverageLine("load doors: harmful fall after arrival", 0,
-                new Dictionary<string, long> { [LoadDoorRule.FallHeld] = res.Population },
-                res.SetAside.ToDictionary(kv => kv.Key, kv => kv.Value), $"population {res.Population}; held"),
+            Line("load doors: the far door leads back", res.PairCoverage),
+            Line("load doors: the arrival point fits where the far door stands", res.ArrivalCoverage),
         };
-        if (res.ArrivalFacts is { } arrival)
-        {
-            // The verified primary output carries measurement coverage even when the
-            // detailed diagnostic sidecar is not included by an older bundle reader.
-            CoverageLine Static(string name, Func<DoorArrivalFact, bool> complete) => new(name,
-                arrival.Facts.Count(complete), new Dictionary<string, long>
-                {
-                    ["inputs were incomplete or the arrival was not visited"] = arrival.Facts.Count(f => !complete(f))
-                }, Note: $"{arrival.Facts.Count} requested door views; {arrival.Cost.ScenesBuilt} shared scenes; "
-                    + $"{arrival.StopReason}; authored static measurements only, no actual landing or behavior verdict");
-            coverage.Add(Static("load doors: physical supporting surfaces", f => f.GeometryComplete));
-            coverage.Add(Static("load doors: local navigation facts", f => f.LocalNavComplete));
-        }
         return new ConflictFile("doorprobe", instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage,
                                 baseFile is null ? null : Predicates(baseFile, res), basePath, "load-time", "baseline", identity);
     }
@@ -137,8 +116,8 @@ static class DoorEmit
     static object View(IReadOnlyList<string> names, ViewFacts v) => new
     {
         farBy = v.Far is null ? null : names[v.Far.Plugin], farDeleted = v.Far?.Deleted, farTeleportDoor = v.Far?.Tele?.Door.ToString(),
-        arrivalInterior = v.ArrivalInterior, areaCells = v.AreaCells.Select(c => c.ToString()), reading = v.Reading, navmesh = v.NearNavmesh, near = v.Near,
-        enabled = v.Enabled, worldspace = v.World?.ToString(), containingCell = v.Far?.Cell.ToString(),
+        farAt = v.Far is { Deleted: false } f ? new[] { f.Pos.X, f.Pos.Y, f.Pos.Z } : null,
+        arrivalInterior = v.ArrivalInterior, enabled = v.Enabled, worldspace = v.World?.ToString(), containingCell = v.Far?.Cell.ToString(),
     };
 
     public static void Write(string path, DoorResult res, ConflictFile? baseFile, string? basePath, string instance, ConfigurationIdentity? identity)
@@ -147,20 +126,19 @@ static class DoorEmit
         var names = res.Names;
         System.IO.File.WriteAllText(path + ".doors.json", JsonSerializer.Serialize(new
         {
-            rule = new { LoadDoorRule.Identity, LoadDoorRule.Clauses, LoadDoorRule.CharacterClauseSet,
-                         LoadDoorRule.PlayerClauseBuilt, LoadDoorRule.ExteriorRing },
-            plugins = names, population = res.Population, worldUnread = res.WorldUnread, characters = res.CharCoverage, pairing = res.PairCoverage, setAside = res.SetAside,
+            rule = new { LoadDoorRule.Identity, LoadDoorRule.ArrivalNudge },
+            plugins = names, population = res.Population, arrivalPoints = res.ArrivalCoverage, pairing = res.PairCoverage, setAside = res.SetAside,
             readIdentity = res.ReadIdentity, readCost = res.ReadCost, scoped = res.Scoped,
-            arrivalFacts = res.ArrivalFacts,
             doors = res.Rows.Select(r => new
             {
                 door = r.Door.ToString(), edid = r.DoorEdid, cell = r.CellEdid ?? r.Cell.ToString(), winner = names[r.Winner], farDoor = r.FarDoor.ToString(),
                 arrival = new[] { r.Arrival.X, r.Arrival.Y, r.Arrival.Z }, arrivalIn = r.ArrivalName,
                 arrivalRotation = r.Teleport is { } t ? new[] { t.Rotation.X, t.Rotation.Y, t.Rotation.Z } : null,
                 noAlarm = r.Teleport?.NoAlarm, sourceEnabled = r.SourceEnabled,
-                characters = new { state = r.Characters.State.ToString(), reason = r.Characters.Reason, failed = r.Characters.Failed, other = r.CharB is { } b ? names[b] : null, otherChosen = r.CharBWhy },
-                pair = new { state = r.Pair.State.ToString(), reason = r.Pair.Reason, farDoorNow = r.PairWinState, other = r.PairB is { } pb ? names[pb] : null },
-                farDoorAcross = r.FarAcross, farDoorUp = r.FarUp, win = View(names, r.Win), own = View(names, r.Own),
+                pair = new { state = r.Pair.State.ToString(), reason = r.Pair.Reason, linkBy = names[r.LinkBy], farDoorNow = r.PairWinState, other = r.PairB is { } pb ? names[pb] : null },
+                arrivalPoint = new { state = r.ArrivalPoint.State.ToString(), reason = r.ArrivalPoint.Reason, keptBy = r.ArrivalBy is { } ab ? names[ab] : null,
+                                     movedBy = r.MovedBy is { } mb ? names[mb] : null, before = r.Before, now = r.Now, movedAcross = r.MovedAcross, movedUp = r.MovedUp },
+                win = View(names, r.Win), own = View(names, r.Own),
             }),
         }, new JsonSerializerOptions { WriteIndented = true }));
     }

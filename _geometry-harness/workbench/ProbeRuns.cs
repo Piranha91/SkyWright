@@ -72,7 +72,6 @@ internal static class ProbeNames
         "loadability.dangling-references" or "loadability.missing-assets" or "records.registration-and-dialogue"
             => "held back until it has found a real clash between two mods",
         SkyWright.Engine.AccessKinds.NpcCheckId => OffByDefault + "its results have not yet been confirmed in the game on a real load order",
-        "geometry.load-door" => "held back until how characters arrive through a door has been confirmed in the game",
         "environment.occlusion" => "experimental: held back until it has been tested in the game and on load orders it was not built with; you can try it on its own",
         _ => null,
     };

@@ -437,7 +437,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which leads does a pass hold for this mod, this cell or these two plugins?](#tool-orderleads.read) — `orderleads.read`
 - [Which lighting clashes does the combination of the selected mods with the rest of the load order make that neither makes alone (a light left with no fixture, a fixture left with no light, a light behind a wall, a light that lights nothing, a fixture lit twice, and the over-limit count), interiors and exteriors?](#tool-lightprobe) — `lightprobe`
 - [Which lights does a load order place in an interior cell, with what radius, shadow and portal-strict flags, and are they enabled at load?](#tool-lightprobe) — `lightprobe`
-- [Which load-door return links changed, and which authored support surfaces and local navigation facts surround the declared arrival?](#tool-doorprobe) — `doorprobe`
+- [Which load doors no longer lead back, or have an arrival point left behind, because two mods changed the two sides?](#tool-doorprobe) — `doorprobe`
 - [Which measured point on each participant does an eye-level camera see, and from which bearings?](#tool-capture-points.pick) — `capture-points.pick`
 - [Which meshes contribute to this winning scene?](#tool-viewprobe.list-meshes) — `viewprobe.list-meshes`
 - [Which motion settings preserve known crossings and clearances at lower cost?](#tool-motion_tune) — `motion_tune`
@@ -2635,22 +2635,19 @@ Source: [_geometry-harness/differential-sweep.ps1](../_geometry-harness/differen
 
 ### doorprobe
 
-**Which load-door return links changed, and which authored support surfaces and local navigation facts surround the declared arrival?**
+**Which load doors no longer lead back, or have an arrival point left behind, because two mods changed the two sides?**
 
-The held geometry.load-door check. Prepared source/far/enable histories compare return links in the door's own view and the combination. A changed return link is a record fact, not proof that an intentional one-way door is broken. Nearest-navmesh distance has no admitted unusable-arrival threshold. Optional --arrival-facts acquires all support storeys, local navigation and optional caller-specified capsule contact facts under one allowance; physical completeness is separate from unknown landing, movement, transition and fall behavior. No game launch or behavioral admission is supplied by this probe.
+The geometry.load-door check. It reads each plugin's version of every load door and its far door, finds the plugin that set the link, the arrival point and the far door's place, and compares two mods. Both comparisons are about records; where the game finally stands the player is not measured.
 
 Inputs: A load order (profile or --order candidate); optionally an earlier emit (--base).
 
-Outputs: A conflict file of held DOOR-PAIR record rows and explicit unjudged arrival behavior, with separate support/navigation coverage when requested; historical --base rows are re-asked under the current held rules.; Beside it OUT.json.doors.json: every door's readings in both views, its far door and its verdicts.
+Outputs: A conflict file of DOOR-PAIR and DOOR-ARRIVAL-POINT rows; with --base, each earlier row re-asked under this order.; Beside it OUT.json.doors.json: every door's facts in both views, who set each value, and both verdicts.
 
 Source: [_geometry-harness/doorprobe/Program.cs](../_geometry-harness/doorprobe/Program.cs) — `// doorprobe — load doors another mod broke on the far side`
 
 
 Modifiers (do not select a separate mode):
 
-- `--arrival-allowance-seconds` — One allowance for the entire arrival-fact phase, default 120 seconds; final input verification is mandatory and can extend wall time.
-- `--arrival-body` — With --arrival-facts, BOTTOM,TOP,RADIUS specifies a caller-supplied capsule hypothesis; no default body or calibrated movement claim is inferred.
-- `--arrival-facts` — With prepared world reads, acquire shared physical support and local navigation facts at declared arrivals; unvisited or incomplete views remain explicit, with no landing or behavioral verdict.
 - `--base` — An earlier doorprobe emit: each of its rows re-asked under this order (Predicates).
 - `--cells` — Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.
 - `--emit` — Write the conflict file here (required); OUT.json.doors.json beside it.
@@ -2659,7 +2656,7 @@ Modifiers (do not select a separate mode):
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--profile` — MO2 profile name (supplied for this run).
 - `--self-test` — Run the known answers on a synthetic order and exit.
-- `--world-read` — on (default) reads compact prepared source/far/enable histories with no geometry; off retains the whole-order comparison and descriptive navmesh diagnostics.
+- `--world-read` — on (default) reads the prepared door records; off walks the whole load order instead, for comparison.
 - `--world-read-cache` — Folder for the shared prepared world files (else SKYWRIGHT_WORLD_READ_CACHE).
 - `--write-kd-emits` — Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit.
 

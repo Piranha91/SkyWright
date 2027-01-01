@@ -123,13 +123,14 @@ internal static class ProbeHelp
             """),
 
         ["geometry.load-door"] = new(
-            "Finds load doors whose return link changed. Safe arrival and NPC movement after arrival are unconfirmed.",
+            "Finds load doors that no longer lead back, or whose arrival point was left behind when another mod moved the door.",
             """
-            A load door records an arrival point and a partner door. The normal comparison checks whether the partner still leads back, leads somewhere else, has no return link, or was removed. It compares your load order with the door's own mod and the files that mod needs. A changed return link is a record fact; it does not show whether a character can arrive or leave safely.
+            A load door records the door it leads to and the point where you arrive. Both can stop fitting the other side when two mods change the two ends of one passage.
 
-            Experimental arrival measurements collect physical surfaces on every storey, nearby walking triangles, and their local connections. A chosen body shape can also be checked for nearby surfaces. Missing geometry and unfinished work remain unassessed.
+            Return link: the door you come out of led back with the records the first door's mod was made with, and with your load order it leads somewhere else, leads nowhere or was removed. Doors made to work one way are left out.
+            Arrival point: one mod set the point for where the far door stood, and another mod now stands that door more than 64 units from there, in any direction. Which of the two loads later does not matter.
 
-            Distance from the navmesh alone does not establish whether characters can walk on, and these measurements do not establish a safe landing, a harmful fall or a usable route. The check stays held in the app while those behavioral questions remain unconfirmed.
+            When a later plugin only carries a change on, the row names the mod that made the change and shows the plugin beside it. A plugin made with the other mod is taken to know about it, and is not listed against it. These are differences between records: where the game finally stands the player is unconfirmed, because it can adjust an arrival.
             """),
 
         ["environment.occlusion"] = new(

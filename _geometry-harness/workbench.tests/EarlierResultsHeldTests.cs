@@ -9,7 +9,7 @@ namespace WorkbenchTests;
 [Trait("tier", "unit")]
 public sealed class EarlierResultsHeldTests : IDisposable
 {
-    const string Held = "geometry.load-door";
+    const string Held = "loadability.missing-assets";
     readonly string _root = Path.Combine(Path.GetTempPath(), "sw-earlier-held-" + Guid.NewGuid().ToString("N"));
 
     public EarlierResultsHeldTests() => Directory.CreateDirectory(_root);

@@ -26,8 +26,8 @@ public sealed class AccessHeldTests
         Assert.DoesNotContain(l.Planned(), p => p.Id == AccessKinds.PlayerCheckId);
         Assert.Equal(Why, PipelineView.HeldNote(c.Id));
         // another held check's words keep their lead
-        Assert.StartsWith("Not validated: held back until", PipelineView.HeldNote("geometry.load-door"));
-        Assert.StartsWith("Skipped: held back until", l.Planned().Single(p => p.Id == "geometry.load-door").Why);
+        Assert.StartsWith("Not validated: held back until", PipelineView.HeldNote("loadability.missing-assets"));
+        Assert.StartsWith("Skipped: held back until", l.Planned().Single(p => p.Id == "loadability.missing-assets").Why);
     }
 
     [Fact]

@@ -485,10 +485,8 @@
     {
       "id": "geometry.load-door",
       "family": "geometry",
-      "title": "Load door return links and arrival evidence",
+      "title": "Load door return links and arrival points",
       "required": false,
-      "optIn": true,
-      "heldWhy": "the arrival rules still need confirmation in the game",
       "applicability": {
         "trigger": {
           "anyOf": [
@@ -500,7 +498,7 @@
             }
           ]
         },
-        "note": "A target that places or changes doors can change a return link or an arrival. Changes to surrounding geometry and navigation also need arrival evidence; navigation distance alone does not establish whether an arrival is usable."
+        "note": "A target that places, moves or relinks a door can change a return link, or leave the arrival point of the door that leads to it behind."
       },
       "prerequisites": [
         "loadability.masters-and-order"
@@ -526,8 +524,8 @@
       },
       "evidence": {
         "strength": "calibrated-inference",
-        "claim": "LOAD DOOR RETURN LINK CHANGED BY ANOTHER MOD",
-        "limits": "Held from ordinary scans until confirmation in the game. Return links are compared with the door's own plugin and its masters: a row is reported when the far door led back with those records and now leads elsewhere, leads nowhere, or was removed. Intentional one-way doors, changes already present with the door's own records, the game's files shipped together, and declared master relationships remain exempt. Missing or unread records are not treated as healthy links. Character continuation, player support and collision, and harmful falls remain separate claims that are not judged. Navigation distance alone was contradicted by recorded outcomes and supplies no failure threshold. Optional static arrival measurements retain physical floors, collision, navigation candidates and unread inputs; they do not establish the actual landing, route usability or fall damage. Doors switched off for good are left out."
+        "claim": "LOAD DOOR RETURN LINK OR ARRIVAL POINT BROKEN BY ANOTHER MOD",
+        "limits": "A comparison of records between two mods. Return link: the far door led back with the records the door's own mod was made with, and now leads elsewhere, leads nowhere or was removed. Arrival point: it was set for where the far door stood, and another mod stands that door more than 64 units away in 3D; the 64 units only leave out small nudges. The row names the mods that set the two values, and a later plugin that only carries one on is shown beside them. One-way doors, the game's files shipped together, a plugin that has the other among its masters, and doors switched off for good are left out. Unread or missing records are not treated as healthy. Where the game finally stands the player, falls and walking on from the arrival are not measured."
       },
       "manualDecisionAllowed": false
     },

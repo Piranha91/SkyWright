@@ -308,22 +308,22 @@ public sealed class PipelineViewRenderTests
     [Fact]
     public void TheCombDrawsItsGroupsTheHeldBackSwitchesAndANarrowWindow()
     {
-        const string door = "geometry.load-door";
+        const string held = "loadability.missing-assets";
         var l = new Launcher();
         var offPlan = l.Planned();
-        l.SetSwitch(door, true);
+        l.SetSwitch(held, true);
         var onPlan = l.Planned();
         var group = ScanPipeline.GroupOf(Launcher.Registry());
         var ready = ScanPipeline.Ready(onPlan);
-        // mid-scan: masters done; three checks of its next group under way at once, the held-back door check among them
+        // mid-scan: masters done; three checks of its next group under way at once, a held-back check among them
         var g1 = ready.Checks.Where(c => c.Bypass is null && group[c.Id] == group["records.contested-fields"]).Select(c => c.Id).ToList();
-        string[] together = { "records.contested-fields", "geometry.declared-dependencies", door };
+        string[] together = { "records.contested-fields", "geometry.declared-dependencies", held };
         Assert.All(together, id => Assert.Contains(id, g1));                       // ready together: one group
         var mid = ready with { Phase = "checking", PrepPart = 4, Seconds = 300, Checks = ready.Checks.Select(c =>
             c.Id == "loadability.masters-and-order" ? c with { State = "done", Without = new PipeRun("done", 6), With = new PipeRun("done", 7) }
             : c.Id == "records.contested-fields" ? c with { State = "running", Without = new PipeRun("done", 20), With = new PipeRun("running", 14, 0.45, "45 of 100 records") }
             : c.Id == "geometry.declared-dependencies" ? c with { State = "running", Without = new PipeRun("running", 30, 0.7, "70 of 100 plugins") }
-            : c.Id == door ? c with { State = "running", Without = new PipeRun("running", 25, Exe: "doorprobe") }
+            : c.Id == held ? c with { State = "running", Without = new PipeRun("running", 25, Exe: "recordprobe") }
             : c).ToList() };
         Exception? failed = null; (int Parts, int Lit) idle = default, during = default;
         Color? heldName = null; string? switchTip = null, tubeTip = null, offTip = null;
@@ -364,12 +364,12 @@ public sealed class PipelineViewRenderTests
                 string? SwitchTip(string id) => Find<System.Windows.Controls.Primitives.ToggleButton>(el0)
                     .FirstOrDefault(t => System.Windows.Automation.AutomationProperties.GetName(t) == "run " + ScanPipeline.ShortName(id))?.ToolTip as string;
                 PipelineView.Show(ScanPipeline.Ready(offPlan), "Skyrim Sewers 4", _ => null);
-                offTip = SwitchTip(door);
+                offTip = SwitchTip(held);
                 Draw(ScanPipeline.Ready(offPlan), 560, "item-33-toggles-off.png", offTip);
                 PipelineView.Show(ready, "Skyrim Sewers 4", _ => null);
                 idle = PipelineView.SpineState();
-                switchTip = SwitchTip(door); tubeTip = PipelineView.TipOf(door);
-                heldName = (Blocks(el0).FirstOrDefault(b => b.Text == ScanPipeline.ShortName(door))?.Foreground as SolidColorBrush)?.Color;
+                switchTip = SwitchTip(held); tubeTip = PipelineView.TipOf(held);
+                heldName = (Blocks(el0).FirstOrDefault(b => b.Text == ScanPipeline.ShortName(held))?.Foreground as SolidColorBrush)?.Color;
                 Draw(ready, 560, "item-33-toggles-on.png", switchTip);
                 Draw(ready, 560, "item-36-comb-before-scan.png");
                 PipelineView.Show(mid, "Skyrim Sewers 4", _ => null);

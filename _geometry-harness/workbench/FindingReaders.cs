@@ -383,6 +383,8 @@ internal static class FindingWords
         "NoThroughRoute" => "No through route here",
         "OVERLAP" => "Overlap",
         "CONTACT" => "Floating",
+        "DOOR-PAIR" => "Door no longer leads back",
+        "DOOR-ARRIVAL-POINT" => "Arrival point left behind by a moved door",
         // the rows that name no place (FindingReaders' notes), whose own codes are internal words
         "unreadable" or "walkFailures" => "Could not be read",
         "unreadable record" => "Record could not be read",

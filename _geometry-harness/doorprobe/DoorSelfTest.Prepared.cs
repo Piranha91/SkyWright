@@ -14,23 +14,20 @@ static partial class DoorSelfTest
         var all = DoorScan.Run(new(full, null, cache));
         string PairFacts(DoorResult result) => JsonSerializer.Serialize(result.Rows.OrderBy(r => r.Door.ToString()).Select(r => new
         {
-            r.Door, r.Cell, r.Winner, r.FarDoor, r.Arrival, r.Pair, r.PairB, r.PairWinState, r.Characters,
+            r.Door, r.Cell, r.Winner, r.FarDoor, r.Arrival, r.Pair, r.PairB, r.PairWinState, r.LinkBy,
+            r.ArrivalPoint, r.ArrivalBy, r.MovedBy, r.Before, r.Now, r.MovedAcross, r.MovedUp,
             WinCell = r.Win.Far?.Cell, OwnCell = r.Own.Far?.Cell,
         }));
-        line("DR1", "all prepared return-link facts and held decisions equal the whole-order reference",
+        line("DR1", "all prepared link and arrival facts and decisions equal the whole-order reference",
             PairFacts(all) == PairFacts(reference) && all.Population == reference.Population ? null : "door facts differ");
-        line("DR2", "record pairing leaves physical arrival explicitly unmeasured", all.Rows.All(r => r.Win.Area.Count == 0
-            && r.Own.Area.Count == 0 && r.Win.Near is null && r.Own.Near is null && r.Characters.State == DoorState.NotJudged)
-            ? null : "pairing silently supplied a physical verdict");
         var scoped = DoorScan.Run(new(full, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SdAShop19" }, cache));
         var expected = all.Rows.Where(r => r.CellEdid == "SdAShop19").ToArray();
         line("DR3", "selected source cell still follows the far door outside it", scoped.Rows.Count == 1
             && scoped.Rows.Single().Door == expected.Single().Door && scoped.Rows.Single().Pair.State == DoorState.Reported
             && scoped.ReadCost!.RetainedVersions < all.ReadCost!.RetainedVersions ? null : "scope lost its remote pairing or retained unrelated histories");
-        var outside = DoorEmit.Predicates(referenceFile, scoped).Where(p => p.Kind == DoorEmit.PairKind
-            && !scoped.SelectedDoors.Contains(p.FormKey)).ToArray();
-        line("DR4", "an unvisited source cannot become resolved in a scoped comparison", outside.Length > 0
-            && outside.All(p => p.Physical == PhysicalState.Unmeasured) ? null : "unvisited pair became Gone");
+        var outside = DoorEmit.Predicates(referenceFile, scoped).Where(p => !scoped.SelectedDoors.Contains(p.FormKey)).ToArray();
+        line("DR4", "an unvisited source cannot become resolved in a scoped comparison", outside.Select(p => p.Kind).Distinct().Count() == 2
+            && outside.All(p => p.Physical == PhysicalState.Unmeasured) ? null : "an unvisited row became Gone, or one of the two kinds was not asked");
         bool refused = false;
         try { DoorScan.Run(new(full, new HashSet<string> { "absent-cell" }, cache)); }
         catch (InvalidDataException ex) { refused = ex.Message.Contains("absent from the load order", StringComparison.Ordinal); }
@@ -89,6 +86,7 @@ static partial class DoorSelfTest
         var pairTemplate = referenceFile.Conflicts.First(c => c.Kind == DoorEmit.PairKind);
         ConflictFile AskPair(FormKey key) => referenceFile with { Conflicts = new[] { pairTemplate with
             { Necessary = new[] { new ConflictRecord(key.ToString(), "door", null) } } } };
+        ConflictFile AskPoint(FormKey key) => AskPair(key) with { Conflicts = AskPair(key).Conflicts.Select(c => c with { Kind = DoorEmit.ArrivalKind }).ToList() };
         var unreadMod = new Build(C);
         var unreadFar = new PlacedObject(far, Rel); unreadFar.Base.SetTo(DoorBase);
         unreadMod.Interior(remote, "ScopeRemote").Temporary.Add(unreadFar); unreadMod.File();
@@ -97,10 +95,12 @@ static partial class DoorSelfTest
         var unreadResult = DoorScan.Run(new(new[] { masterPath, patchPath, unreadPath }, new HashSet<string> { "ScopeHome" }, cache));
         line("DR10", "a destination without readable placement cannot resolve a baseline pair", unreadResult.Unassessed.ContainsKey(source.ToString())
             && DoorEmit.Predicates(AskPair(source), unreadResult).Single().Physical == PhysicalState.Unmeasured
+            && DoorEmit.Predicates(AskPoint(source), unreadResult).Single().Physical == PhysicalState.Unmeasured
             ? null : "unread destination became Gone");
         var dangling = all.Unassessed.First(p => p.Value == LoadDoorRule.FarNotPlaced).Key;
         line("DR11", "a dangling destination is counted and remains unmeasured on recheck",
             DoorEmit.Predicates(AskPair(FormKey.Factory(dangling)), all).Single().Physical == PhysicalState.Unmeasured
+            && DoorEmit.Predicates(AskPoint(FormKey.Factory(dangling)), all).Single().Physical == PhysicalState.Unmeasured
             ? null : "missing destination became Gone");
     }
 }

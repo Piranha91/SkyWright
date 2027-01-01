@@ -1396,7 +1396,6 @@ internal static class Shell
         return c.State switch
         {
             "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
-            "rejected" when c.CheckId == DoorWords.CheckId && c.Lines.Count == 1 => (c.Lines[0], true),
             "rejected" when c.ExclusionReason is { } reason => (reason, true),
             "not-applicable" => ($"does not apply here: {c.Why}", false),
             "unsupported" => ($"cannot be checked yet: {c.Why}", false),
