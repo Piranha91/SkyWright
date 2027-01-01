@@ -81,10 +81,18 @@ public static class PrimitiveSolidity
     public static PrimitiveMeasurement? ForItemSurface(PrimitiveFacts facts, float scale, uint? layerIndex,
         CollisionLayerTable layers, IReadOnlyList<PrimitiveMeasurement> table)
     {
-        if (PlacementLimit(scale, layerIndex, layers, out string? layer) != null || scale != 1) return null;
+        if (facts.BaseDeleted || PlacementLimit(scale, layerIndex, layers, out string? layer) != null || scale != 1) return null;
         return table.FirstOrDefault(m => m.ItemSurface is { } geometry && m.Kind == "base"
             && string.Equals(m.Value, facts.BaseKey, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(m.Layer, layer ?? "none", StringComparison.OrdinalIgnoreCase) && geometry.Matches(facts));
+            && LayerMatches(m.Layer, layer) && geometry.Matches(facts));
+    }
+
+    /// <summary>Whether an entry's layer answers for a reference stating <paramref name="stated"/> (null: it states none). An entry measured with no layer
+    /// answers only for a reference that states none, never for one whose stated layer happens to be named "None".</summary>
+    static bool LayerMatches(string measured, string? stated)
+    {
+        bool none = string.Equals(measured, "none", StringComparison.OrdinalIgnoreCase);
+        return stated is null ? none : !none && string.Equals(measured, stated, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Validate and fingerprint the same bytes, including when an earlier scan might be reused.</summary>
@@ -138,13 +146,11 @@ public static class PrimitiveSolidity
     {
         measured = null;
         string layer = facts.LayerName ?? "none";
-        // A record-type entry measured with no layer answers for a reference that states none, not for one whose stated layer happens to be named "None".
-        // The one shipped, for acoustic spaces, is an inference: two bases were measured at one station (its evidence names them and what would disprove it), and it is read as holding for the rest.
+        // A deleted base decides nothing, whichever kind of entry names it. The record-type entry shipped, for acoustic spaces, is an inference: two bases were measured at one station (its evidence names them and what would disprove it), and it is read as holding for the rest.
         // It says a box is no body; it says nothing of how an NPC travels there.
-        bool TypeLayerIs(PrimitiveMeasurement m) => LayerIs(m) && (facts.LayerName is null || !string.Equals(m.Layer, "none", StringComparison.OrdinalIgnoreCase));
-        bool LayerIs(PrimitiveMeasurement m) => m.ItemSurface is null && string.Equals(m.Layer, layer, StringComparison.OrdinalIgnoreCase);
-        var hit = table.FirstOrDefault(m => m.Kind == "base" && facts.BaseKey is not null && string.Equals(m.Value, facts.BaseKey, StringComparison.OrdinalIgnoreCase) && LayerIs(m))
-               ?? table.FirstOrDefault(m => m.Kind == "baseType" && !facts.BaseDeleted && facts.BaseType is not null && string.Equals(m.Value, facts.BaseType, StringComparison.OrdinalIgnoreCase) && TypeLayerIs(m));
+        bool LayerIs(PrimitiveMeasurement m) => m.ItemSurface is null && LayerMatches(m.Layer, facts.LayerName);
+        var hit = facts.BaseDeleted ? null : table.FirstOrDefault(m => m.Kind == "base" && facts.BaseKey is not null && string.Equals(m.Value, facts.BaseKey, StringComparison.OrdinalIgnoreCase) && LayerIs(m))
+               ?? table.FirstOrDefault(m => m.Kind == "baseType" && facts.BaseType is not null && string.Equals(m.Value, facts.BaseType, StringComparison.OrdinalIgnoreCase) && LayerIs(m));
         string who = $"{facts.BaseType ?? "?"} {facts.BaseKey ?? "?"}, layer {layer}";
         if (!MeasuredShapes.Contains(facts.Shape))
             return new("refused", refusal + $"; primitive shape {facts.Shape} was not measured (station Q measured Box and PortalBox)", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());

@@ -259,6 +259,8 @@ public sealed class DependencyIndex
     public Dictionary<FormKey, (string Type, string? Edid)> RefInfo { get; } = new();
     /// <summary>base record -> its Mutagen type name and editor id, winner wins. Modeled records plus NPCs.</summary>
     public Dictionary<FormKey, (string Type, string? Edid)> BaseInfo { get; } = new();
+    /// <summary>Records other than placed ones whose winner is deleted.</summary>
+    public HashSet<FormKey> BaseDeleted { get; } = new();
     public Dictionary<FormKey, (string? Edid, bool Interior)> CellName { get; } = new();
     /// <summary>Deletion, per view (Q34). A deleted reference usually loses its placement subrecord, which makes it
     /// invisible to PlacementExtract — so deletions are read off the major-record walk instead, or a deleted host would
@@ -318,7 +320,9 @@ public sealed class DependencyIndex
                 else Enable.NoteDeletion(plugin, pg.FormKey, pg.IsDeleted, hasPlacement: true);
                 continue;
             }
+            if (rec.IsDeleted) BaseDeleted.Add(rec.FormKey); else BaseDeleted.Remove(rec.FormKey);
             if (rec is INpcGetter npc) BaseInfo[npc.FormKey] = ("Npc", npc.EditorID);
+            else if (rec is IAcousticSpaceGetter space) BaseInfo[space.FormKey] = ("AcousticSpace", space.EditorID);
             else if (rec is IModeledGetter && rec is ISkyrimMajorRecordGetter sm)
                 BaseInfo[sm.FormKey] = (rec.GetType().Name.Replace("BinaryOverlay", ""), sm.EditorID);
         }

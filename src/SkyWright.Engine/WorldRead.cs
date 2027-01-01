@@ -70,7 +70,11 @@ public sealed record WorldAnswer(
 /// <param name="IsMarker">The Is-Marker header flag (0x00800000).</param>
 /// <param name="LightCanBeCarried">A light flagged Can Be Carried.</param>
 public sealed record BaseFacts(FormKey Key, string TypeName, string? EditorId, string? Model, string? FemaleModel, Vec3? Obnd,
-                               bool IsMarker, bool LightCanBeCarried, int Plugin, string PluginName);
+                               bool IsMarker, bool LightCanBeCarried, int Plugin, string PluginName)
+{
+    /// <summary>The winning base record is deleted.</summary>
+    public bool Deleted { get; init; }
+}
 
 /// <summary>One placed record of one plugin's cell as its prepared file holds it (<see cref="WorldRead.PlacedAt"/>).</summary>
 /// <param name="Ref">Its placement; null for a record with no placement data (a deletion, nearly always).</param>
@@ -103,7 +107,7 @@ public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interi
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 9;   // 9: a primitive's colour
+    public const int Schema = 10;   // 10: acoustic spaces and deleted bases; 9: a primitive's colour
 
     /// <summary>The reader/writer source and parser dependencies that determine prepared facts. Unrelated Engine
     /// edits and Debug/Release builds share this identity; changes to a preparation source or parser invalidate it.</summary>
@@ -722,7 +726,7 @@ public sealed class WorldRead
             int i = _files[p].FindBase(key);
             if (i < 0) continue;
             var b = _files[p].Bases[i];
-            return new BaseFacts(key, b.TypeName, b.EditorId, b.Model, b.FemaleModel, b.Obnd, b.IsMarker, b.LightCanBeCarried, p, PluginNames[p]);
+            return new BaseFacts(key, b.TypeName, b.EditorId, b.Model, b.FemaleModel, b.Obnd, b.IsMarker, b.LightCanBeCarried, p, PluginNames[p]) { Deleted = b.Deleted };
         }
         return null;
     }

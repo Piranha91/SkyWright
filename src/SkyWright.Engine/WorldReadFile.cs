@@ -64,7 +64,7 @@ sealed record WorldCellData(List<NavmeshGeometry> Navmeshes, float[,]? Land, str
                             List<DeletedNavmesh> DeletedNavmeshes);
 
 /// <summary>One base record's facts as one plugin's prepared file holds them.</summary>
-readonly record struct WorldFileBase(string TypeName, string? EditorId, string? Model, string? FemaleModel, Vec3? Obnd, bool IsMarker, bool LightCanBeCarried);
+readonly record struct WorldFileBase(string TypeName, string? EditorId, string? Model, string? FemaleModel, Vec3? Obnd, bool IsMarker, bool LightCanBeCarried, bool Deleted);
 
 /// <summary>A prepared file's tables, loaded; the cell blobs stay on disk until a read asks for them.</summary>
 sealed class WorldFile
@@ -438,7 +438,7 @@ static class WorldReadFile
             foreach (var (_, b) in baseList)
             {
                 bw.Write(b.TypeName); WriteStr(bw, b.EditorId); WriteStr(bw, b.Model); WriteStr(bw, b.FemaleModel);
-                bw.Write((byte)((b.Obnd is not null ? 1 : 0) | (b.IsMarker ? 2 : 0) | (b.LightCanBeCarried ? 4 : 0)));
+                bw.Write((byte)((b.Obnd is not null ? 1 : 0) | (b.IsMarker ? 2 : 0) | (b.LightCanBeCarried ? 4 : 0) | (b.Deleted ? 8 : 0)));
                 if (b.Obnd is { } o) { bw.Write(o.X); bw.Write(o.Y); bw.Write(o.Z); }
             }
         });
@@ -650,11 +650,14 @@ static class WorldReadFile
             bool marker = (rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0;
             string type = rec.GetType().Name.Replace("BinaryOverlay", "");
             if (rec is IArmorGetter ar)
-                bases[ar.FormKey] = new WorldFileBase(type, ar.EditorID, BaseModel.Of(ar), BaseModel.FemaleOf(ar), ar.ObjectBounds is { } ab ? Extents(ab.First, ab.Second) : null, marker, false);
+                bases[ar.FormKey] = new WorldFileBase(type, ar.EditorID, BaseModel.Of(ar), BaseModel.FemaleOf(ar), ar.ObjectBounds is { } ab ? Extents(ab.First, ab.Second) : null, marker, false, rec.IsDeleted);
             else if (rec is IModeledGetter && rec is ISkyrimMajorRecordGetter sm)
                 bases[sm.FormKey] = new WorldFileBase(type, sm.EditorID, BaseModel.Of(rec), null,
                     rec is IObjectBoundedGetter ob && ob.ObjectBounds is { } bnd ? Extents(bnd.First, bnd.Second) : null, marker,
-                    rec is ILightGetter lg && lg.Flags.HasFlag(Light.Flag.CanBeCarried));
+                    rec is ILightGetter lg && lg.Flags.HasFlag(Light.Flag.CanBeCarried), rec.IsDeleted);
+            // holds no model, but the invisible-box rule reads its type and whether it is deleted
+            else if (rec is IAcousticSpaceGetter)
+                bases[rec.FormKey] = new WorldFileBase(type, rec.EditorID, null, null, null, marker, false, rec.IsDeleted);
         }
     }
 
@@ -818,7 +821,7 @@ static class WorldReadFile
         {
             string type = br.ReadString(); var edid = ReadStr(br); var model = ReadStr(br); var female = ReadStr(br); byte f = br.ReadByte();
             Vec3? obnd = (f & 1) != 0 ? ReadVec(br) : null;
-            bases[i] = new WorldFileBase(type, edid, model, female, obnd, (f & 2) != 0, (f & 4) != 0);
+            bases[i] = new WorldFileBase(type, edid, model, female, obnd, (f & 2) != 0, (f & 4) != 0, (f & 8) != 0);
         }
 
         using var linksReader = new BinaryReader(new MemoryStream(Sec(KindPlacementLinks)));
