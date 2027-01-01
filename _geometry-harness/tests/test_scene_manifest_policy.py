@@ -33,7 +33,7 @@ from test_overlap_attribution_contract import _setup, _record, _pair, _attribute
 EXE = buildlayout.program("overlapprobe")
 # The surface measurement identity at the default tolerance, as NifOverlapGeometry.SurfaceMeasurementIdentity(1e-5)
 # writes it, without and with the marker rule (OverlapIndex.MarkerRulePolicy).
-WITHOUT_MARKER_RULE = "NiflySharp-1.1.0+houseCARL-render-reader-v2|nif-render-triangles-v1|actual_triangle_mesh_v2|tolerance=1E-05"
+WITHOUT_MARKER_RULE = "NiflySharp-1.1.0+houseCARL-render-reader-v3|nif-render-triangles-v2-closed-pose|actual_triangle_mesh_v2|tolerance=1E-05"
 WITH_MARKER_RULE = WITHOUT_MARKER_RULE + "+marker-flag-decides-v1"
 CELL = 0x800
 

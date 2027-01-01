@@ -176,9 +176,11 @@ def settings_at(text):
     return p
 
 
-# Known answer independent of the registry lookup in measuring_entry. The live check belongs to the overlay.
+# Known answer independent of the registry lookup in measuring_entry: the two checks that stay optional. The quest and
+# dialogue check (records.registration-and-dialogue) runs by default, so it is not among them. The live check belongs to
+# the overlay.
 MEASURED = dict(ENTRY, evaluation={"depth": "deep", "optIn": [
-    "loadability.dangling-references", "loadability.missing-assets", "records.registration-and-dialogue"]})
+    "loadability.dangling-references", "loadability.missing-assets"]})
 
 
 def asks_nothing_opted():

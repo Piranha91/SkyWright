@@ -6,7 +6,8 @@ A light record with no model has no body in game: nothing is drawn for it and no
 still treated such a light as a dependent: its object bounds stood in as a box, so stateprobe called it sunk inside a wall,
 and contactprobe called it left floating (Orphaned) or left in empty space when the wall it stood against was moved. The
 decision is the base record's model field, never a name. A light whose model names a file that could not be read is not
-bodiless: what it is is unknown, so it keeps its row (on its labelled box), never dropped unsaid.
+bodiless: what it is is unknown. stateprobe keeps its row (on its labelled box); contactprobe counts it as not judged,
+since a box standing in for an unread mesh is no evidence of contact. Neither drops it unsaid.
 
 The fixture is _shared/ModellessLightFixture.cs (its table is the expectation), written by `stateprobe
 --write-modelless-light-fixture`. This file lays it out as an MO2 instance and runs the REAL stateprobe (three switch
@@ -19,8 +20,10 @@ states) and contactprobe (the default pass, and --empty-space) on it:
     1434  control: the lantern light LL still has its CONTACT Orphaned row.
     1435  control: the lantern light LL still has its EMPTY-SPACE row.
     1436  control: the light XM whose model file is missing keeps its Sunk row (unknown, not bodiless).
-    1437  control: the light LM whose model file is missing keeps its CONTACT Orphaned row.
-    1438  control: the light LM whose model file is missing keeps its EMPTY-SPACE row.
+    1437  control: the light LM whose model file is missing has no CONTACT row and is counted as not judged
+          (NoDependentGeometry 1). With the file supplied the count is gone and its Orphaned row is there.
+    1438  control: the light LM whose model file is missing has no EMPTY-SPACE row, is counted as not judged
+          (MeshUnread 1), and is listed by name as refused because its mesh could not be read.
     1438b (Gate A review M2) conflictdiff refuses, both ways round and with a sentence, each probe's emit against the same
           emit as a build before this change records it (its rule's earlier policy version): the light rows that vanish
           with the change must never be credited as repaired, nor reappear as created.
@@ -146,6 +149,25 @@ class Lab:
         self.contact = json.loads(self.contact_emit.read_text(encoding="utf-8"))
         self.empty = json.loads(self.empty_emit.read_text(encoding="utf-8"))
 
+    def contact_with_model(self):
+        """contactprobe's emit over a copy of the instance in which the light LM's missing model file exists."""
+        inst, out = self.tmp / "instance-with-model", self.tmp / "contact-with-model.json"
+        shutil.copytree(self.inst, inst)
+        meshes = inst / "mods" / "MlRoom" / "meshes" / "ml"
+        assert not (meshes / "missing.nif").exists(), "the fixture already supplies missing.nif"
+        shutil.copyfile(meshes / "lantern.nif", meshes / "missing.nif")
+        r = run([exe(PROBES, "contactprobe"), "--order", self.cand, "--instance", inst, "--game", self.game, "--profile", "P",
+                 "--emit", out])
+        assert r.returncode == 0 and out.exists(), f"contactprobe exit {r.returncode}: {r.stdout[-800:]} {r.stderr[-400:]}"
+        return json.loads(out.read_text(encoding="utf-8"))
+
+
+def unjudged(doc, population):
+    """The emit's not-judged counts, by reason, for one population."""
+    rows = [c for c in doc["Coverage"] if c["Population"] == population]
+    assert len(rows) == 1, f"want one coverage row for {population!r}; got {[c['Population'] for c in doc['Coverage']]}"
+    return rows[0]["Unjudgeable"]
+
 
 def keys(c):
     return [x["FormKey"].lower() for x in (c.get("Necessary") or []) + (c.get("Alternative") or [])]
@@ -234,14 +256,29 @@ def main() -> int:
                 f"want one Sunk row for the light XM whose model file is missing; got {show(rows)}"
 
         def c1437():
-            rows = [c for c in own(L.contact, "LM") if c["Kind"] == "CONTACT"]
+            # Rejects: a warning measured on a stand-in box, and a light dropped with no count. The count names no object,
+            # so the same order with the model file supplied shows that it is LM's.
+            rows = [c for c in naming(L.contact, "LM") if c["Kind"] == "CONTACT"]
+            assert not rows, f"want no CONTACT row for the light LM whose model file is missing; got {show(rows)}"
+            unread = unjudged(L.contact, "dependent-host pairs").get("NoDependentGeometry", 0)
+            assert unread == 1, f"want the light LM counted as not judged (NoDependentGeometry 1); got {unread}"
+            supplied = L.contact_with_model()
+            unread = unjudged(supplied, "dependent-host pairs").get("NoDependentGeometry", 0)
+            assert unread == 0, f"with LM's model supplied nothing is left unread; got NoDependentGeometry {unread}"
+            rows = [c for c in own(supplied, "LM") if c["Kind"] == "CONTACT"]
             assert len(rows) == 1 and rows[0]["Summary"].startswith("Orphaned"), \
-                f"want one CONTACT Orphaned row for the light LM whose model file is missing; got {show(rows)}"
+                f"want one CONTACT Orphaned row for the light LM once its model is supplied; got {show(rows)}"
 
         def c1438():
-            rows = own(L.empty, "LM")
-            assert len(rows) == 1 and rows[0]["Kind"] == "EMPTY-SPACE", \
-                f"want one EMPTY-SPACE row for the light LM whose model file is missing; got {show(rows)}"
+            # Rejects: a warning measured on a stand-in box, and a light dropped with no count or reason.
+            rows = naming(L.empty, "LM")
+            assert not rows, f"want no EMPTY-SPACE row for the light LM whose model file is missing; got {show(rows)}"
+            unread = unjudged(L.empty, "fixture-mover pairs").get("MeshUnread", 0)
+            assert unread == 1, f"want the light LM counted as not judged (MeshUnread 1); got {unread}"
+            listed = [r for r in json.loads(L.empty_side.read_text(encoding="utf-8"))["Rows"]
+                      if r["Fixture"].lower() == R["LM"].lower()]
+            assert len(listed) == 1 and listed[0]["Verdict"] == "Refused" and "could not be read" in listed[0]["Why"], \
+                f"want the light LM listed once as refused, its mesh not read; got {json.dumps(listed)[:600]}"
 
         def c1438c():
             # Rejects: lights with no model counted as references the check could not judge (NoBox), so a setup that adds
@@ -285,8 +322,8 @@ def main() -> int:
                          ("1434 control: a light with a model keeps its CONTACT row", c1434),
                          ("1435 control: a light with a model keeps its EMPTY-SPACE row", c1435),
                          ("1436 control: a light whose model could not be read keeps its stateprobe row", c1436),
-                         ("1437 control: a light whose model could not be read keeps its CONTACT row", c1437),
-                         ("1438 control: a light whose model could not be read keeps its EMPTY-SPACE row", c1438),
+                         ("1437 control: contactprobe counts a light whose model could not be read as not judged", c1437),
+                         ("1438 control: --empty-space counts a light whose model could not be read as not judged", c1438),
                          ("1438b conflictdiff refuses a pre-change emit against a current one, both ways", c1438b),
                          ("1438c adding lights with no model does not move what the state check could not judge", c1438c)]:
             check(name, fn)
