@@ -35,6 +35,8 @@ internal sealed record ConflictRow(
 {
     /// <summary>Where the two objects are, by <see cref="CellRule.PairKey"/>; the cell part of item 34's fold key.</summary>
     internal string? PairCells { get; init; }
+    /// <summary>An overlap row's measured depth in game units; null on other checks' rows and where it was not measured.</summary>
+    internal float? Depth { get; init; }
     [System.Text.Json.Serialization.JsonInclude]
     internal IReadOnlyList<PlacementEvidence> History { get; init; } = [];
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
@@ -992,7 +994,7 @@ internal sealed class BundleConflicts
                 yield return new ConflictRow(id, check, c.Kind, c.A, c.B, c.Summary, r.FormKey, other, r.Physical,
                     CellRule.Drawable(rn?.Cell, on?.Cell), rn?.BaseType, rn?.BaseEditorId, on?.BaseType, on?.BaseEditorId,
                     strength, compared?.OnlyWith(id), c.Mesh)
-                    { PairCells = CellRule.PairKey(rn?.Cell, on?.Cell), NotComparedWhy = compared?.OnlyWith(id) is null ? compared?.Why : null };
+                    { Depth = r.Depth, PairCells = CellRule.PairKey(rn?.Cell, on?.Cell), NotComparedWhy = compared?.OnlyWith(id) is null ? compared?.Why : null };
             }
         }
     }

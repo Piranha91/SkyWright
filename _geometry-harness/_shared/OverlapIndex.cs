@@ -81,6 +81,12 @@ public sealed record SurfaceOverlapRow(SurfaceOverlapHit Hit, SurfaceOverlapCand
 {
     public int Later => LaterRef.Win.Plugin;
     public int Earlier => OtherRef.Win.Plugin;
+    /// <summary>How deep the two reach into each other now, and without the later plugin (<see cref="OverlapDepth"/>; null: not crossing,
+    /// not there, or not measured).</summary>
+    public float? Depth { get; init; }
+    public float? WithoutDepth { get; init; }
+    /// <summary>Crossed before the later plugin too, and that plugin pushed it clearly deeper.</summary>
+    public bool Deepened { get; init; }
 }
 
 public sealed class SurfacePairSweep
@@ -129,6 +135,8 @@ public sealed class OverlapIndex
     public PlacementHistory History { get; }
     /// <summary>base record -> its Mutagen type name and editor id, winner wins. Modeled records only.</summary>
     public Dictionary<FormKey, (string Type, string? Edid)> BaseInfo { get; } = new();
+    /// <summary>Records other than placed ones whose winner is deleted (the invisible-box rule reads no measurement for one).</summary>
+    public HashSet<FormKey> BaseDeleted { get; } = new();
     /// <summary>Light bases carrying the Can Be Carried flag (torches, lanterns): loose items under overlapprobe's rest rule.</summary>
     public HashSet<FormKey> LightCarryable { get; } = new();
     public Dictionary<FormKey, string> BaseMesh { get; } = new();
@@ -255,13 +263,26 @@ public sealed class OverlapIndex
     /// not the last plugin that ever deleted it, and not the last plugin to change its placement (Q34).</summary>
     public bool IsDeletedNow(FormKey key) => Deletions.AtWinner(key);
 
-    /// <summary>Winning values, with the last distinct step in the selected history as Plugin.
+    /// <summary>Winning values, with the plugin whose work the geometry is as Plugin: the later of the last distinct step in the
+    /// selected history and the last change of base. An override that only forwards both stays with the one that changed them.
     /// A step alone proves neither edit ownership nor that it caused an intersection.</summary>
     public Snap? WinningGeometryPose(FormKey key)
     {
         if (History.Winning(key) is not { } responsible || !_effectivePose.TryGetValue(key, out var effective)) return null;
-        return effective with { Plugin = responsible.Plugin };
+        return effective with { Plugin = Math.Max(responsible.Plugin, LastBaseChange(key)) };
     }
+
+    /// <summary>The record types the overlap check compares. contactprobe lists a sunk object of any other type, so the two
+    /// together cover every sunk object and name none twice.</summary>
+    public static readonly IReadOnlySet<string> ComparedTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    { "Static", "MoveableStatic", "Tree", "Furniture", "Door", "Container", "Activator", "Flora" };
+
+    /// <summary>The source letter of a model measured with its own lids and doors shut (NifRenderGeometryOutcome.ClosedPose).</summary>
+    public const char ShutModel = 'c';
+    /// <summary>A reference set to start open, whose model was measured shut: that shape is not how it stands.</summary>
+    public bool StartsOpen(FormKey key, char source) => source == ShutModel && RefOpenByDefault.Contains(key);
+
+    int LastBaseChange(FormKey key) => BaseChanges.TryGetValue(key, out var bases) && bases.Count > 0 ? bases[^1].Plugin : -1;
 
     /// <summary>Update the runtime pose after a non-record layer such as BOS applies properties.</summary>
     public void NoteEffectivePose(FormKey key, Snap pose) => _effectivePose[key] = pose;
@@ -305,6 +326,8 @@ public sealed class OverlapIndex
             // Every placed record states whether it is deleted, whether or not it kept its placement — that is what
             // makes a later restoration expressible at all (Q34).
             if (rec is IPlacedGetter pg) { Deletions.Note(plugin, pg.FormKey, pg.IsDeleted, pg.Placement is not null); continue; }
+            if (rec.IsDeleted) BaseDeleted.Add(rec.FormKey); else BaseDeleted.Remove(rec.FormKey);
+            if (rec is IAcousticSpaceGetter space) { BaseInfo[space.FormKey] = ("AcousticSpace", space.EditorID); continue; }
             if (rec is ICollisionLayerGetter coll) { CollisionLayers.Note(coll); continue; }
             // rest rule part 2: item keywords (weapons, armour) and the weapon rack script's properties on activator bases
             if ((rec is IWeaponGetter || rec is IArmorGetter) && rec is IKeywordedGetter<IKeywordGetter> kwr && rec is ISkyrimMajorRecordGetter kmr)
@@ -427,6 +450,9 @@ public sealed class OverlapIndex
             }
             RefBase[r.FormKey] = b;
         }
+        else if (RefBase.Remove(r.FormKey))
+            // the winner names no base: an older plugin's model must not stand in for it
+            BaseChanges[r.FormKey].Add((plugin, FormKey.Null));
     }
 
     /// <summary>A synthetic/test helper retained for historical proof fixtures. Production overlap discovery and
@@ -520,7 +546,7 @@ public sealed class OverlapIndex
                 || (markerModel?.Invoke(bk) ?? false))
             { skips.MarkerMesh++; continue; }
             var (model, src, _) = geometryOf(bk);
-            if (src == '-' || model is not { TriangleCount: > 0 }) { skips.NoGeometry++; missingSurface?.Invoke(key, s, bk); continue; }
+            if (StartsOpen(key, src) || src == '-' || model is not { TriangleCount: > 0 }) { skips.NoGeometry++; missingSurface?.Invoke(key, s, bk); continue; }
             if (s.Scale == 0) { skips.DegenerateGeometry++; continue; }
             var world = SpatialOverlap.TransformSoup(model, s.Pos, s.Rot, s.Scale);
             var bounds = SpatialOverlap.SoupBounds(world);
@@ -773,6 +799,7 @@ public sealed class OverlapIndex
             && !IsDeletedWithout(later.Key, mover, closure)
             && (arms is null ? !p.Disabled : previousEnable.Enabled);
         SurfaceQueryOutcome? counterfactual = null;
+        TriangleSoup? without = null;
         string counterfactualStatus = !enableKnown ? "unknown" : previousPresent ? "unknown" : "absent";
         string? counterfactualReason = !enableKnown ? "the previous arm's enable chain is unresolved"
             : previousPresent ? "the previous-placement render surface was not measured" : null;
@@ -788,10 +815,11 @@ public sealed class OverlapIndex
                     previousBase = changes[i].Base;
                     break;
                 }
-            var (model, _, reason) = previousBase.IsNull ? (null, '-', "the previous arm has no base record") : geometryOf(previousBase);
+            var (model, source, reason) = previousBase.IsNull ? (null, '-', "the previous arm has no base record") : geometryOf(previousBase);
+            if (StartsOpen(later.Key, source)) (model, reason) = (null, "the object starts open, and its model is measured shut");
             if (model is { TriangleCount: > 0 })
             {
-                var world = SpatialOverlap.TransformSoup(model, previous!.Value.Pos, previous.Value.Rot, previous.Value.Scale);
+                var world = without = SpatialOverlap.TransformSoup(model, previous!.Value.Pos, previous.Value.Rot, previous.Value.Scale);
                 counterfactual = SurfaceQueryOutcome.QueryPlaced(world, new(model, previous.Value.Pos, previous.Value.Rot, previous.Value.Scale),
                     other.WorldSoup, other.Placed, tolerance, maxTrianglePairs,
                     pairTimeout ?? TimeSpan.FromSeconds(120), cancellationToken, timer, null, results);
@@ -803,12 +831,19 @@ public sealed class OverlapIndex
 
         bool withoutIntersection = counterfactual?.Intersects == true;
         bool seen = closure[mover].Contains(other.Win.Plugin);
-        var facts = new DetectorModel.OverlapFacts(hadPrevious, previousPresent, withoutIntersection, seen);
+        float? depth = OverlapDepth.Of(later.WorldSoup, other.WorldSoup);
+        float? withoutDepth = withoutIntersection ? OverlapDepth.Of(without!, other.WorldSoup) : null;
+        bool deepened = withoutIntersection && depth is { } now && withoutDepth is { } then && now - then > OverlapDepth.Thin;
+        var facts = new DetectorModel.OverlapFacts(hadPrevious, previousPresent, withoutIntersection && !deepened, seen);
         var (origin, sight, why) = DetectorModel.OverlapProvenance(facts);
+        if (deepened) why = $"the later plugin pushed it deeper, from {withoutDepth:0.#} u to {depth:0.#} u";
+        else if (origin == OverlapOrigin.Introduced && previousPresent && LastBaseChange(later.Key) == mover && previous!.Value.Pos.Equals(later.Win.Pos))
+            why = "the later plugin gave the object another model, and with the earlier model it stood clear";
         OverlapOrigin? assessedOrigin = counterfactualStatus == "unknown" ? null : origin;
         if (assessedOrigin is null) why = counterfactualReason ?? "counterfactual actual-shape result is unknown";
         return new(hit, later, other, facts, assessedOrigin, sight, why, previous,
-            History.AsSeenBy(other.Key, mover, closure), counterfactual, counterfactualStatus, counterfactualReason);
+            History.AsSeenBy(other.Key, mover, closure), counterfactual, counterfactualStatus, counterfactualReason)
+            { Depth = depth, WithoutDepth = withoutDepth, Deepened = deepened };
     }
 
     /// <summary>The pair sweep: a spatial hash of 256 u tiles inside a space partition (interior cell | worldspace),

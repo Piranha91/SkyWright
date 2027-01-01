@@ -618,8 +618,7 @@ using var assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, cfg.Enabl
 Console.WriteLine($"load order: {paths.Count} plugins\n");
 HarnessOrderCli.Print(cfg);
 
-var Obstructing = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-{ "Static", "MoveableStatic", "Tree", "Furniture", "Door", "Container", "Activator", "Flora" };
+var Obstructing = new HashSet<string>(OverlapIndex.ComparedTypes, StringComparer.OrdinalIgnoreCase);
 
 // ---------------------------------------------------------------------------------------
 // Pass 1 — every plugin once, into the shared index: placements into the history, base geometry keys.
@@ -1073,7 +1072,7 @@ object ReachOf(FormKey key, FormKey baseKey, Snap p)
             if (Math.Abs(p.Scale - 1f) > 1e-4f) return Out(new ReachRegion("refused", primRefusal + $"; reference scale {p.Scale} (primitives were measured at scale 1)", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>()));
             string? lname = li2 is null ? null : (idx.CollisionLayers.TryGet(li2.Value, out var cl2) ? cl2.EditorId : null);
             if (li2 is not null && lname is null) return Out(earlier);
-            var facts = new PrimitiveFacts(baseKey.ToString(), btype, lname, prim.Type, new System.Numerics.Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), p.Pos, p.Rot);
+            var facts = new PrimitiveFacts(baseKey.ToString(), btype, lname, prim.Type, new System.Numerics.Vector3(prim.Bounds.X / 2, prim.Bounds.Y / 2, prim.Bounds.Z / 2), p.Pos, p.Rot) { BaseDeleted = idx.BaseDeleted.Contains(baseKey) };
             return Out(PrimitiveSolidity.Decide(facts, table, primRefusal));
         }
         return Out(new ReachRegion("refused", primRefusal, Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>()));
@@ -1100,7 +1099,7 @@ bool MarkerModel(FormKey baseKey) => GeometryOf(baseKey).Outcome?.Model is { } m
 {
     var geometry = GeometryOf(baseKey);
     return geometry.Outcome is { UsableForSurfaceIntersection: true, Soup: { TriangleCount: > 0 } soup }
-        ? (soup, 'm', null)
+        ? (soup, geometry.Outcome.ClosedPose ? OverlapIndex.ShutModel : 'm', null)
         : (null, '-', geometry.Reason ?? "no complete strict render triangles");
 }
 
@@ -1667,14 +1666,31 @@ if (nudgeScopePath is not null)
     return scopeExit;
 }
 var doors = new DoorReachScan();
+// The scanned plugins' objects whose model gives no surface, by plugin and type: a share the reader can act on, where one total hides
+// that it is nearly all doors.
+var unreadByType = new Dictionary<(int Plugin, string Type), int>();
+bool ScannedPlugin(int p) => population is null || population.Plugins.Contains(PluginName(p), StringComparer.OrdinalIgnoreCase);
+string UnreadNote(List<SurfaceOverlapCandidate> found, int most)
+{
+    var read = found.GroupBy(c => (c.Win.Plugin, TypeOf(c.Base))).ToDictionary(g => g.Key, g => g.Count());
+    var parts = unreadByType.Where(kv => ScannedPlugin(kv.Key.Plugin)).OrderByDescending(kv => kv.Value).Take(most)
+        .Select(kv => $"{PluginName(kv.Key.Plugin)} {kv.Key.Type} {kv.Value:N0} of {kv.Value + read.GetValueOrDefault(kv.Key):N0}").ToList();
+    return parts.Count == 0 ? "" : "; objects whose model gives no surface: " + string.Join(", ", parts);
+}
 void MissingSurface(FormKey key, Snap pose, FormKey baseKey)
 {
+    if (NudgeJudge.StateGate(idx, arms, popMode, key, new CandidateSkips()))
+    {
+        var of = (pose.Plugin, idx.BaseInfo[baseKey].Type);
+        unreadByType[of] = unreadByType.GetValueOrDefault(of) + 1;
+    }
+    if (!doorReach) return;
     if (idx.BaseInfo[baseKey].Type != "Door" || !population!.KeyInScope(key, pose.Cell)
         || !NudgeJudge.StateGate(idx, arms, popMode, key, doors.Skips)) return;
     doors.Add(key, pose, GeometryOf(baseKey));
 }
 var candidates = idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, ExcludeResponsible, out var skips, enabledOf,
-    sceneCapture ? InSceneScope : null, MarkerModel, doorReach ? MissingSurface : null);
+    sceneCapture ? InSceneScope : null, MarkerModel, MissingSurface);
 candidates = candidates.Where(BoundsInSceneScope).ToList();
 var sceneUnknownScope = new Dictionary<FormKey, string>();
 var sceneUnlocalizedExterior = new Dictionary<FormKey, string>();
@@ -1750,6 +1766,7 @@ Console.WriteLine("   geometry (strict decoded render vertices; record ObjectBou
                 + string.Join(", ", geometryCounts.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value:N0}")));
 Console.WriteLine($"   skipped (counted, per rule 6): {skips.Deleted:N0} deleted, {skips.Disabled:N0} not present at load, "
                 + $"{skips.NonObstructingType:N0} non-obstructing type, {skips.NoGeometry:N0} no geometry, {skips.ExcludedResponsible - meshRule.Readmitted.Count:N0} base-game-responsible, {skips.ScopeExcluded:N0} outside explicit scene scope,");
+if (UnreadNote(candidates, 40) is { Length: > 0 } unreadNote) Console.WriteLine("   " + unreadNote[2..]);
 Console.WriteLine($"                                  {skips.InvalidTransform:N0} invalid transforms, {skips.DegenerateGeometry:N0} zero-scale transforms, {skips.MarkerMesh:N0} editor markers (no rendered mesh, cannot obstruct), "
                 + $"{skips.EnableStateUnresolved:N0} unresolved enable state, {skips.BosUnresolved:N0} unresolved BOS outcome");
 
@@ -1774,7 +1791,7 @@ CoverageLine CandidateRefsLine() => new("candidate refs", candidates.Count,
         ["InvalidTransform"] = skips.InvalidTransform, ["DegenerateTransform"] = skips.DegenerateGeometry },
     new Dictionary<string, long> { ["Deleted"] = skips.Deleted, ["NotPresentAtLoad"] = skips.Disabled, ["NonObstructingType"] = skips.NonObstructingType,
                                    ["BaseGameResponsible"] = skips.ExcludedResponsible - meshRule.Readmitted.Count, ["EditorMarker"] = skips.MarkerMesh },
-    $"population {pop.Identity} / state {pop.StateName}" + (populationFeed is null ? "" : "; census of complete population spaces and dependency holders, not the whole order"));
+    $"population {pop.Identity} / state {pop.StateName}" + (populationFeed is null ? "" : "; census of complete population spaces and dependency holders, not the whole order") + UnreadNote(candidates, 12));
 CoverageLine? PopulationScopeLine()
 {
     if (population is null) return null;
@@ -1800,7 +1817,7 @@ List<Predicate> MeasureBasePredicates(string path)
             if (c.Kind != "OVERLAP" || other is null) { list.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, PhysicalState.Unmeasured, "not an overlap row with two refs")); continue; }
             var first = FormKey.Factory(rec.FormKey);
             var second = FormKey.Factory(other);
-            var (st, why) = credit.Predicate(first, second);
+            var (st, why) = credit.Predicate(first, second, rec.DepthBefore);
             list.Add(new Predicate(c.Kind, c.A, c.B, rec.FormKey, other, st, why)
             {
                 OverlapEvidence = st != PhysicalState.Unmeasured || c.Mesh is not null ? null :
@@ -2027,7 +2044,9 @@ int DistinctRefs(IEnumerable<SurfaceOverlapRow> g) => g.SelectMany(r => new[] { 
 string Describe(SurfaceOverlapRow r) =>
     $"{TypeOf(r.LaterRef.Base)} from {PluginName(r.Later)} / {TypeOf(r.OtherRef.Base)} from {PluginName(r.Earlier)}: "
   + $"{r.Hit.Query.SurfaceRelation}, containment {r.Hit.Query.Containment}, {r.Hit.Query.TrianglePairsTested:N0} triangle pairs"
-  + $" in {CellOf(r.LaterRef.Win.Cell)} [{r.LaterRef.Src}{r.OtherRef.Src}] {r.LaterRef.Key} / {r.OtherRef.Key}";
+  + $" in {CellOf(r.LaterRef.Win.Cell)} [{r.LaterRef.Src}{r.OtherRef.Src}] {r.LaterRef.Key} / {r.OtherRef.Key}"
+  + (r.Depth is not { } deep ? "; they go through each other, how deep was not measured" : deep <= OverlapDepth.Thin ? $"; barely touching, {deep:0.#} u deep"
+     : r.Deepened ? $"; {deep:0.#} u deep, {r.WithoutDepth:0.#} u before {PluginName(r.Later)}" : $"; {deep:0.#} u deep");
 
 Console.WriteLine($"\n==== THE CLASS — INTRODUCED + BLIND ACTUAL-SURFACE INTERSECTIONS: {cls.Count:N0} hits over {DistinctRefs(cls):N0} refs ====");
 var byPair = cls.GroupBy(PairKey).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Item1, StringComparer.Ordinal).ToList();
@@ -2062,7 +2081,7 @@ if (emitPath is not null)
         conflicts.Add(new Conflict(
             "OVERLAP", PluginName(r.Earlier), PluginName(r.Later), Describe(r),
             new List<ConflictRecord> { new(r.LaterRef.Key.ToString(), "placed-ref", CellOf(r.LaterRef.Win.Cell), st, why)
-                { PlacementOrigin = credit.Origin(r.LaterRef.Key, cfg.Plugins) } },
+                { Depth = r.Depth, DepthBefore = r.Deepened ? r.WithoutDepth : null, PlacementOrigin = credit.Origin(r.LaterRef.Key, cfg.Plugins) } },
             new List<ConflictRecord> { new(r.OtherRef.Key.ToString(), "placed-ref", null)
                 { PlacementOrigin = credit.Origin(r.OtherRef.Key, cfg.Plugins) } }));
         reconciliationPredicates++;
@@ -2072,7 +2091,8 @@ if (emitPath is not null)
     {
         var (st, why) = credit.Predicate(v.Necessary.Key, v.Other.Key);
         conflicts.Add(new Conflict("OVERLAP", PluginName(v.Other.Win.Plugin), v.Folder!, DescribeMesh(v),
-            new List<ConflictRecord> { new(v.Necessary.Key.ToString(), "placed-ref", CellOf(v.Necessary.Win.Cell), st, why) },
+            new List<ConflictRecord> { new(v.Necessary.Key.ToString(), "placed-ref", CellOf(v.Necessary.Win.Cell), st, why)
+                { Depth = OverlapDepth.Of(v.Necessary.WorldSoup, v.Other.WorldSoup) } },
             new List<ConflictRecord> { new(v.Other.Key.ToString(), "placed-ref", null) }, CauseOf(v)));
         reconciliationPredicates++;
         __run.Advance();

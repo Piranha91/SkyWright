@@ -56,6 +56,14 @@ public sealed record ConflictRecord(string FormKey, string Role, string? Label, 
     // The old navmesh pair alone cannot identify which part was repaired.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SourceEdge { get; init; }
+    /// <summary>How far one object reaches inside the other, in game units: on an overlap row, and on a contact row whose item is
+    /// sunk in something. Ranking reads it, and contactprobe's recheck tells a sunk item's row from a floating one's by it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? Depth { get; init; }
+    /// <summary>On a row for an overlap that was there already and was pushed deeper: how deep it was before. Recheck reads it, because
+    /// undoing the change takes the pair back to that depth, not apart.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? DepthBefore { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<GroundSample>? Displaced { get; init; }
 

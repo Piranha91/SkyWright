@@ -45,7 +45,9 @@ internal sealed record RankedRow(int Rank, ConflictRow Row, bool InvolvesTarget,
 
 /// <summary>DESIGN.md section 3's sort: first difference wins. 1 involves a plan target; 2 the physical half Holds
 /// before Unmeasured/unknown before anything else; 3 the check's evidence grade (the same for every row of a check);
-/// 4 new on this arm; 5 severity, from the skill's table; 6 the row identity, for a stable order.</summary>
+/// 4 new on this arm; 5 severity, from the skill's table; 6 the row identity, for a stable order. An overlap measured contact-thin
+/// comes after every other row of its physical standing, listed but last; the other overlaps of one standing keep the places
+/// they take together and stand in them deepest first (<see cref="DeepestFirst"/>).</summary>
 internal static class ConflictRanking
 {
     static readonly string[] Grades = { "record-fact", "calibrated-inference", "engine-observation", "supplied-media" };
@@ -69,9 +71,25 @@ internal static class ConflictRanking
             var s = a.Weight >= b.Weight ? a : b;
             return (r, target, pg, pl, eg, ng, nl, s);
         })
-        .OrderByDescending(x => x.target).ThenBy(x => x.pg).ThenBy(x => x.eg).ThenBy(x => x.ng)
+        .OrderByDescending(x => x.target).ThenBy(x => x.pg).ThenBy(x => Thin(x.r)).ThenBy(x => x.eg).ThenBy(x => x.ng)
         .ThenByDescending(x => x.s.Weight).ThenBy(x => x.r.Identity, StringComparer.Ordinal)
         .ToList();
+        DeepestFirst(keyed, x => x.r, x => (x.target, x.pg, Thin(x.r), x.eg, x.ng));
         return keyed.Select((x, i) => new RankedRow(i + 1, x.r, x.target, x.pg, x.pl, x.eg, x.r.EvidenceStrength, x.ng, x.nl, x.s.Weight, x.s.Why)).ToList();
+    }
+
+    static bool Overlap(ConflictRow r) => r.CheckId == "geometry.object-overlap";
+    static bool Thin(ConflictRow r) => Overlap(r) && r.Depth is { } d && d <= SkyWright.Engine.OverlapDepth.Thin;
+
+    /// <summary>Within each group, puts the overlap rows in the places overlap rows already hold, deepest first and unmeasured depths
+    /// after; rows of equal depth, and every other row, keep their order.</summary>
+    static void DeepestFirst<T, TGroup>(List<T> rows, Func<T, ConflictRow> row, Func<T, TGroup> group)
+    {
+        foreach (var places in Enumerable.Range(0, rows.Count).Where(i => Overlap(row(rows[i]))).GroupBy(i => group(rows[i])).ToList())
+        {
+            var at = places.ToList();
+            var deepest = at.Select(i => rows[i]).OrderByDescending(x => row(x).Depth ?? -1f).ToList();
+            for (int i = 0; i < at.Count; i++) rows[at[i]] = deepest[i];
+        }
     }
 }

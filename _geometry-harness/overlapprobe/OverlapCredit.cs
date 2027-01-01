@@ -34,6 +34,7 @@ sealed record OverlapCredit(OverlapIndex Index, PopulationMode Mode, EnableArms?
         if (AmbiguousSwap(key)) return Result("swap-unknown");
         if (!Index.RefBase.TryGetValue(key, out var b)) return Result("base-unknown");
         var (model, source, _) = Geometry(b);
+        if (Index.StartsOpen(key, source)) return Result("geometry-unavailable");
         if (source == '-' || model is not { TriangleCount: > 0 }) return Result("geometry-unavailable");
         var bounds = SpatialOverlap.SoupBounds(SpatialOverlap.TransformSoup(model, pose.Pos, pose.Rot, pose.Scale));
         return Result(pose.Scale == 0 || bounds.IsEmpty || !SpatialOverlap.IsFinite(bounds)
@@ -43,7 +44,9 @@ sealed record OverlapCredit(OverlapIndex Index, PopulationMode Mode, EnableArms?
     bool AmbiguousSwap(FormKey key) => Index.BosSwaps.TryGetValue(key, out var s)
         && (s.Random || s.PerSession || s.PropertiesRandom || s.Alternatives.Count != 1);
 
-    public (PhysicalState State, string Detail) Predicate(FormKey laterKey, FormKey otherKey)
+    /// <param name="depthBefore">for a pair that crossed before the later plugin pushed it deeper: how deep it was then. Back to within
+    /// <see cref="OverlapDepth.Thin"/> of that, the plugin's part is gone.</param>
+    public (PhysicalState State, string Detail) Predicate(FormKey laterKey, FormKey otherKey, float? depthBefore = null)
     {
         var sl = Index.WinningGeometryPose(laterKey); var so = Index.WinningGeometryPose(otherKey);
         if (sl is null || so is null) return (PhysicalState.Unmeasured, "a ref is not placed in this order");
@@ -62,10 +65,14 @@ sealed record OverlapCredit(OverlapIndex Index, PopulationMode Mode, EnableArms?
         var (modelL, srcL, whyL) = Geometry(bl); var (modelO, srcO, whyO) = Geometry(bo);
         if (modelL is not { TriangleCount: > 0 } || modelO is not { TriangleCount: > 0 })
             return (PhysicalState.Unmeasured, "a ref's strict decoded render geometry is unavailable");
+        if (Index.StartsOpen(laterKey, srcL) || Index.StartsOpen(otherKey, srcO))
+            return (PhysicalState.Unmeasured, "a ref starts open, and its model is measured shut");
         var worldL = SpatialOverlap.TransformSoup(modelL, sl.Value.Pos, sl.Value.Rot, sl.Value.Scale);
         var worldO = SpatialOverlap.TransformSoup(modelO, so.Value.Pos, so.Value.Rot, so.Value.Scale);
         var q = SurfaceQueryOutcome.QueryPlaced(worldL, new(modelL, sl.Value.Pos, sl.Value.Rot, sl.Value.Scale),
             worldO, new(modelO, so.Value.Pos, so.Value.Rot, so.Value.Scale), Tolerance, MaxTrianglePairs, TimeSpan.FromSeconds(PairSeconds), default, Timer, null, Results);
+        if (q.Intersects == true && depthBefore is { } before && OverlapDepth.Of(worldL, worldO) is { } depth && depth - before <= OverlapDepth.Thin)
+            return (PhysicalState.Gone, $"back to {depth:0.#} u deep, and it was {before:0.#} u deep before the later plugin changed it");
         if (q.Intersects == true)
             return (PhysicalState.Holds, $"actual render surfaces: {q.SurfaceRelation}; containment {q.Containment}; {q.TrianglePairsTested:N0} triangle pairs [{srcL}{srcO}]");
         if (q.Intersects == false)
