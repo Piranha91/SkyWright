@@ -34,6 +34,13 @@ static class ContactSelfTest
         Check("PD-C2 Fixed + Orphaned + UssepMover: emitted", ContactCredit.Emitted(M, ContactVerdict.Orphaned, DependencyPopulation.UssepMover), "");
         Check("PD-C2 Movable + Stranded + ModMover: not emitted (clutter the engine lets fall)",
               !ContactCredit.Emitted(DependentMotion.Movable, ContactVerdict.Stranded, DependencyPopulation.ModMover), "");
+        Check("PD-C2 Movable + Stranded with nothing beneath it, or named by a quest: emitted; the Bethesda floor still withheld",
+              ContactCredit.Emitted(DependentMotion.Movable, ContactVerdict.Stranded, DependencyPopulation.ModMover, nothingBeneath: true)
+              && ContactCredit.Emitted(DependentMotion.Movable, ContactVerdict.Orphaned, DependencyPopulation.ModMover, questObject: true)
+              && !ContactCredit.Emitted(DependentMotion.Movable, ContactVerdict.ReSupported, DependencyPopulation.ModMover, true, true)
+              && !ContactCredit.Emitted(DependentMotion.Movable, ContactVerdict.Stranded, DependencyPopulation.BethesdaFloor, true, true), "");
+        Check("PD-C4 nothing found within reach is said so, never as a distance", ContactCredit.Nearest(null, 128f) == "nothing measured within 128 u"
+              && ContactCredit.Nearest(7.9f, 128f) == "nearest thing now 7.9u" && ContactCredit.Physical(true, null, 0f, eps, "").State == PhysicalState.Holds, "");
         Check("PD-C2 Unknown motion + Stranded: not emitted", !ContactCredit.Emitted(DependentMotion.Unknown, ContactVerdict.Stranded, DependencyPopulation.ModMover), "");
         Check("PD-C2 Fixed + Sunk: not emitted (not the class)", !ContactCredit.Emitted(M, ContactVerdict.Sunk, DependencyPopulation.ModMover), "");
         Check("PD-C2 Fixed + ReSupported: not emitted", !ContactCredit.Emitted(M, ContactVerdict.ReSupported, DependencyPopulation.ModMover), "");

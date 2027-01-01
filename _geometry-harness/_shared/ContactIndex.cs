@@ -54,6 +54,9 @@ public sealed record RefGeometry(Aabb Box, TriangleSoup HostSoup, TriangleSoup D
     /// <summary>False means the decoded mesh had no eligible render surface. Null means unknown
     /// (including an unreadable mesh on record bounds). Independent of the collision roles.</summary>
     public bool? HasRenderSurface { get; init; }
+    /// <summary>The soups are the record's bounds box because no mesh could be read. Such a box says roughly where the object is; a
+    /// contact with it is no measurement, so it never shows that the object rests on, or holds, anything.</summary>
+    public bool StandIn { get; init; }
     public bool HasGeometry => !Box.IsEmpty && (HostSrc != '-' || DepSrc != '-');
     public bool CanHost => HasGeometry && HostUsable && HostSoup.TriangleCount > 0;
     public bool CanDepend => HasGeometry && DepSoup.TriangleCount > 0;
@@ -73,9 +76,11 @@ public sealed record GeomSummary(Aabb Box, char HostSrc, char DepSrc, bool HostU
     public bool CanDepend => HasGeometry && DepTriangles > 0;
     // Keep the decoded exclusion even after the soup cache has evicted the mesh.
     public bool NoEligibleSurface { get; init; }
+    /// <summary><see cref="RefGeometry.StandIn"/>.</summary>
+    public bool StandIn { get; init; }
     public static GeomSummary Of(RefGeometry g) => new(g.Box, g.HostSrc, g.DepSrc, g.HostUsable, g.HostSoup.TriangleCount, g.DepSoup.TriangleCount,
                                                        g.HostRadiusMax, g.DepRadiusMax, g.SolidBodies, g.PhantomOnly)
-        { NoEligibleSurface = !g.HasGeometry && g.HasRenderSurface == false };
+        { NoEligibleSurface = !g.HasGeometry && g.HasRenderSurface == false, StandIn = g.StandIn };
 }
 
 /// <summary>Why a host's placement changed under its last plugin: moved within its space, relocated to another, or
@@ -986,8 +991,8 @@ public sealed class ContactIndex
     public bool IsMarker(FormKey baseKey) => Index.BaseIsMarker.Contains(baseKey);
 
     /// <summary>Something that can hold or carry something: a Physical host class by ClassifyHost under the flag rule,
-    /// not a control object by editor id (an FX cobweb or mist volume is a Static too, and holds nothing), and not a base with
-    /// no body (a door with no model holds nothing: station AD).</summary>
+    /// and not a base with no body (a door with no model holds nothing: station AD). What it can hold is then its solid
+    /// collision's business (<see cref="GeomSummary.CanHost"/>), never its name's.</summary>
     public bool IsHostType(FormKey baseKey)
     {
         var (t, e) = BaseInfoOf(baseKey);
@@ -999,7 +1004,7 @@ public sealed class ContactIndex
 
     /// <summary>Something that can rest on or hang from something: a Physical dependent class by ClassifyDependent
     /// under the flag rule (statics, furniture, containers, doors, lights, activators, trees, flora, every item type),
-    /// not a marker, not FX.</summary>
+    /// not a marker.</summary>
     public bool IsDependentType(FormKey baseKey)
     {
         var (t, e) = BaseInfoOf(baseKey);
@@ -1595,6 +1600,7 @@ public sealed class ContactIndex
         if (e is not null) e.Lap(ref e.DepSoupTicks);
         if (soup is null) { if (e is not null) { e.SoupNulls++; e.WallTicks += ContactTimer.Now() - wall0; } return null; }
         var depGeom = Summary(depBase)!;
+        bool fixedDep = MotionOf(depBase) == DependentMotion.Fixed;
         ArmContact? best = null; float bestRank = 0f;          // the best contact that is not a pre-existing overlap, ranked by new depth
         ArmContact? bestPre = null;                            // the deepest pre-existing overlap
         List<(FormKey, float, float)>? deep = null;            // diagnostic: every neighbour deeper than ε and its authored depth
@@ -1617,6 +1623,7 @@ public sealed class ContactIndex
             if (npq is not { } np) { if (e is not null) e.PlacementNulls++; continue; }
             var nBase = baseOf(nKey, np.Snap.Plugin);
             if (e is not null) e.Lap(ref e.BaseOfTicks);
+            if (fixedDep && MotionOf(nBase) == DependentMotion.Movable) continue;   // loose clutter holds up no fixture
             if (supports is not null && supports.TryGetValue(nKey, out var box))
             {
                 // Allow replacement support only. Side contacts and penetration cannot establish a new role.
@@ -1830,6 +1837,61 @@ public sealed class ContactIndex
         return result;
     }
 
+    // ---- the ground, and the wider look round one object ------------------------------------------------
+
+    /// <summary>The outdoor ground the order loads under a body placed in a worldspace: how far the body's lowest point over it clears it
+    /// (negative: in it; +∞: no ground there), or why it could not be read.</summary>
+    public readonly record struct GroundReading(float Clearance, string? Unread = null);
+
+    /// <summary>The caller's ground reader (a world-space body in a worldspace), or null when the run reads no ground. The terrain
+    /// reader owns the measurement (TerrainContactIndex.WinningGround).</summary>
+    public Func<FormKey, TriangleSoup, GroundReading>? Ground { get; set; }
+
+    /// <summary>The ground under a reference at a placement; null indoors, without a reader, or with no body.</summary>
+    public GroundReading? GroundUnder(FormKey key, int snapIndex, FormKey baseKey, Snap snap)
+        => snap.Interior || Ground is null || DepSoup(key, snapIndex, baseKey, snap) is not { } body ? null : Ground(snap.Worldspace, body);
+
+    /// <summary>The nearest measured thing to a reference as the order loads it, looking out to <see cref="Reach"/> (the verdict itself
+    /// reads only <see cref="BoxBand"/> round the box), and whether anything measured lies beneath it within that reach. Loose things
+    /// count beneath, and <paramref name="hash"/> holds only references with solid collision.</summary>
+    public (float? Nearest, FormKey? By, bool Beneath) LookRound(FormKey key, BoxHash<FormKey> hash)
+    {
+        var snaps = Index.History.Of(key)!;
+        var s = snaps[^1]; var b = WinnerBase(key);
+        var box = WorldBox(b, s);
+        if (DepSoup(key, snaps.Count - 1, b, s) is not { } body) return (null, null, false);
+        float? nearest = null; FormKey? by = null; bool beneath = false, fixedDep = MotionOf(b) == DependentMotion.Fixed;
+        if (GroundUnder(key, snaps.Count - 1, b, s) is { Unread: null } g && g.Clearance <= Reach) { nearest = MathF.Max(0f, g.Clearance); beneath = true; }
+        foreach (var (n, nBox, boxGap) in hash.Near(s.Space, box, Reach))
+        {
+            if (n == key || WinnerPlacement(n) is not { } np) continue;
+            if (fixedDep && MotionOf(WinnerBase(n)) == DependentMotion.Movable) continue;   // as the verdict: loose clutter holds up no fixture
+            bool under = !beneath && nBox.Min.Z < box.Min.Z && nBox.Max.X >= box.Min.X && nBox.Min.X <= box.Max.X && nBox.Max.Y >= box.Min.Y && nBox.Min.Y <= box.Max.Y;
+            if (!under && nearest is { } have && boxGap >= have) continue;
+            if (HostGrid(n, np.SnapIndex, WinnerBase(n), np.Snap) is not { } grid) continue;
+            if (under)
+            {
+                // only the triangles under the body's own plan box can stop it, so a whole house costs no more than a shelf
+                var tri = new List<int>();
+                for (int i = 0; i < grid.TriangleCount; i++)
+                {
+                    var t = grid.BoundsOf(i);
+                    if (t.Max.X >= box.Min.X && t.Min.X <= box.Max.X && t.Max.Y >= box.Min.Y && t.Min.Y <= box.Max.Y && t.Min.Z <= box.Max.Z) tri.Add(i);
+                }
+                if (tri.Count > 0)
+                {
+                    var v = new Vector3[tri.Count * 3];
+                    for (int i = 0; i < tri.Count; i++) (v[i * 3], v[i * 3 + 1], v[i * 3 + 2]) = grid.GetTriangle(tri[i]);
+                    var drop = PhysicsReach.Contact(body, new TriangleSoup(v, Enumerable.Range(0, v.Length).ToArray()));
+                    beneath = drop.Held || drop.D is { } d && d <= Reach;
+                }
+            }
+            float gap = SpatialOverlap.Contact(body, grid, Reach, NearBand).FacingDistance;
+            if (gap < Reach && (nearest is null || gap < nearest)) { nearest = gap; by = n; }
+        }
+        return (nearest, by, beneath);
+    }
+
     // ---- judge one host ------------------------------------------------------------------------------
 
     /// <summary>Every dependent within reach of <paramref name="host"/> in the authoring arm, judged. The authoring arm
@@ -1916,6 +1978,12 @@ public sealed class ContactIndex
                 depWin.Deleted || depDeletedNow, !depWinEn.Enabled, rePlacedByMoverSide, false, float.NaN, float.NaN, false, motion,
                 DependentDisabledViaParent: depWinEn.ViaParent, DependentEnableUnresolved: !depWinEn.Resolved);
             var r0 = DetectorModel.PlacementContact(f0, Epsilon, SupportCos, AttachCos);
+            // A bounds box standing in for an unread mesh: what it touches is not a contact that was measured.
+            if (depGeom is { StandIn: true } && r0.Verdict is not (ContactVerdict.NoRelation or ContactVerdict.Removed))
+            {
+                f0 = f0 with { DependentGeometry = false };
+                r0 = DetectorModel.PlacementContact(f0, Epsilon, SupportCos, AttachCos);
+            }
             // A near miss — no relationship at ε, but within the near band — still gets its winner arm measured, so a
             // re-judgement at a larger ε has the facts it needs (the report's sensitivity table).
             bool nearMiss = r0.Verdict == ContactVerdict.NoRelation && auth is { } ac
@@ -1994,7 +2062,15 @@ public sealed class ContactIndex
             var win = winBox.IsEmpty ? null
                     : BestContact(depKey, snaps.Count - 1, winBase, depWin, winBox, winners, WinnerPlacement, (k, _) => WinnerBase(k), out _, Preexisting, ReadRadius ? AuthoredCover : null,
                         coverageMaySelect: r0.Verdict == ContactVerdict.Unjudgeable && r0.Reason == ContactBlocker.WinnerArmMissing);
-            bool winMeasured = !winBox.IsEmpty;
+            bool winMeasured = !winBox.IsEmpty && Summary(winBase) is not { StandIn: true };
+            // Outdoors the ground holds things too. Asked only when no reference touches it.
+            bool onGround = false;
+            if (winMeasured && !(win is not null && (win.PreexistingOnly || Touches(win.Contact.EffectivePenetration, win.Contact.FacingDistance, Epsilon)))
+                && GroundUnder(depKey, snaps.Count - 1, winBase, depWin) is { } ground)
+            {
+                if (ground.Unread is not null) winMeasured = false;
+                else onGround = ground.Clearance <= Epsilon;
+            }
             var f = f0 with
             {
                 WinnerMeasured = winMeasured,
@@ -2007,6 +2083,7 @@ public sealed class ContactIndex
                 WinnerCoverage = CoverFacts(win?.Coverage),
                 WinnerAuthoredCoverage = CoverFacts(win?.AuthoredCoverage),
                 WinnerCoverageInputsExactlyUnchanged = win?.CoverageInputsExactlyUnchanged ?? false,
+                WinnerOnGround = onGround, WinnerNothingNear = win is null,
             };
             var r = DetectorModel.PlacementContact(f, Epsilon, SupportCos, AttachCos);
             if (tw) TraceJudged(depKey, host.Key, r.Relation, r.Verdict, r.Reason, nearMiss, auth);

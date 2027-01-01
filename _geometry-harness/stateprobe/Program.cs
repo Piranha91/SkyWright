@@ -1052,7 +1052,7 @@ if (emitPath is not null)
     };
     if (es is not null)
         coverage.Add(new("empty-space arriving-fixture x mover pairs", esPairs - esAbsent,
-            esRows.Where(r => r.Verdict == EmptySpaceVerdict.Refused).GroupBy(r => r.Why.StartsWith("exterior") ? "Exterior" : "AssemblyOverCap").ToDictionary(g => g.Key, g => (long)g.Count()),
+            esRows.Where(r => r.Verdict == EmptySpaceVerdict.Refused).GroupBy(r => DetectorModel.EmptySpaceRefusalKey(r.Why)).ToDictionary(g => g.Key, g => (long)g.Count()),
             new Dictionary<string, long> { ["AbsentInArm"] = esAbsent, ["Falls"] = esFalls, ["NoRelation"] = esNoRelation,
                                            ["FloatsAsShipped"] = esRows.Count(r => r.Verdict == EmptySpaceVerdict.FloatsAsShipped), ["FloorPopulation"] = esRows.Count(r => r.Verdict == EmptySpaceVerdict.FloorPopulation) },
             $"class {esRows.Count(r => r.Verdict == EmptySpaceVerdict.LeftInEmptySpace):N0}"));

@@ -24,6 +24,8 @@ public sealed record EmptySpaceArmReading(bool Exists, bool Grounded, bool OverC
     IReadOnlyList<(FormKey Key, FormKey Base, float Dim, char Src)> Anchors, IReadOnlyList<FormKey> ChangedAnchors, bool AnchorUndecided = false,
     int UnsoundAnchors = 0)
 {
+    /// <summary>The walk met a bounds box standing in for a mesh it could not read, and found no floor or wall without it.</summary>
+    public bool Unread { get; init; }
     public static readonly EmptySpaceArmReading Missing = new(false, false, false, 0, Array.Empty<FormKey>(),
         Array.Empty<(FormKey, FormKey, float, char)>(), Array.Empty<FormKey>());
 }
@@ -119,6 +121,26 @@ public sealed class EmptySpaceSearch
         if (b.IsNull) b = C.BaseAt(key, s.Plugin);
         return b.IsNull ? null : new Placed(s, i, b);
     }
+
+    /// <summary>Why <see cref="Place"/>'s "not there" is missing evidence and not a confirmed absence; null when the reference is placed,
+    /// or is known to be absent (deleted, switched off, or brought in by the mover's own side).</summary>
+    public string? PlacementUnread(FormKey key, int mover)
+    {
+        if (Place(key, mover) is not null) return null;
+        var snaps = C.Index.History.Of(key);
+        if (snaps is null || snaps.Count == 0) return "no plugin in this order places it";
+        int i = mover < 0 ? snaps.Count - 1 : ContactIndex.AuthoringSnapIndex(snaps, mover, _closure);
+        if (i < 0 || snaps[i].Deleted || mover < 0 && C.Index.IsDeletedNow(key)) return null;
+        var en = mover < 0 ? _stateArms?.Winner(key) ?? C.WinnerEnable(key) : _stateArms?.Without(key, mover, _closure) ?? C.ArmEnable(key, mover, _closure);
+        if (!en.Resolved) return "what switches it on or off cannot be followed in this order";
+        if (!en.Enabled) return null;
+        var b = mover < 0 ? C.WinnerBase(key) : C.ArmBase(key, mover, _closure) is { IsNull: false } ab ? ab : C.BaseAt(key, snaps[i].Plugin);
+        return b.IsNull ? "the object it places could not be read" : null;
+    }
+
+    bool StandIn(FormKey b) => C.Summary(b) is { StandIn: true };
+    /// <summary>A body physics moves. Nothing fixed is held up by one, so a walk never passes through it.</summary>
+    bool Loose(FormKey b) => C.MotionOf(b) == DependentMotion.Movable;
 
     bool Physical(FormKey b) => !C.IsMarker(b) && C.IsPhysicalType(b) && C.Summary(b) is { HasGeometry: true };
 
@@ -410,7 +432,9 @@ public sealed class EmptySpaceSearch
         var anchors = new List<(FormKey, FormKey, float, char)>();
         var anchorSeen = new HashSet<FormKey>();
         var changed = new List<FormKey>();
-        bool undecided = false; int unsound = 0;
+        bool undecided = false, unread = StandIn(Place(fixture, mover)!.Value.Base); int unsound = 0;
+        bool looseStart = Loose(Place(fixture, mover)!.Value.Base);
+        if (unread) return Reading(false, false);
         var queue = new Queue<FormKey>(); queue.Enqueue(fixture);
         while (queue.Count > 0)
         {
@@ -418,8 +442,9 @@ public sealed class EmptySpaceSearch
             if (Place(m, mover) is not { } pm) continue;
             foreach (var (n, pn) in Near(m, pm, mover, Eps + 0.5f))
             {
-                if (inSet.Contains(n) || anchorSeen.Contains(n)) continue;
+                if (inSet.Contains(n) || anchorSeen.Contains(n) || Loose(pn.Base)) continue;
                 if (!Touch(m, pm, n, pn).Touch) continue;
+                if (StandIn(pn.Base)) { unread = true; continue; }          // a bounds box: whether it holds anything is not known
                 if (IsAnchor(n, pn, fixture, minAnchorDim) && soundFor >= 0 && Soundness(n, fixture, soundFor, minAnchorDim) is var sd && sd != AnchorSoundness.Sound)
                 {
                     // a floor or wall that is itself left by the mover: part of what floats, walked through; undecided: noted
@@ -451,8 +476,9 @@ public sealed class EmptySpaceSearch
         }
         EmptySpaceArmReading Reading(bool grounded, bool over)
         {
-            var r = new EmptySpaceArmReading(true, grounded, over, members.Count, members.Take(8).ToList(), anchors, changed, undecided && !grounded, unsound);
-            foreach (var m in inSet) _walkMemo[(mover, minAnchorDim, fixture.ModKey, stopAtAnchor, soundFor, m)] = r;
+            var r = new EmptySpaceArmReading(true, grounded, over, members.Count, members.Take(8).ToList(), anchors, changed, undecided && !grounded, unsound) { Unread = unread && !grounded };
+            // a loose start touches things no other member is held by, so its answer is its own
+            foreach (var m in looseStart ? new HashSet<FormKey> { fixture } : inSet) _walkMemo[(mover, minAnchorDim, fixture.ModKey, stopAtAnchor, soundFor, m)] = r;
             return r;
         }
     }
@@ -469,7 +495,7 @@ public sealed class EmptySpaceSearch
         foreach (var (n, pn) in Near(fixture, pf, -1, Eps + 0.5f))
         {
             var (touch, on) = Touch(fixture, pf, n, pn);
-            if (!touch || !on || C.MotionOf(pn.Base) != DependentMotion.Fixed) continue;
+            if (!touch || !on || StandIn(pn.Base) || C.MotionOf(pn.Base) != DependentMotion.Fixed) continue;
             held ??= $"rests on {n}";
             string type = C.Index.BaseInfo.TryGetValue(pn.Base, out var bi) ? bi.Type : "?";
             if (n.ModKey == fixture.ModKey && !_isBethesdaFile(n.ModKey.FileName) && type is "Static" or "MoveableStatic") own.Add(n);
@@ -592,7 +618,9 @@ public sealed class EmptySpaceSearch
         var facts = new DetectorModel.EmptySpaceFacts(interior, pw is not null, pa is not null, motion, held is not null,
             win.OverCap, auth.OverCap, win.Grounded, auth.Grounded, auth.ChangedAnchors.Count > 0,
             replaced, IsBethesdaOrUssep(mover) && IsBethesdaOrUssep(placer), MaxMembers, AuthoringRead: readAuth || held is null,
-            FixtureSideIsBase: !IsBethesdaOrUssep(mover) && IsBethesdaOrUssep(placer), WinnerAnchorUndecided: win.AnchorUndecided, MaxAnchorWalk: MaxAnchorWalk);
+            FixtureSideIsBase: !IsBethesdaOrUssep(mover) && IsBethesdaOrUssep(placer), WinnerAnchorUndecided: win.AnchorUndecided, MaxAnchorWalk: MaxAnchorWalk,
+            PlacementUnread: pw is null ? PlacementUnread(fixture, -1) : pa is null ? PlacementUnread(fixture, mover) : null,
+            WinnerUnread: win.Unread || pw is { } pwb && StandIn(pwb.Base), AuthoringUnread: auth.Unread);
         var (v, why) = DetectorModel.EmptySpace(facts);
         float nearest = float.PositiveInfinity; bool? g128 = null, g256 = null, g32 = null;
         if (v is EmptySpaceVerdict.LeftInEmptySpace or EmptySpaceVerdict.RePlacedStillEmpty or EmptySpaceVerdict.FloorPopulation)
@@ -666,16 +694,21 @@ public sealed class EmptySpaceSearch
     }
 
     /// <summary>The physical half for an emit row under THIS order (contactprobe --base): Holds when the fixture is present, held and
-    /// its assembly reaches no floor or wall; Gone when it is absent, falls or is grounded; Unmeasured when exterior or over the cap.</summary>
+    /// its assembly reaches no floor or wall; Gone when it is known to be absent, falls or is grounded; Unmeasured when exterior, over the
+    /// cap, or when its placement, its switch, its mesh or what physics does with it could not be read.</summary>
     public (PhysicalState State, string Detail) Predicate(FormKey fixture, int mover = -1)
     {
-        if (Place(fixture, -1) is not { } pw) return (PhysicalState.Gone, "not present under this order");
+        if (PlacementUnread(fixture, -1) is { } unread) return (PhysicalState.Unmeasured, unread);
+        if (Place(fixture, -1) is not { } pw) return (PhysicalState.Gone, "deleted or switched off under this order");
         if (!pw.Snap.Interior) return (PhysicalState.Unmeasured, "exterior: the land under it is not read");
+        if (StandIn(pw.Base)) return (PhysicalState.Unmeasured, "its mesh could not be read under this order");
         var (h, _) = Held(fixture, pw);
+        if (h is null && C.MotionOf(pw.Base) == DependentMotion.Unknown) return (PhysicalState.Unmeasured, "what physics does with it at load is unknown");
         if (h is null) return (PhysicalState.Gone, "a loose body that falls at load under this order");
         var w = Walk(fixture, -1, true, MinAnchorDim, mover);
         if (w.OverCap) return (PhysicalState.Unmeasured, $"its assembly passes {MaxMembers} references: not read");
         if (w.AnchorUndecided) return (PhysicalState.Unmeasured, $"the floor or wall it reaches is itself among the mover's removals past {MaxAnchorWalk} pieces: not read");
+        if (w.Unread) return (PhysicalState.Unmeasured, "the mesh of something it touches could not be read");
         return w.Grounded ? (PhysicalState.Gone, $"its assembly reaches a floor or wall ({w.Anchors[0].Key})")
                           : (PhysicalState.Holds, $"its assembly of {w.Members} reaches no floor or wall");
     }

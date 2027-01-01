@@ -25,9 +25,9 @@ using SkyWright.RunLog;
 // not a blocker — so a movable dependent left in the air falls at cell load rather than floating; only
 // FIXED rows are the class until an in-game arm says otherwise, and movable rows are a context list. The
 // motion class reads the record type and, for a MoveableStatic, the NIF's own motion system (the decoder
-// now reports it), never a guess from the type alone. INTERIOR / EXTERIOR: terrain is not a reference,
-// so an exterior dependent may be standing on the ground and read Stranded; counts are read on interiors. The terrain as a
-// support is the --terrain mode's question (TerrainReview.cs).
+// now reports it), never a guess from the type alone. INTERIOR / EXTERIOR: outdoors the
+// ground the order loads is a support too (TerrainContactIndex.WinningGround). Whether a plugin's new ground leaves an object
+// floating or buried is the --terrain mode's question (TerrainReview.cs).
 //
 // The rule is DetectorModel.PlacementContact (proofprobe-owned, a synthetic order behind it); the arms
 // and the pairing are _shared/ContactIndex.cs over OverlapIndex's history — the same changed-only
@@ -658,7 +658,7 @@ RefGeometry? GeomOf(FormKey baseKey)
             bool firstAsk = basesCounted.Add(baseKey);
             if (firstAsk) { if (!ob.IsEmpty) obndFallback++; else noGeometry++; }
         }
-        if (!ob.IsEmpty) g = new RefGeometry(ob, ContactIndex.BoxSoup(ob), ContactIndex.BoxSoup(ob), 'o', 'o', HostUsable: false, Array.Empty<(string, string)>(), false);
+        if (!ob.IsEmpty) g = new RefGeometry(ob, ContactIndex.BoxSoup(ob), ContactIndex.BoxSoup(ob), 'o', 'o', HostUsable: false, Array.Empty<(string, string)>(), false) { StandIn = true };
     }
     return g;
 }
@@ -714,6 +714,7 @@ var pluginKey = new ModKey[paths.Count];
 var masterIdx = new HashSet<int>[paths.Count + (bosOn ? 1 : 0)];
 var lightness = new List<(ModKey, bool)>();
 var unreadable = new List<string>();
+var questAliasRefs = new Dictionary<FormKey, List<FormKey>>();
 CellBoundaryIndex? landIndex = null;   // rebuilt with every pass, including a fallback
 __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins", paths.Count, "plugins");
 
@@ -731,7 +732,8 @@ if (population is not null && localQueryOrder)
 }
 void Pass1()
 {
-landIndex = terrain ? new CellBoundaryIndex() : null;
+landIndex = terrain || selectedModes == 0 ? new CellBoundaryIndex() : null;
+questAliasRefs.Clear();
 lightness.Clear(); unreadable.Clear();
 for (int p = 0; p < paths.Count; p++)
 {
@@ -754,6 +756,10 @@ for (int p = 0; p < paths.Count; p++)
         if (populationFeed is null) idx.Ingest(p, mod);
         else idx.IngestRecords(p, WorldRead.TopLevelRecords(mod));
         landIndex?.Ingest(p, mod);
+        // the references a quest's aliases name; the last plugin to carry the quest decides, as in the game
+        if (selectedModes == 0)
+            foreach (var q in mod.Quests)
+                questAliasRefs[q.FormKey] = q.IsDeleted ? new() : q.Aliases.Select(a => a.ForcedReference.FormKeyNullable).OfType<FormKey>().Where(k => !k.IsNull).ToList();
     }
     if ((p + 1) % 150 == 0) Console.WriteLine($"   ... {p + 1}/{paths.Count} plugins, {sw.Elapsed.TotalSeconds:0}s");
 }
@@ -822,6 +828,8 @@ if (population is not null)
     population.Bind(idx);
     Console.WriteLine("   " + population.Describe());
 }
+if (selectedModes == 0) cidx.Ground = new TerrainContactIndex(cidx, landIndex!, closure) { Epsilon = eps }.WinningGround;
+var questRefs = questAliasRefs.Values.SelectMany(l => l).ToHashSet();
 if (terrain)
 {
     try
@@ -1514,7 +1522,7 @@ bool PreOnly(ContactRow r) => r.Verdict == ContactVerdict.ReSupported && r.Facts
 Console.WriteLine($"   differential Sunk: {DetectorModel.PreexistingOnlyLabel} {rel.Count(PreOnly):N0} (Fixed {rel.Count(r => PreOnly(r) && Fixed(r)):N0}, Fixed mod-mover {rel.Count(r => PreOnly(r) && Fixed(r) && Pop(r) == DependencyPopulation.ModMover):N0}, interior {rel.Count(r => PreOnly(r) && Interior(r)):N0}) — inside the ReSupported count above, listed apart; "
                 + $"Sunk rows with part of the depth already authored {rel.Count(r => r.Verdict == ContactVerdict.Sunk && r.Facts.WinnerPreexistingPenetration > 0f):N0}; other ReSupported rows beside a pre-existing overlap {rel.Count(r => r.Verdict == ContactVerdict.ReSupported && !r.Facts.WinnerPreexistingOnly && r.Facts.WinnerPreexistingPenetration > 0f):N0}");
 bool OverCap(ContactRow r) => r.Winner is { } w && w.AgainstMaxDim > cidx.MaxHostDim;
-Console.WriteLine($"   the folds, over the relationship rows: R1 Unjudgeable / RuntimeDisabled {rel.Count(r => r.Reason == ContactBlocker.RuntimeDisabled):N0} (Fixed mod-mover {rel.Count(r => r.Reason == ContactBlocker.RuntimeDisabled && Fixed(r) && Pop(r) == DependencyPopulation.ModMover):N0}), "
+Console.WriteLine($"   the folds, over the relationship rows: R1 Removed / RuntimeDisabled {rel.Count(r => r.Reason == ContactBlocker.RuntimeDisabled):N0} (Fixed mod-mover {rel.Count(r => r.Reason == ContactBlocker.RuntimeDisabled && Fixed(r) && Pop(r) == DependencyPopulation.ModMover):N0}), "
                 + $"EnableChainUnresolved {rel.Count(r => r.Reason == ContactBlocker.EnableChainUnresolved):N0}; "
                 + $"R3 ReSupported by an against-ref over the {cidx.MaxHostDim:0}u moved-host cap {rel.Count(r => r.Verdict == ContactVerdict.ReSupported && OverCap(r)):N0} (Fixed mod-mover {rel.Count(r => r.Verdict == ContactVerdict.ReSupported && OverCap(r) && Fixed(r) && Pop(r) == DependencyPopulation.ModMover):N0}), "
                 + $"Sunk into one {rel.Count(r => r.Verdict == ContactVerdict.Sunk && OverCap(r)):N0}; "
@@ -1709,35 +1717,47 @@ foreach (var e in new[] { eps / 2, eps, eps * 2 })
 }
 
 // THE PHYSICAL PREDICATE of a CONTACT row: ContactCredit.Physical and ContactCredit.Predicate (ContactCredit.cs).
-(PhysicalState State, string Detail) ContactPhysical(bool measured, float dist, float pen, string against)
+(PhysicalState State, string Detail) ContactPhysical(bool measured, float? dist, float pen, string against)
     => ContactCredit.Physical(measured, dist, pen, eps, against);
-(PhysicalState State, string Detail) ContactPredicate(FormKey dep) => ContactCredit.Predicate(cidx!, winHash, dep, eps, BaseLabel);
+(PhysicalState State, string Detail) ContactPredicate(FormKey dep) => ContactCredit.Predicate(cidx!, winHash, dep, eps, BaseLabel, questRefs.Contains);
 
-// --emit: the class only — Fixed Stranded + Orphaned with a mod or USSEP mover, the Bethesda floor withheld. The
+// A wider look round one dependent, taken only for rows that may be emitted: what is nearest out to Reach, and whether anything lies beneath.
+var looks = new Dictionary<FormKey, (float? Nearest, FormKey? By, bool Beneath)>();
+(float? Nearest, FormKey? By, bool Beneath) Look(FormKey dep) => looks.TryGetValue(dep, out var l) ? l : looks[dep] = cidx!.LookRound(dep, winHash);
+bool Listed(ContactRow r) => ContactCredit.Emitted(r.Motion, r.Verdict, Pop(r), nothingBeneath: true)
+    && (Fixed(r) || ContactCredit.Emitted(r.Motion, r.Verdict, Pop(r), !Look(r.Dependent).Beneath, questRefs.Contains(r.Dependent)));
+string Loose(ContactRow r) => Fixed(r) ? "" : questRefs.Contains(r.Dependent) ? "a loose item a quest names lost its only measured support; " : "a loose item lost its only measured support; ";
+var listed = rel.Where(Listed).ToList();
+Console.WriteLine($"\n   listed: {listed.Count(Fixed):N0} Fixed and {listed.Count(r => !Fixed(r)):N0} loose (nothing measured beneath within {cidx.Reach:0.#}u, or named by a quest); "
+                + $"loose items left out because something measured lies beneath them: {rel.Count(r => r.Motion == DependentMotion.Movable && IsClass(r) && Pop(r) != DependencyPopulation.BethesdaFloor) - listed.Count(r => !Fixed(r)):N0}");
+
+// --emit: the class only — Fixed Stranded + Orphaned with a mod or USSEP mover, and the loose items above; the Bethesda floor withheld. The
 // dependent is the necessary record (a patch re-places or deletes it); moving the host back is the alternative. Every
 // record carries its physical predicate under this arm (Holds by construction for a class row); with --base, every record
 // of the named emit is re-measured under this arm too (2026-09-03).
 if (emitPath is not null)
 {
     var conflicts = new List<Conflict>();
-    foreach (var r in rel.Where(r => ContactCredit.Emitted(r.Motion, r.Verdict, Pop(r))))
+    foreach (var r in listed)
     {
-        var (st, why) = ContactPhysical(r.Facts.WinnerMeasured, r.Facts.WinnerDistance, r.Facts.WinnerPenetration, r.Winner is { } w ? BaseLabel(cidx!.WinnerBase(w.Against)) : "(nothing)");
+        float? nearest = Look(r.Dependent).Nearest;
+        var (st, why) = ContactPhysical(r.Facts.WinnerMeasured, nearest, r.Facts.WinnerPenetration, r.Winner is { } w ? BaseLabel(cidx!.WinnerBase(w.Against)) : "(nothing)");
         conflicts.Add(new Conflict("CONTACT", PluginName(r.DepAuthor), PluginName(r.Host.Mover),
-            $"{r.Verdict}: {BaseLabel(r.DepBase)} {r.Relation} on {BaseLabel(r.Host.PrevBase)} which {PluginName(r.Host.Mover)} {r.Host.Change}; nearest thing now {r.Facts.WinnerDistance:0.#}u  {r.Dependent} / {r.Host.Key} in {CellOf(r.DepAuthoring.Cell)}",
+            $"{r.Verdict}: {BaseLabel(r.DepBase)} {r.Relation} on {BaseLabel(r.Host.PrevBase)} which {PluginName(r.Host.Mover)} {r.Host.Change}; {Loose(r)}{ContactCredit.Nearest(nearest, cidx!.Reach)}  {r.Dependent} / {r.Host.Key} in {CellOf(r.DepAuthoring.Cell)}",
             new List<ConflictRecord> { new(r.Dependent.ToString(), "placed-ref", CellOf(r.DepAuthoring.Cell), st, why, Wind: WindNoteOf(r.DepBase)) },
             new List<ConflictRecord> { new(r.Host.Key.ToString(), "placed-ref", null) }));
     }
     foreach (var (r, o, depSide) in meshClass)
     {
-        var (st, why) = ContactPhysical(r.Facts.WinnerMeasured, r.Facts.WinnerDistance, r.Facts.WinnerPenetration, r.Winner is { } w ? BaseLabel(cidx!.WinnerBase(w.Against)) : "(nothing)");
+        float? nearest = Look(r.Dependent).Nearest;
+        var (st, why) = ContactPhysical(r.Facts.WinnerMeasured, nearest, r.Facts.WinnerPenetration, r.Winner is { } w ? BaseLabel(cidx!.WinnerBase(w.Against)) : "(nothing)");
         var reshaped = depSide ? r.Dependent : r.Host.Key;
         var (_, sight, sightWhy) = MeshSight(r, o.Folder!);
         var cause = new MeshCause(o.Folder!, new[] { new MeshSwap(reshaped.ToString(), o.Path, o.WinnerSha256!, MeshResponsibility.FolderOf(o.Fallback!),
                                                                   o.Fallback!.Kind == AssetKind.Bsa ? o.Fallback.ProviderName : null, o.FallbackSha256!) },
                                   new[] { PluginName(r.DepAuthoring.Plugin), PluginName(r.Host.Winner.Plugin) }, sight.ToString(), sightWhy);
         string whose = depSide ? BaseLabel(cidx!.WinnerBase(r.Dependent)) : BaseLabel(r.Host.WinBase);
-        string nearNow = r.Facts.WinnerDistance >= cidx!.Reach ? $"nothing within {cidx.Reach:0.#}u" : $"nearest thing {r.Facts.WinnerDistance:0.#}u";
+        string nearNow = ContactCredit.Nearest(nearest, cidx!.Reach);
         conflicts.Add(new Conflict("CONTACT", PluginName(r.DepAuthor), o.Folder!,
             $"{r.Verdict}: {BaseLabel(cidx!.WinnerBase(r.Dependent))} is {r.Relation} on {BaseLabel(r.Host.WinBase)} with the mesh that wins without {o.Folder}; "
             + $"with {o.Folder}'s mesh for {whose} ({o.Path}), {nearNow}  {r.Dependent} / {r.Host.Key} in {CellOf(r.DepAuthoring.Cell)}",
@@ -1745,6 +1765,7 @@ if (emitPath is not null)
             new List<ConflictRecord> { new(r.Host.Key.ToString(), "placed-ref", null) }, cause));
     }
     List<Predicate>? predicates = basePath is not null ? MeasureBasePredicates(basePath) : null;
+    long switchedOff = rows.Count(r => r.Verdict == ContactVerdict.Removed && r.Reason == ContactBlocker.RuntimeDisabled);
     var coverage = new List<CoverageLine>
     {
         // The population this run judged, and the chains it could not read to the end — the contact pass has resolved
@@ -1754,9 +1775,9 @@ if (emitPath is not null)
             cidx.Arms.WinnerUnresolved > 0 ? new Dictionary<string, long> { ["EnableChainUnresolved"] = cidx.Arms.WinnerUnresolved } : new Dictionary<string, long>(),
             new Dictionary<string, long> { ["NotPresentAtLoad"] = cidx.Arms.WinnerAbsent },
             $"population load-time / state {cidx.State?.Name ?? EnablePopulation.BaselineStateName}"),
-        new("dependent-host pairs", rows.Count - unj.Count,
+        new("dependent-host pairs", rows.Count - unj.Count - switchedOff,
             unj.GroupBy(r => r.Reason.ToString()).ToDictionary(g => g.Key, g => (long)g.Count()).Concat(new[] { new KeyValuePair<string, long>("DepEnableChainUnresolved", skips.DepEnableUnresolved) }).ToDictionary(kv => kv.Key, kv => kv.Value),
-            new Dictionary<string, long> { ["BoxesApart"] = skips.BoxesApart, ["DepIntroducedByMover"] = skips.DepIntroducedByMover, ["DepOtherSpace"] = skips.DepOtherSpace, ["DepAbsentInArm"] = skips.DepAbsentInArm },
+            new Dictionary<string, long> { ["BoxesApart"] = skips.BoxesApart, ["DepIntroducedByMover"] = skips.DepIntroducedByMover, ["DepOtherSpace"] = skips.DepOtherSpace, ["DepAbsentInArm"] = skips.DepAbsentInArm, ["RuntimeDisabled"] = switchedOff },
             $"relationships {rel.Count:N0}, class {classRows.Count:N0}"),
     };
     coverage.InsertRange(1, PreLoopLines());
@@ -1786,7 +1807,7 @@ if (emitPath is not null)
     ConflictIo.Write(emitPath, new ConflictFile("contactprobe", Instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage, predicates, basePath,
                                                 populationIdentity, cidx.State?.Name ?? EnablePopulation.BaselineStateName, identity, MeasurementPolicy: sweepPolicy));
     Console.WriteLine($"configuration: {identity.Short}");
-    Console.WriteLine($"\nemitted {conflicts.Count:N0} Fixed Stranded + Orphaned conflicts -> {emitPath}");
+    Console.WriteLine($"\nemitted {conflicts.Count:N0} Stranded + Orphaned conflicts -> {emitPath}");
 }
 if (population is not null)
     Console.WriteLine($"   population: {hostsOutsidePopulation:N0} of {hosts.Count:N0} hosts and {rowsOutsidePopulation:N0} judged rows outside it were not measured");
@@ -1868,9 +1889,9 @@ if (traceSink is not null)
     cidx.Trace = null;
     var byPair = rel.GroupBy(r => (r.Dependent, r.Host.Key)).ToDictionary(g => g.Key, g => g.First());
     (bool, string)? Admission(FormKey dep, FormKey host) => byPair.TryGetValue((dep, host), out var r)
-        ? (Fixed(r) && IsClass(r) && Pop(r) != DependencyPopulation.BethesdaFloor,
-           !IsClass(r) ? $"{r.Verdict} is not an emitted class (Stranded, Orphaned)" : !Fixed(r) ? $"motion {r.Motion} (only Fixed is emitted)"
-           : Pop(r) == DependencyPopulation.BethesdaFloor ? "Bethesda floor withheld" : "admitted")
+        ? (Listed(r),
+           !IsClass(r) ? $"{r.Verdict} is not an emitted class (Stranded, Orphaned)" : Pop(r) == DependencyPopulation.BethesdaFloor ? "Bethesda floor withheld"
+           : Listed(r) ? "admitted" : r.Motion == DependentMotion.Movable ? "a loose item with something measured beneath it, that no quest names" : $"motion {r.Motion} is not emitted")
         : null;
     ContactTraceWriter.Write(traceOut!, traceSink, traceKeysPath, traceKeys, cidx, skips,
                              cfg.Identity("load-time", cidx.State?.Name ?? EnablePopulation.BaselineStateName), "moved-host differential",
@@ -1881,7 +1902,7 @@ if (traceSink is not null)
 Console.WriteLine($"\nA Stranded / Orphaned row says the dependent touched its host in the order without the mover and touches nothing within ε now, both of them existing at runtime in their arm;");
 Console.WriteLine($"a Fixed Stranded row FLOATS IN AIR (in game 2026-09-03, 3 of 3 runtime-real rows); a Fixed Orphaned row's appearance in game is unseen. These rows are not watched in game.");
 Console.WriteLine($"Limits: ε {eps:0.#}u and the 30° bands are chosen numbers; rotation and scale changes are tested ({idx.SilentRePlacements:N0} such overrides);");
-Console.WriteLine($"        terrain is not a reference (exterior rows are split out); the arm without the mover steps back ONE placement; a render-soup row ('r') is labelled, a box row ('o') is a box;");
+Console.WriteLine($"        outdoors the ground the order loads counts as a support; the arm without the mover steps back ONE placement; a render-soup row ('r') is labelled, a box row ('o') is a box;");
 Console.WriteLine($"        runtime existence is the enable chain as the records state it (R1) — a script that enables or disables a reference is invisible here; a marker is the Is-Marker flag (R2).");
 WriteGeomReport();
 MemStages.Print("end", cidx, rows.Count, done);

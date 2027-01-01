@@ -97,7 +97,7 @@ static class EmptySpaceReview
             {
                 new("plugins", pluginsRead, new Dictionary<string, long> { ["UnreadablePlugin"] = pluginsUnreadable }),
                 new("fixture-mover pairs", rows.Count(r => r.Verdict != EmptySpaceVerdict.Refused),
-                    rows.Where(r => r.Verdict == EmptySpaceVerdict.Refused).GroupBy(r => r.Why.StartsWith("exterior") ? "Exterior" : "AssemblyOverCap")
+                    rows.Where(r => r.Verdict == EmptySpaceVerdict.Refused).GroupBy(r => DetectorModel.EmptySpaceRefusalKey(r.Why))
                         .ToDictionary(g => g.Key, g => (long)g.Count()),
                     new Dictionary<string, long> { ["AbsentInArm"] = absent, ["Falls"] = rows.Count(r => r.Verdict == EmptySpaceVerdict.Falls),
                                                    ["FloatsAsShipped"] = rows.Count(r => r.Verdict == EmptySpaceVerdict.FloatsAsShipped),

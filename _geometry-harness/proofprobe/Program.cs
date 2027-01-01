@@ -77,6 +77,13 @@ if (args.Length == 2 && args[0] == "--only" && args[1] == "state")
     Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
     return fail == 0 ? 0 : 1;
 }
+// --only support-evidence: what counts as support and as absence (SupportEvidenceProof), with the empty-space section it leans on
+if (args.Length == 2 && args[0] == "--only" && args[1] == "support-evidence")
+{
+    SupportEvidenceProof.Run(Check); EmptySpaceProof.Run(Check);
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    return fail == 0 ? 0 : 1;
+}
 if (args.Length == 2 && args[0] == "--only" && args[1] == "anchor-reach")
 {
     AnchorReachProof.Run(Check);
@@ -841,10 +848,10 @@ Console.WriteLine("\nPROOF — placement dependency (_shared/DetectorModel.cs + 
     Check("dep: a placed NPC, or an Npc / LeveledNpc base -> ACTOR",
           DetectorModel.ClassifyDependent("PlacedNpc", "Npc", "ElisifTheFair") == DependentClass.Actor
        && DetectorModel.ClassifyDependent("PlacedObject", "LeveledNpc", "LvlBandit") == DependentClass.Actor, "walks to its link wherever it is");
-    Check("dep: a trigger / marker / FX / idle-marker base -> CONTROL",
-          DetectorModel.ClassifyDependent("PlacedObject", "Activator", "MGR02FocalPointTrigger") == DependentClass.Control
+    Check("dep: a marker / idle-marker base -> CONTROL; a trigger or FX name decides nothing",
+          DetectorModel.ClassifyDependent("PlacedObject", "Activator", "MGR02FocalPointTrigger") == DependentClass.Physical
        && DetectorModel.ClassifyDependent("PlacedObject", "Static", "XMarkerHeading") == DependentClass.Control
-       && DetectorModel.ClassifyDependent("PlacedObject", "MoveableStatic", "FXMistLow01Adjust") == DependentClass.Control
+       && DetectorModel.ClassifyDependent("PlacedObject", "MoveableStatic", "FXMistLow01Adjust") == DependentClass.Physical
        && DetectorModel.ClassifyDependent("PlacedObject", "IdleMarker", "PatrolIdleMarker") == DependentClass.Control, "marks a spot, rests on nothing");
     Check("dep: clutter, furniture, lights, fixtures, activators by name -> PHYSICAL",
           DetectorModel.ClassifyDependent("PlacedObject", "Ingestible", "FoodApple") == DependentClass.Physical
@@ -2086,8 +2093,8 @@ Console.WriteLine("\nPROOF — placement contact (_shared/DetectorModel.cs + _sh
 
     // The 2026-09-03 folds at fact level (R1, R4). R2 and R3 are index rules, proven on the synthetic order below.
     var rd = DetectorModel.PlacementContact(CF(disabled: true, viaParent: true, wDist: 0f, wPen: 20f));
-    Check("contact R1: dependent disabled at runtime THROUGH its enable parent under the winner -> UNJUDGEABLE / RuntimeDisabled, whatever the winner geometry says (absent, not a defect)",
-          rd is { Verdict: ContactVerdict.Unjudgeable, Reason: ContactBlocker.RuntimeDisabled, Relation: ContactRelation.Supported } && rd.Why.Contains("absent"), W(rd));
+    Check("contact R1: dependent disabled at runtime THROUGH its enable parent under the winner -> REMOVED / RuntimeDisabled, whatever the winner geometry says (absent, not a defect)",
+          rd is { Verdict: ContactVerdict.Removed, Reason: ContactBlocker.RuntimeDisabled, Relation: ContactRelation.Supported } && rd.Why.Contains("absent"), W(rd));
     var rf = DetectorModel.PlacementContact(CF(disabled: true, viaParent: false));
     Check("contact R1: disabled by its OWN flag (no parent) stays REMOVED — the −30000 idiom is the fix", rf.Verdict == ContactVerdict.Removed && rf.Reason == ContactBlocker.None, W(rf));
     var ru = DetectorModel.PlacementContact(CF(unresolved: true));
@@ -2113,7 +2120,7 @@ Console.WriteLine("\nPROOF — placement contact (_shared/DetectorModel.cs + _sh
        && DetectorModel.ClassifyHost("Static", "XMarkerHeading", markerFlag: false) == HostClass.Physical
        && DetectorModel.ClassifyDependent("PlacedObject", "Static", "XMarkerHeading", markerFlag: false) == DependentClass.Physical
        && DetectorModel.ClassifyHost("Static", "XMarkerHeading") == HostClass.Marker
-       && DetectorModel.ClassifyDependent("PlacedObject", "Activator", "MGR02FocalPointTrigger", markerFlag: false) == DependentClass.Control, "flag over name; trigger/FX names untouched");
+       && DetectorModel.ClassifyDependent("PlacedObject", "Activator", "MGR02FocalPointTrigger", markerFlag: false) == DependentClass.Physical, "flag over name");
 
     // The shared enable-state resolver (housecarl-core, moved out of viewprobe 2026-09-03): the chain rule at fact level.
     {
@@ -2275,7 +2282,7 @@ Console.WriteLine("\nPROOF — placement contact (_shared/DetectorModel.cs + _sh
     m1.Temporary.Add(Ref(D(7), sconceK, 7000, WallHalfY + SconceHalfY, 150, "Sconce7"));            // against the wall's +Y face
     m1.Temporary.Add(Ref(D(8), bowlK, 8000, 0, TableTop + BowlHalf + 5, "Bowl8"));                  // 5 u above its table: inside the box band, outside ε
     m1.Temporary.Add(Ref(D(9), bowlK, 9000, 0, TableTop + BowlHalf - 10, "Bowl9"));                 // sunk 10 u into its table
-    m1.Temporary.Add(Ref(D(20), fxK, 20000, 0, TableTop + BowlHalf, "FX20"));                       // FX on a table — not a dependent
+    m1.Temporary.Add(Ref(D(20), fxK, 20000, 0, TableTop + BowlHalf, "FX20"));                       // named FX, a bowl like any other
     m1.Temporary.Add(Ref(D(21), wallK, 21000, 0, 150, "Wall21"));                                   // a wall on the floor — too big to be a dependent
     m1.Temporary.Add(Ref(H(27), tableK, 27000, edid: "Table27"));                                   // A will remove it
     m1.Temporary.Add(Ref(D(27), bowlK, 27000, 0, TableTop + BowlHalf, "Bowl27"));
@@ -2511,8 +2518,8 @@ Console.WriteLine("\nPROOF — placement contact (_shared/DetectorModel.cs + _sh
           Row(15) is { Verdict: ContactVerdict.Stranded, DepTouchedByMoverSide: true } && Row(1) is { DepTouchedByMoverSide: false }, R(15));
     Check("ct-synth: Table18 moved and base-swapped to the tall table -> the authoring arm uses the SHORT table: STRANDED, not 'already sunk'",
           Row(18) is { Relation: ContactRelation.Supported, Verdict: ContactVerdict.Stranded }, R(18));
-    Check("ct-synth: FX on Table20 and the wall on Floor21 are not dependents; Bowl22 introduced by the mover is skipped; no row for 16; Bowl17 on the name-only marker host IS a row now (R2)",
-          Row(20) is null && Row(21) is null && !rows.Any(r => r.Dependent == new FormKey(aKey, 0x901)) && skips.DepIntroducedByMover >= 1 && Row(16) is null && Row(17) is { Verdict: ContactVerdict.Stranded },
+    Check("ct-synth: FX20 on Table20 is judged like any bowl and the wall on Floor21 is no dependent; Bowl22 introduced by the mover is skipped; no row for 16; Bowl17 on the name-only marker host IS a row now (R2)",
+          Row(20) is { Verdict: ContactVerdict.Stranded } && Row(21) is null && !rows.Any(r => r.Dependent == new FormKey(aKey, 0x901)) && skips.DepIntroducedByMover >= 1 && Row(16) is null && Row(17) is { Verdict: ContactVerdict.Stranded },
           $"introduced-by-mover {skips.DepIntroducedByMover}; 17: {R(17)}");
     Check("ct-synth: EXTERIOR — persistent Table23 in the worldspace's persistent cell, Bowl23 in a grid cell: same SPACE, host moved -> STRANDED",
           Row(23) is { Verdict: ContactVerdict.Stranded }, R(23));
@@ -2525,8 +2532,8 @@ Console.WriteLine("\nPROOF — placement contact (_shared/DetectorModel.cs + _sh
 
     // The 2026-09-03 folds on the synthetic order.
     Check("ct-synth R1: Table30 removed through its parent -> Bowl30 STRANDED (the host is not in the winner population)", Row(30) is { Verdict: ContactVerdict.Stranded }, R(30));
-    Check("ct-synth R1: Table31 moved, Bowl31 disabled at runtime through the switch A disabled -> UNJUDGEABLE / RuntimeDisabled",
-          Row(31) is { Verdict: ContactVerdict.Unjudgeable, Reason: ContactBlocker.RuntimeDisabled, Relation: ContactRelation.Supported }, R(31));
+    Check("ct-synth R1: Table31 moved, Bowl31 disabled at runtime through the switch A disabled -> REMOVED / RuntimeDisabled",
+          Row(31) is { Verdict: ContactVerdict.Removed, Reason: ContactBlocker.RuntimeDisabled, Relation: ContactRelation.Supported }, R(31));
     Check("ct-synth R1: A's NewTable32 under Bowl32 follows the disabled switch -> not a re-supporter; Bowl32 STRANDED (compare Bowl5, re-supported by an enabled one)",
           Row(32) is { Verdict: ContactVerdict.Stranded } && Row(5) is { Verdict: ContactVerdict.ReSupported }, R(32));
     Check("ct-synth R1: the opposite-of-parent flag inverts the chain — Bowl33 (opposite of a disabled switch) exists and reads STRANDED; Bowl34 (opposite of an enabled one) never exists in either arm: no row, counted",
@@ -2567,12 +2574,12 @@ Console.WriteLine("\nPROOF — placement contact (_shared/DetectorModel.cs + _sh
        && Row(3) is { Verdict: ContactVerdict.MovedTogether } r3 && r3.Facts.WinnerMeasured && r3.Facts.WinnerDistance <= cidx.Epsilon
        && Row(4) is { Verdict: ContactVerdict.MovedTogether } r4 && r4.Facts.WinnerMeasured && r4.Facts.WinnerDistance <= cidx.Epsilon,
           $"70: {R(70)} [winner measured {Row(70)?.Facts.WinnerMeasured}, nearest {Row(70)?.Facts.WinnerDistance:0.#}u] | 3: measured {Row(3)?.Facts.WinnerMeasured}, nearest {Row(3)?.Facts.WinnerDistance:0.#}u | 4: measured {Row(4)?.Facts.WinnerMeasured}, nearest {Row(4)?.Facts.WinnerDistance:0.#}u");
-    Check("ct-synth: the whole population — 29 rows (the 19 of 2026-09-02, Bowl17 admitted by R2, eight from the folds' cases, and the sham-shaped Bowl70), and the verdict tally is the one the order was built to give",
-          rows.Count == 29
-       && rows.Count(r => r.Verdict == ContactVerdict.Stranded) == 13 && rows.Count(r => r.Verdict == ContactVerdict.Orphaned) == 1
+    Check("ct-synth: the whole population — 30 rows (the 19 of 2026-09-02, FX20 whose name is not read, Bowl17 admitted by R2, eight from the folds' cases, and the sham-shaped Bowl70), and the verdict tally is the one the order was built to give",
+          rows.Count == 30
+       && rows.Count(r => r.Verdict == ContactVerdict.Stranded) == 14 && rows.Count(r => r.Verdict == ContactVerdict.Orphaned) == 1
        && rows.Count(r => r.Verdict == ContactVerdict.MovedTogether) == 3 && rows.Count(r => r.Verdict == ContactVerdict.ReSupported) == 4
-       && rows.Count(r => r.Verdict == ContactVerdict.Sunk) == 2 && rows.Count(r => r.Verdict == ContactVerdict.Removed) == 1
-       && rows.Count(r => r.Verdict == ContactVerdict.NoRelation) == 3 && rows.Count(r => r.Verdict == ContactVerdict.Unjudgeable) == 2,
+       && rows.Count(r => r.Verdict == ContactVerdict.Sunk) == 2 && rows.Count(r => r.Verdict == ContactVerdict.Removed) == 2
+       && rows.Count(r => r.Verdict == ContactVerdict.NoRelation) == 3 && rows.Count(r => r.Verdict == ContactVerdict.Unjudgeable) == 1,
           $"rows {rows.Count}: " + string.Join(" | ", rows.OrderBy(r => r.Dependent.ID).Select(r => $"{r.Dependent.ID - 0xA00}:{r.Verdict}")));
 
     try { Directory.Delete(root, true); } catch { }
@@ -3435,6 +3442,7 @@ MotionProof.RunFollowUps(Check);
 ContactEvidenceProof.Run(Check);
 ContactDifferentialProof.Run(Check);
 EmptySpaceProof.Run(Check);
+SupportEvidenceProof.Run(Check);
 TerrainSupportProof.Run(Check);
 DirectionalCoverageProof.Run(Check);
 ShallowCoverageProof.Run(Check);

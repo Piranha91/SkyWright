@@ -704,17 +704,15 @@ public static partial class DetectorModel
     /// table, a fixture on a wall — so that is the row the caller counts. Actors are the placed-NPC arm or an NPC
     /// / leveled-NPC base; Control is anything whose base is a marker (the Is-Marker header flag when the caller read
     /// it — <paramref name="markerFlag"/> — else "marker" in the editor id, the same split <see cref="ClassifyHost"/>
-    /// makes), a trigger, an idle marker or an FX object by editor id; Physical is a static, furniture, container,
-    /// door, light, activator, tree, flora or any item type; Other is the rest, an unresolved base included.</summary>
+    /// makes) or an idle marker; Physical is a static, furniture, container, door, light, activator, tree, flora or any
+    /// item type; Other is the rest, an unresolved base included. A "trigger" or "FX" editor id decides nothing (2026-12-31):
+    /// a trigger volume has no model (<see cref="HasNoBody"/>), and an effect mesh has no solid body and no eligible surface.</summary>
     public static DependentClass ClassifyDependent(string? recordType, string? baseType, string? baseEditorId, bool? markerFlag = null)
     {
         if (recordType == "PlacedNpc" || baseType is "Npc" or "LeveledNpc") return DependentClass.Actor;
         if (baseType == "IdleMarker") return DependentClass.Control;
         bool marker = markerFlag ?? (baseEditorId is not null && baseEditorId.Contains("marker", StringComparison.OrdinalIgnoreCase));
         if (marker) return DependentClass.Control;
-        if (baseEditorId is not null && (baseEditorId.Contains("trigger", StringComparison.OrdinalIgnoreCase)
-                                      || baseEditorId.StartsWith("FX", StringComparison.Ordinal)))
-            return DependentClass.Control;
         return baseType switch
         {
             "Static" or "MoveableStatic" or "Furniture" or "Container" or "Door" or "Light" or "Activator"
@@ -883,7 +881,8 @@ public static partial class DetectorModel
         float WinnerPreexistingPenetration = 0f, bool WinnerPreexistingOnly = false,
         CoverageFacts? WinnerCoverage = null,
         CoverageFacts? WinnerAuthoredCoverage = null,
-        bool WinnerCoverageInputsExactlyUnchanged = false);
+        bool WinnerCoverageInputsExactlyUnchanged = false,
+        bool WinnerOnGround = false, bool WinnerNothingNear = false);
 
     /// <summary>The label a ReSupported row carries when its only contact under the winner is an overlap that already existed as
     /// authored (Gate A review F1, 2026-10-04): counted apart from ReSupported in every report, never merged into it.</summary>
@@ -902,9 +901,9 @@ public static partial class DetectorModel
     /// floor's business, not a differential finding. Contact on a slope between the bands is reported as none.</para>
     ///
     /// <para><b>The outcome</b>, from the winner arm, in order: a dependent that is deleted, or disabled under the winner
-    /// by its own flag, is <b>Removed</b> — the fix, never a finding. One whose enable chain cannot be followed is
-    /// <b>Unjudgeable / EnableChainUnresolved</b>; one disabled at runtime THROUGH its parent is <b>Unjudgeable /
-    /// RuntimeDisabled</b> — absent, not a defect (the R1 fold: the game showed the rule five rows whose dependent, host or
+    /// by its own flag or through its enable parent, is <b>Removed</b> — never a finding; the parent's case keeps the reason
+    /// RuntimeDisabled, so it is counted apart. One whose enable chain cannot be followed is
+    /// <b>Unjudgeable / EnableChainUnresolved</b>. An object switched off is absent, not a defect (the R1 fold: the game showed the rule five rows whose dependent, host or
     /// against-ref never existed at runtime). One the mover's side re-placed is <b>MovedTogether</b>, whatever its new
     /// contact. One that now sits deeper than ε inside anything — counting only depth beyond what it already had in that same
     /// reference as authored (the differential Sunk rule, 2026-10-04; a pre-existing overlap counts as contact, and a row whose
@@ -923,8 +922,7 @@ public static partial class DetectorModel
     ///
     /// <para>Deliberately NOT judged: whether physics will drop a movable dependent onto the floor (4.7 Part C says it
     /// does; the motion class rides on the facts and the caller splits by it); rotation- and scale-only moves of the
-    /// host (the history does not record them); terrain (LAND is not a reference, so an exterior dependent may be on
-    /// the ground and read Stranded — the caller splits interior from exterior); whether Sunk is visible (the in-game arm
+    /// host (the history does not record them); whether Sunk is visible (the in-game arm
     /// said the four readings it saw were not, each for a reason the folds above now gate; Sunk stays beside the class).</para></summary>
     public static (ContactRelation Relation, ContactVerdict Verdict, ContactBlocker Reason, string Why)
         PlacementContact(ContactFacts f, float epsilon = 4f, float supportCos = 0.866f, float attachCos = 0.5f)
@@ -963,7 +961,7 @@ public static partial class DetectorModel
         if (f.DependentEnableUnresolved)
             return (relation, ContactVerdict.Unjudgeable, ContactBlocker.EnableChainUnresolved, $"{rel}; the dependent's enable-parent chain cannot be followed in this order (a cycle, or a parent nobody places) — its runtime state is unknown");
         if (f.DependentDisabled && f.DependentDisabledViaParent)
-            return (relation, ContactVerdict.Unjudgeable, ContactBlocker.RuntimeDisabled, $"{rel}; the dependent is disabled at runtime through its enable parent under the winner — absent, not a defect");
+            return (relation, ContactVerdict.Removed, ContactBlocker.RuntimeDisabled, $"{rel}; the dependent is disabled at runtime through its enable parent under the winner — absent, not a defect");
         if (f.DependentDisabled)
             return (relation, ContactVerdict.Removed, ContactBlocker.None, $"{rel}; the dependent is initially disabled under the winner — the fix, not a finding");
         if (f.DependentRePlacedByMoverSide)
@@ -999,8 +997,11 @@ public static partial class DetectorModel
             return (relation, ContactVerdict.ReSupported, ContactBlocker.None, $"{rel}; {PreexistingOnlyLabel}: under the winner the only thing within {epsilon:0.#}u is {against} it already overlapped as authored — {f.WinnerPenetration:0.#}u inside, {pre:0.#}u of it already as authored; the rest of it may float{motion}");
         if (f.WinnerDistance <= epsilon)
             return (relation, ContactVerdict.ReSupported, ContactBlocker.None, $"{rel}; under the winner it still touches {(f.WinnerContactIsHost ? "the host at its new place" : "another physical reference")} ({f.WinnerDistance:0.#}u) — the room was rebuilt around it");
+        if (f.WinnerOnGround)
+            return (relation, ContactVerdict.ReSupported, ContactBlocker.None, $"{rel}; under the winner it stands on or in the outdoor ground");
         var verdict = relation == ContactRelation.Supported ? ContactVerdict.Stranded : ContactVerdict.Orphaned;
-        return (relation, verdict, ContactBlocker.None, $"{rel}; under the winner it touches nothing within {epsilon:0.#}u (nearest {f.WinnerDistance:0.#}u){motion}");
+        string nearest = f.WinnerNothingNear ? "nothing measured close to it" : $"nearest {f.WinnerDistance:0.#}u";
+        return (relation, verdict, ContactBlocker.None, $"{rel}; under the winner it touches nothing within {epsilon:0.#}u ({nearest}){motion}");
     }
 
     /// <summary>One fixture against one mover, as the empty-space search (<c>_shared/ContactAssembly.cs</c>) hands it to the rule.
@@ -1025,7 +1026,24 @@ public static partial class DetectorModel
         bool Interior, bool ExistsWinner, bool ExistsAuthoring, DependentMotion Motion, bool Held,
         bool WinnerOverCap, bool AuthoringOverCap, bool WinnerGrounded, bool AuthoringGrounded, bool AuthoringAnchorChangedByMover,
         bool RePlacedByMoverSide, bool BethesdaFloor, int MaxMembers = 256, bool AuthoringRead = true, bool FixtureSideIsBase = false,
-        bool WinnerAnchorUndecided = false, int MaxAnchorWalk = 64);
+        bool WinnerAnchorUndecided = false, int MaxAnchorWalk = 64,
+        string? PlacementUnread = null, bool WinnerUnread = false, bool AuthoringUnread = false);
+
+    // The reasons an empty-space pair is not judged, and the coverage key each is counted under.
+    const string ExteriorWhy = "exterior: the land under it is not read";
+    const string MeshUnreadWhy = "its own mesh, or the mesh of something it touches, could not be read";
+    const string MotionUnknownWhy = "what physics does with it at load is unknown";
+    const string AnchorUndecidedWhy = "the floor or wall its assembly reaches is itself among the mover's removals";
+    const string OverCapWhy = "without reaching a floor or wall: not read";
+
+    /// <summary>The coverage key of a refused empty-space row, from the reason <see cref="EmptySpace"/> gave.</summary>
+    public static string EmptySpaceRefusalKey(string why)
+        => why.StartsWith("exterior", StringComparison.Ordinal) ? "Exterior"
+         : why == MeshUnreadWhy ? "MeshUnread"
+         : why.StartsWith(MotionUnknownWhy, StringComparison.Ordinal) ? "MotionUnknown"
+         : why.StartsWith(AnchorUndecidedWhy, StringComparison.Ordinal) ? "AnchorUndecided"
+         : why.EndsWith(OverCapWhy, StringComparison.Ordinal) ? "AssemblyOverCap"
+         : "PlacementUnread";
 
     /// <summary>LEFT IN EMPTY SPACE (2026-10-14): a fixture that stood in a room in the order without the mover, and whose assembly
     /// reaches no floor or wall under the winner because the mover removed or moved what it stood on or against. The sibling of
@@ -1038,13 +1056,15 @@ public static partial class DetectorModel
     public static (EmptySpaceVerdict Verdict, string Why) EmptySpace(EmptySpaceFacts f)
     {
         string cap = $"its assembly passes {f.MaxMembers} references without reaching a floor or wall";
-        if (!f.Interior) return (EmptySpaceVerdict.Refused, "exterior: the land under it is not read");
+        if (!f.Interior) return (EmptySpaceVerdict.Refused, ExteriorWhy);
+        if (f.PlacementUnread is { } unread) return (EmptySpaceVerdict.Refused, unread);
         if (!f.ExistsWinner) return (EmptySpaceVerdict.Absent, "not present under the winner (deleted, or disabled at runtime)");
         if (!f.ExistsAuthoring) return (EmptySpaceVerdict.Absent, "not present in the order without the mover's side");
-        if (f.Motion == DependentMotion.Unknown && !f.Held) return (EmptySpaceVerdict.Refused, "what physics does with it at load is unknown (no record type or bodies read)");
+        if (!f.WinnerGrounded && f.WinnerUnread) return (EmptySpaceVerdict.Refused, MeshUnreadWhy);
+        if (f.Motion == DependentMotion.Unknown && !f.Held) return (EmptySpaceVerdict.Refused, MotionUnknownWhy + " (no record type or bodies read)");
         if (!f.Held) return (EmptySpaceVerdict.Falls, "a loose body that is neither mounted nor resting on a fixed reference: it falls at load (the rest rule's class)");
         if (!f.WinnerGrounded && f.WinnerAnchorUndecided)
-            return (EmptySpaceVerdict.Refused, $"the floor or wall its assembly reaches is itself among the mover's removals past {f.MaxAnchorWalk} pieces: not read");
+            return (EmptySpaceVerdict.Refused, $"{AnchorUndecidedWhy} past {f.MaxAnchorWalk} pieces: not read");
         if (!f.AuthoringRead)
             return f.WinnerGrounded && !f.WinnerOverCap && !f.RePlacedByMoverSide
                 ? (EmptySpaceVerdict.Grounded, "a floor or wall holds it under the winner (the order without the mover was not walked: nothing there can make it the class)")
@@ -1052,6 +1072,7 @@ public static partial class DetectorModel
         if (f.AuthoringOverCap) return (EmptySpaceVerdict.Refused, $"in the order without the mover {cap}: not read");
         if (!f.AuthoringGrounded)
         {
+            if (f.AuthoringUnread) return (EmptySpaceVerdict.Refused, MeshUnreadWhy);
             if (f.WinnerOverCap) return (EmptySpaceVerdict.Refused, $"under the winner {cap}: not read");
             return f.WinnerGrounded ? (EmptySpaceVerdict.NoRelation, "no floor or wall held it in the order without the mover either")
                                     : (EmptySpaceVerdict.FloatsAsShipped, "no floor or wall holds it in either order: it floats as shipped (the absolute floor, not a clash)");

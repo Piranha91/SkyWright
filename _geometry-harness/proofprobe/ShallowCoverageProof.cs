@@ -301,7 +301,8 @@ static class ShallowCoverageProof
             // The folder rule's two (mesh responsibility): DependentAuthoringBase picks the depBase Judge hands to Measure, which the
             // key holds; DependentFilter picks which dependents Judge visits. Measure reads neither.
             var mutableAllowed = new[] { nameof(ContactIndex.Timer), nameof(ContactIndex.Trace), nameof(ContactIndex.StageProbe), nameof(ContactIndex.State),
-                                         nameof(ContactIndex.DependentAuthoringBase), nameof(ContactIndex.DependentFilter) };
+                                         nameof(ContactIndex.DependentAuthoringBase), nameof(ContactIndex.DependentFilter),
+                                         nameof(ContactIndex.Ground) };   // read beside Measure, only when nothing touches the object
             static bool InitOnly(System.Reflection.PropertyInfo pi) => pi.SetMethod!.ReturnParameter.GetRequiredCustomModifiers()
                 .Any(m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
             var mutable = typeof(ContactIndex).GetProperties().Where(pi => pi.SetMethod is { IsPublic: true } && !InitOnly(pi)).Select(pi => pi.Name).OrderBy(n => n).ToList();

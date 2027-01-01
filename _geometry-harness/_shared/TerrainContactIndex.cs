@@ -429,6 +429,24 @@ public sealed partial class TerrainContactIndex
         };
     }
 
+    /// <summary>The ground the game loads under a world-space body, for the placement-contact rule (ContactIndex.Ground): the body's least
+    /// clearance over it, the larger of the two ways the heightmap's squares can be cut, so a body counts as standing on or in the
+    /// ground only when both say so.</summary>
+    public ContactIndex.GroundReading WinningGround(FormKey worldspace, TriangleSoup body)
+    {
+        var views = new List<(int GX, int GY, View A, View W)>();
+        foreach (var (gx, gy) in FootprintCells(SpatialOverlap.SoupBounds(body)))
+        {
+            var at = _land.AtGrid(worldspace, gx, gy);
+            if (at is { Count: > 1 }) return new(float.NaN, $"more than one cell record claims ({gx},{gy}), so its ground is not known");
+            if (at is not { Count: 1 }) continue;
+            var w = Winning(_land.Cells[at[0]]);
+            if (w.Kind == LandHeight.LandKind.Unreadable) return new(float.NaN, $"the ground of ({gx},{gy}) from {_land.PluginName(w.Plugin)} could not be read");
+            views.Add((gx, gy, NoStatement, w));
+        }
+        return new(MathF.Max(Reading(body, views, 0).Win.Clearance, Reading(body, views, 1).Win.Clearance));
+    }
+
     /// <summary>The physical half under this order, for <c>--base</c>: still floating or buried → Holds; resting, or not there at
     /// load → Gone; anything this order cannot read → Unmeasured.</summary>
     public (PhysicalState State, string Detail) Predicate(FormKey key)

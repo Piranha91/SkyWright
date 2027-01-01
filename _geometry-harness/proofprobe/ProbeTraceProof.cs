@@ -6,7 +6,7 @@ using Mutagen.Bethesda.Plugins;
 /// proof's synthetic contact order (the ct-synth fixture: plugins written with Mutagen, read back through ContactIndex —
 /// the same ingest and the same MovedHosts / DependentSnaps / Judge calls contactprobe makes). Each expected outcome is
 /// the fixture's documented shape: Table16 moved 10 u (under the 16 u threshold), Table36 never exists at runtime,
-/// FX20 is not a dependent type, Wall21 is too big to be a dependent, Bowl22 was introduced by the mover, Bowl1 is
+/// FX20 is judged like any bowl (its name is not read), Wall21 is too big to be a dependent, Bowl22 was introduced by the mover, Bowl1 is
 /// Stranded, Bowl3 moved with its table, Bowl8 sits 5 u above its table (a near miss at ε 4), Bowl9 was sunk 10 u
 /// (no relation), Bowl31 is disabled at runtime through its parent.</summary>
 static class ProbeTraceProof
@@ -43,8 +43,8 @@ static class ProbeTraceProof
               t16 is { Outcome: TraceOutcome.Never, Rule: "NotMovedOverThreshold" } && Math.Abs(V(t16, "move") - 10) < 0.01 && Math.Abs(V(t16, "limit") - 16) < 0.01, Show(H(16)));
         check("trace T1b: Table36, never enabled without its mover -> moved-host SET ASIDE / RuntimeDisabledInArm",
               One(H(36), TraceRole.MovedHost) is { Outcome: TraceOutcome.SetAside, Rule: "RuntimeDisabledInArm" }, Show(H(36)));
-        check("trace T1c: FX20 -> dependent NEVER / NotDependentType",
-              One(D(20), TraceRole.Dependent) is { Outcome: TraceOutcome.Never, Rule: "NotDependentType" }, Show(D(20)));
+        check("trace T1c: FX20, whose name is not read -> dependent JUDGED RELATION (Stranded)",
+              One(D(20), TraceRole.Dependent, H(20)) is { Outcome: TraceOutcome.JudgedRelation }, Show(D(20)));
         var t21 = One(D(21), TraceRole.Dependent);
         check("trace T1d: Wall21 -> dependent SET ASIDE / OverDependentSize with its size over the 256 u cut",
               t21 is { Outcome: TraceOutcome.SetAside, Rule: "OverDependentSize" } && V(t21, "maxDim") > 256 && Math.Abs(V(t21, "limit") - 256) < 0.01, Show(D(21)));
@@ -59,8 +59,8 @@ static class ProbeTraceProof
               t8 is { Outcome: TraceOutcome.JudgedBelowThreshold, Rule: "NearMiss" } && Math.Abs(V(t8, "distance") - 5) < 1 && Math.Abs(V(t8, "epsilon") - 4) < 0.01, Show(D(8)));
         check("trace T1i: Bowl9, sunk 10 u as authored -> JUDGED NO RELATION",
               One(D(9), TraceRole.Dependent, H(9)) is { Outcome: TraceOutcome.JudgedNoRelation }, Show(D(9)));
-        check("trace T1j: Bowl31, disabled at runtime through its parent -> dependent UNJUDGEABLE / RuntimeDisabled",
-              One(D(31), TraceRole.Dependent, H(31)) is { Outcome: TraceOutcome.Unjudgeable, Rule: "RuntimeDisabled" }, Show(D(31)));
+        check("trace T1j: Bowl31, disabled at runtime through its parent -> dependent JUDGED RELATION NOT CLASH (Removed)",
+              One(D(31), TraceRole.Dependent, H(31)) is { Outcome: TraceOutcome.JudgedRelationNotClash }, Show(D(31)));
         check("trace T1k: every requested key has exactly one moved-host event and at least one dependent event (no silent key)",
               keys.All(k => tr.For(k).Count(e => e.Role == TraceRole.MovedHost) == 1 && tr.For(k).Any(e => e.Role == TraceRole.Dependent)),
               string.Join("; ", keys.Select(k => $"{k.ID:X}: host {tr.For(k).Count(e => e.Role == TraceRole.MovedHost)}, dep {tr.For(k).Count(e => e.Role == TraceRole.Dependent)}")));
