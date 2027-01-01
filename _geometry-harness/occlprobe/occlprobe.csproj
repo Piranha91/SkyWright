@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- occlprobe: the environment.occlusion check (which occlusion planes hide another mod's content, and from where).
        The rule is SkyWright.Engine.OcclusionRule and OcclusionAttribution; this program reads the order and the
-       standing places and asks them. Its _shared list is leftbehindprobe's (the order, asset and record readers). -->
+       standing places and asks them. Its _shared list is the order, asset and record readers. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>

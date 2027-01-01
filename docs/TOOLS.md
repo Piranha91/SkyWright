@@ -340,7 +340,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Is this flip plan one the live driver can honour?](#tool-switchflip.validate) — `switchflip.validate`
 - [Is this proposed eye admitted by the retained depth survey?](#tool-depthsurvey.lookup) — `depthsurvey.lookup`
 - [Is viewprobe --route-solve's path taut through the navmesh, with no corner emitted twice and every interior corner inset?](#tool-_geometry-harness-tests-test_route_geometry.py) — `_geometry-harness/tests/test_route_geometry.py`
-- [Was the geometry behind an occlusion panel moved, removed or replaced by the other mod?](#tool-leftbehindprobe) — `leftbehindprobe`
 - [What appears or disappears when an enable-parent switch flips?](#tool-viewprobe.state) — `viewprobe.state`
 - [What are the depth values behind this rendered frame?](#tool-viewprobe.depth-dump) — `viewprobe.depth-dump`
 - [What are the widths of these navmesh corridors, and how do live paths compare with the route rule?](#tool-corridorprobe) — `corridorprobe`
@@ -4723,21 +4722,6 @@ Inputs: The evalrun fixtures (case-01) with the shipped registry trimmed to thre
 Outputs: One PASS or FAIL line per case (C2160-C2165).
 
 Source: [integration/housecarl/tests/test_transcript_links.py](../integration/housecarl/tests/test_transcript_links.py) — `A run keeps each reader transcript once`
-
-
-<a id="tool-leftbehindprobe"></a>
-
-### leftbehindprobe
-
-**Was the geometry behind an occlusion panel moved, removed or replaced by the other mod?**
-
-Investigate stale occlusion after a mod replaces or relocates the objects a panel originally hid.
-
-Inputs: Occlusion primitives, covered geometry and compared orders.
-
-Outputs: Evidence that covered geometry moved, disappeared or was replaced.
-
-Source: [_geometry-harness/leftbehindprobe/Program.cs](../_geometry-harness/leftbehindprobe/Program.cs) — `// LEFT-BEHIND OCCLUSION PANELS — for a mod combination, was the geometry each occlusion panel was authored against`
 
 
 <a id="tool-lightprobe"></a>

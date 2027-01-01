@@ -49,9 +49,6 @@ internal static class NoConsoleWindowGuard
             "the record reader's standard error is the caller's own, as Python's Popen leaves it; a child with no window of its own "
             + "loses an unredirected stream that points at the caller's console (measured), so it shares the caller's console, "
             + "which has no window when SkyWright started the caller"),
-        new("_geometry-harness/leftbehindprobe/Program.cs", "new ProcessStartInfo(\"git\", $\"-C",
-            "git's standard error is left to the caller's console (only its output is read); it shares that console, windowless "
-            + "when SkyWright started the probe"),
         new("_geometry-harness/bundleenrich.py", "stdin=subprocess.PIPE",
             "the names reader's standard error is left to the caller's console (only its output is read); it shares that console"),
         new("src/SkyWright.Guards/NoConsoleWindowGuard.cs", "CreateNoWindow = false, // the grandchild",

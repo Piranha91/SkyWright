@@ -1117,30 +1117,6 @@
       }
     },
     {
-      "id": "leftbehindprobe",
-      "kind": "csharp-exe",
-      "path": "_geometry-harness/leftbehindprobe/leftbehindprobe.csproj",
-      "adapter": "csharp",
-      "stageSource": "counted",
-      "note": "Left-behind occlusion panels between a base order and a city order. Stages: read each arm's plugins (counted per plugin), read meshes (counted per unique mesh), classify panels (counted per panel). --self-test is one synthetic stage.",
-      "answers": [
-        "Was the geometry behind an occlusion panel moved, removed or replaced by the other mod?"
-      ],
-      "useWhen": "Investigate stale occlusion after a mod replaces or relocates the objects a panel originally hid.",
-      "evidence": [
-        {
-          "path": "_geometry-harness/leftbehindprobe/Program.cs",
-          "anchor": "// LEFT-BEHIND OCCLUSION PANELS — for a mod combination, was the geometry each occlusion panel was authored against"
-        }
-      ],
-      "inputs": [
-        "Occlusion primitives, covered geometry and compared orders."
-      ],
-      "outputs": [
-        "Evidence that covered geometry moved, disappeared or was replaced."
-      ]
-    },
-    {
       "id": "lightprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/lightprobe/lightprobe.csproj",

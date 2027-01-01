@@ -139,8 +139,7 @@ def main() -> int:
             ("floorgapprobe", "Bad", ["cell", "AnyCell", "--winning", "--order", str(cand)]),
             ("motionprobe", "Bad", pin + ["--order", str(cand), "inspect", "meshes/x.nif"]),
             ("selectprobe", "Bad", ["--newcomer", str(child), "--order", str(cand), "--out", "sel"]),
-            ("leftbehindprobe", "Bad", ["--base-order", str(cand), "--city-order", str(cand), "--panel-plugin",
-                                        "Child.esp", "--json", "out.json"] + pin),
+            ("occlprobe", "Bad", ["--check", "--target", "Child.esp", "--order", str(cand), "--out", "out.json"]),
             ("viewprobe", "Bad", ["AnyCell", "--order", str(cand), "--out", "view"]),
         ]
         rows357 = [

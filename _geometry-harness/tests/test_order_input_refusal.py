@@ -140,8 +140,7 @@ def rows_for(cand: str, pin: list[str], child: Path) -> list[tuple[str, list[str
         ("floorgapprobe", ["cell", "AnyCell", "--winning", "--order", cand]),
         ("motionprobe", pin + ["--order", cand, "inspect", "meshes/x.nif"]),
         ("selectprobe", ["--newcomer", str(child), "--order", cand, "--out", "sel"]),
-        ("leftbehindprobe", ["--base-order", cand, "--city-order", cand, "--panel-plugin", "Child.esp",
-                             "--json", "out.json"] + pin),
+        ("occlprobe", ["--check", "--target", "Child.esp", "--order", cand, "--out", "out.json"]),
         ("viewprobe", ["AnyCell", "--order", cand, "--out", "view"]),
     ]
 
