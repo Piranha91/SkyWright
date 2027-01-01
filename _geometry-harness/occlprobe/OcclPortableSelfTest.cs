@@ -1,4 +1,5 @@
 using System.Text;
+using Mutagen.Bethesda.Plugins;
 
 static class OcclPortableSelfTest
 {
@@ -76,21 +77,46 @@ static class OcclPortableSelfTest
             "every referenced file travels with its report");
     }
 
+    /// <summary>One measured view taken through the check's own projection: a worklist of that one pair, its checkpoint and
+    /// its report, as a finished search leaves them.</summary>
+    internal static HarnessShared.OcclusionCheckReport Project(string stem, OcclRenderPlan plan, string reportPath,
+        string reportSha256, SkyWright.Engine.OcclusionPixelResult score)
+    {
+        FormKey Key(string key) => FormKey.Factory(key);
+        var binding = new OcclDirectedBinding("schema", "configuration", "request", "rule", "build", "camera", "state", "renderer");
+        var inventory = new OcclDirectedInventory(new[] { new OcclDirectedPlane(Key(plan.Plane), Key(plan.Worldspace), plan.AnchorCell,
+            new[] { Key(plan.Subject) }, null) });
+        var work = OcclDirectedOrder.Enumerate(inventory.Planes).Single();
+        var view = new OcclDirectedViewResult(binding.CameraPolicy + "/" + work.Id + "/0", "Candidate", "recorded eye", plan.AnchorCell, plan.Worldspace,
+            new[] { plan.Eye.X, plan.Eye.Y, plan.Eye.Z }, new[] { plan.Look.X, plan.Look.Y, plan.Look.Z }, plan.Shot.Fov, "plane mod", "content mod", false);
+        var pair = new OcclDirectedPairResult(0, work.Id, plan.Plane, plan.Subject, "render-candidate", null, new[] { view });
+        string checkpoint = stem + ".work.jsonl", search = stem + ".search.json", output = stem + ".json";
+        using (var writer = new OcclDirectedCheckpoint(checkpoint, binding))
+        { writer.Inventory(inventory); writer.Pair(pair); writer.Measurement(new(view.Id, reportPath, reportSha256)); }
+        WriteSearch(search, checkpoint, binding, pair, new(view.Id, pair.Id, view.Cell, reportPath, reportSha256, score, "fixture-depth", null, false, plan.Cell));
+        var report = OcclCheck.FromSearch(output, search, new[] { "Selected.esp" }, Array.Empty<string>(), new(), true,
+            System.Diagnostics.Stopwatch.StartNew());
+        report.Validate(output);
+        return report;
+    }
+
+    static void WriteSearch(string search, string checkpoint, OcclDirectedBinding binding, OcclDirectedPairResult pair, OcclMeasuredView measured)
+        => OcclAudit.WriteDocument(search, new { schema = "occlprobe/directed-measured/2", binding,
+            configuration = HarnessShared.ConfigurationIdentity.Compute("fixture", Array.Empty<HarnessShared.ConfigPlugin>(),
+                Array.Empty<HarnessShared.ConfigProvider>(), Array.Empty<HarnessShared.ConfigOverlay>(), "load-time", "baseline"),
+            checkpoint, stop = "finite search completed", phase = "views", measurement = new { views = new[] { measured } },
+            coverage = new { recordInventoryKnown = true, potentialPairs = 1, completedPairs = 1, notAttempted = 0,
+                geometrySearchFinished = true, candidateViews = 1, pendingViews = 0, counts = new Dictionary<string, int> { [pair.Status] = 1 },
+                unknownRecords = Array.Empty<string>(), missingDependencies = Array.Empty<string>() } });
+
     static void Projection(string dir, string checkpoint, OcclDirectedBinding binding, OcclDirectedPairResult pair,
         OcclDirectedMeasurement measured, Action<string, bool, string> check)
     {
         var view = pair.Views.Single();
         string search = Path.Combine(dir, "projection.search.json"), output = Path.Combine(dir, "projection.json");
-        var configuration = HarnessShared.ConfigurationIdentity.Compute("fixture", Array.Empty<HarnessShared.ConfigPlugin>(),
-            Array.Empty<HarnessShared.ConfigProvider>(), Array.Empty<HarnessShared.ConfigOverlay>(), "load-time", "baseline");
         var score = new SkyWright.Engine.OcclusionPixelResult(true, 1, 1, 10, 1, 1, 0, Array.Empty<string>());
-        OcclAudit.WriteDocument(search, new { schema = "occlprobe/directed-measured/2", binding, configuration, checkpoint,
-            stop = "finite search completed", phase = "views",
-            measurement = new { views = new[] { new OcclMeasuredView(view.Id, pair.Id, view.Cell, measured.ReportPath,
-                measured.ReportSha256, score, "fixture-depth", null, false, "000FFF:Camera.esp") } },
-            coverage = new { recordInventoryKnown = true, potentialPairs = 1, completedPairs = 1, notAttempted = 0,
-                geometrySearchFinished = true, candidateViews = 1, pendingViews = 0, counts = new Dictionary<string, int> { ["render-candidate"] = 1 },
-                unknownRecords = Array.Empty<string>(), missingDependencies = Array.Empty<string>() } });
+        WriteSearch(search, checkpoint, binding, pair, new(view.Id, pair.Id, view.Cell, measured.ReportPath,
+            measured.ReportSha256, score, "fixture-depth", null, false, "000FFF:Camera.esp"));
         var report = OcclCheck.FromSearch(output, search, new[] { "Selected.esp" }, Array.Empty<string>(), new(), true,
             System.Diagnostics.Stopwatch.StartNew());
         report.Validate(output);

@@ -74,10 +74,12 @@ public static class OcclusionReport
         => ReadPlanes(doc).Select(p => p.Rows.Select(r => r.Materialise()).ToList()).ToList();
 
     /// <summary>One requested subject under one plane. Missing/sparse/refused rows do not become a clean score.
+    /// A part that could not be read never takes back a loss its read parts prove; it stays counted and named. A zero
+    /// needs every part, and rows that contradict themselves refuse either way.
     /// The caller must separately qualify the camera, input identities and complete blocker population.</summary>
     public static OcclusionPixelResult ScoreSubject(OcclusionReportPlane plane, string subject, bool sceneComplete)
     {
-        var pixels = new List<OcclusionPixelRow>(); var issues = new List<string>(); int found = 0, unknown = 0;
+        var pixels = new List<OcclusionPixelRow>(); var issues = new List<string>(); int found = 0, unknown = 0; bool contradicts = false;
         foreach (var row in plane.Rows)
         {
             if (!string.Equals(Text(row["subject"]), subject, StringComparison.OrdinalIgnoreCase)) continue;
@@ -88,12 +90,12 @@ public static class OcclusionReport
             { unknown++; issues.Add(reason ?? relation ?? "the requested subject has no assessed source shape"); continue; }
             if (row["predictedCulled"] is not JsonValue predictedValue || !predictedValue.TryGetValue<bool>(out bool culled)
                 || culled != (relation == "Inside"))
-            { unknown++; issues.Add("a shape's relation disagrees with its culling flag"); continue; }
+            { unknown++; contradicts = true; issues.Add("a shape's relation disagrees with its culling flag"); continue; }
             pixels.Add(new(subject.ToLowerInvariant() + ":" + block, culled, ReadVisibility(row["visibility"])));
         }
         if (found == 0) { unknown++; issues.Add("the rendered report contains no rows for the requested subject"); }
         var score = OcclusionPixelScore.Score(pixels, sceneComplete);
-        return issues.Count == 0 ? score : score with { Assessed = false,
+        return issues.Count == 0 ? score : score with { Assessed = score.VisibleHiding && !contradicts,
             UnassessedShapes = score.UnassessedShapes + unknown,
             Issues = score.Issues.Concat(issues).Distinct(StringComparer.Ordinal).ToArray() };
     }

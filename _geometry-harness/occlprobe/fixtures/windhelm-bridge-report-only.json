@@ -1,0 +1,1037 @@
+{
+  "schema": "occlusion-view-research-v2",
+  "status": "research; supplied rule scope does not certify general engine behavior",
+  "ruleSha256": "95A17E5C21A5BEF2812BBF83E5BAD9C4F8A564F6013E5091067FB769E5BE1E76",
+  "inputSha256": "815A56DF628C90AD03944A0CA11B1ACFE9A195AE87EB950BDE87AA358D5F4703",
+  "configurationFingerprint": "5e33e05e5c60d19e039c33fe99175e634b24e6cbdd50fb8f620a0fb58314d37d",
+  "depthScene": {
+    "schema": "occlusion-depth-scene/2",
+    "issues": [
+      "meshes\\Plants\\SlaughterfishEggCluster01.nif: SlaughterfishEggCluster01:0: switch node on shape chain: active render child is runtime state and unsupported"
+    ],
+    "unreadBase": 0,
+    "complete": false,
+    "policy": "authored-static-loaded-grid/2",
+    "requestedRing": "2",
+    "requestedCellCount": 25,
+    "scope": "same-camera unculled renderer population in the explicitly requested cells, with the existing bounds-reaching edge and listed-large-reference additions; excludes runtime populations and does not certify general game visibility"
+  },
+  "appearance": {
+    "status": "unassessed",
+    "reasonCode": "depth_measurement_mode",
+    "mode": "depth-measurement",
+    "measurementMode": {
+      "name": "depth-measurement",
+      "masks": "none",
+      "keptDiffuse": "alpha-tested shapes only",
+      "alphaTestedDiffuse": {
+        "textures": 65,
+        "fileBytes": 178026656
+      },
+      "visibleBand": {
+        "policy": "occlusion-visible-band/1",
+        "width": 1200,
+        "height": 1200,
+        "firstRow": 262,
+        "endRow": 938,
+        "nativePerRaster": 10.24,
+        "coordinates": "top-origin rows, first inclusive and end exclusive; identical to the frozen green-mask scorer"
+      },
+      "measurementSelection": {
+        "refusal": null,
+        "schema": "occlusion-measurement-selection/1",
+        "selectionSha256": "B26D0265B49508BD80569EDAEA81331FFFD6051680EB69FAC8728EDAF34E01AD",
+        "planes": [
+          "00083A:Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp"
+        ],
+        "subjects": [
+          "09F280:Skyrim.esm"
+        ],
+        "sceneEligibleShapes": 1252,
+        "selectedShapes": 4,
+        "omittedShapes": 1248,
+        "scope": "only named subjects culled by named planes receive isolated draws; the complete renderer scene remains the blocker population; omitted measurements are unassessed and visible counters cover measured shapes only"
+      },
+      "depthInputs": {
+        "schema": "occlusion-depth-inputs/1",
+        "verified": true,
+        "complete": true,
+        "assets": [
+          {
+            "RelativePath": "meshes\\architecture\\windhelm\\windhelmbridge.nif",
+            "Source": {
+              "ProviderName": "Skyrim - Meshes0.bsa",
+              "Kind": 1,
+              "LooseFilePath": null,
+              "ArchivePath": "fixture/Skyrim - Meshes0.bsa",
+              "EntryPath": "meshes\\architecture\\windhelm\\windhelmbridge.nif",
+              "OffOrder": false,
+              "OwningMod": "Data",
+              "OwnerEnabled": false
+            },
+            "Sha256": "0B28B173237835113B6E17B06BC207DA6A264998D0FC3AE5ACEDADC2932471F5",
+            "ReadIncomplete": false,
+            "Ambiguous": false,
+            "Complete": true
+          }
+        ],
+        "issues": [],
+        "scope": "rendered source model bytes and static alpha-tested diffuse bytes/providers; plugin and renderer identities are in the parent report"
+      }
+    },
+    "reason": "Only depth and visibility were measured. No frame, masks or raw depth file were saved."
+  },
+  "plugins": [
+    {
+      "file": "Skyrim.esm",
+      "sha256": "E198C3B85E5E48E0C92A6580D8F66E644256B68D812EE32B61735CF9B753DF73"
+    },
+    {
+      "file": "Update.esm",
+      "sha256": "B298B0F65FA0127FD13C1F5EF6BB30EAF9D21FD19F5E6F8F91F829C9007D3280"
+    },
+    {
+      "file": "Dawnguard.esm",
+      "sha256": "FC8F92CB7ED55217046EE96B84CAA54C058C12F7C408AC2A71DA880A7BD3EAB7"
+    },
+    {
+      "file": "HearthFires.esm",
+      "sha256": "0F681496771E6D1983C6C1C9DD6602964068837F015BFA21E69A149C3B050047"
+    },
+    {
+      "file": "Dragonborn.esm",
+      "sha256": "635F21A938A17B8677F524CF41210933AFC7F23820F2E210AB3BB6D3CD837046"
+    },
+    {
+      "file": "ccasvsse001-almsivi.esm",
+      "sha256": "4F8A43FE99A305A1AE7F9A3A8ECDBF63E62F2F70779DCF5CEA1E579131BFDDD6"
+    },
+    {
+      "file": "ccbgssse001-fish.esm",
+      "sha256": "0036C3BB38754D1681529F6F828987506EFBECC97FE6008753AC05E7C6738FFF"
+    },
+    {
+      "file": "ccbgssse002-exoticarrows.esl",
+      "sha256": "BE6202927255114B403DD1DF6AB7F3CB85BF35E4C9ADD0A21CDA9D387B716BE4"
+    },
+    {
+      "file": "ccbgssse003-zombies.esl",
+      "sha256": "46835EB4607B8A63355ED7647EC70D65ADCAC86CEF991F00CAB788A727B533F6"
+    },
+    {
+      "file": "ccbgssse004-ruinsedge.esl",
+      "sha256": "3FE31D2D8CD9D9492E92894F9BFF3DDF5A03494E33D815CFCDCF51769DC02933"
+    },
+    {
+      "file": "ccbgssse005-goldbrand.esl",
+      "sha256": "0D3DBE1C03D60C3D3DBD0F2A5DEF05F8052DAF175B9C4B9661D1E3EC9546A257"
+    },
+    {
+      "file": "ccbgssse006-stendarshammer.esl",
+      "sha256": "B04F468ADB59ABF6BD9C40A8B18A947377AA3EF519FB2E8667975EE45541917D"
+    },
+    {
+      "file": "ccbgssse007-chrysamere.esl",
+      "sha256": "97F6238FFDAE7F320A163B69C750A19E25F4218EC4E5993D4BC4131E6A3F0BBE"
+    },
+    {
+      "file": "ccbgssse010-petdwarvenarmoredmudcrab.esl",
+      "sha256": "1207BA28AC45AD379D2AB0F4B8BB14693917FD92630CA973C0ECCB287159DF14"
+    },
+    {
+      "file": "ccbgssse011-hrsarmrelvn.esl",
+      "sha256": "812F58DAA05852E057DB5E63B13ED6B526E63E055644659321A521D0B77F86B8"
+    },
+    {
+      "file": "ccbgssse012-hrsarmrstl.esl",
+      "sha256": "7667C5506FC5856D7E7B756E003F121CFFC7FCD8CC89AF2549435B35DA6C8AB1"
+    },
+    {
+      "file": "ccbgssse014-spellpack01.esl",
+      "sha256": "E0816D2B6B8FC9303FA6343AD8ACFAD8F80FBC519D9DFC01B560706B539AF486"
+    },
+    {
+      "file": "ccbgssse019-staffofsheogorath.esl",
+      "sha256": "3B210B998139C10E0CF0C21D19628877AB4780C3146A66E0FE887FD6F42D5C88"
+    },
+    {
+      "file": "ccbgssse020-graycowl.esl",
+      "sha256": "97668C48AF7219009BC708CE252C46DE51112A407B7850ADFA35242597A9E31D"
+    },
+    {
+      "file": "ccbgssse021-lordsmail.esl",
+      "sha256": "3B018358B456A170E557338811DE30B7AAB9435E42C8AA37C859F875F01CE921"
+    },
+    {
+      "file": "ccmtysse001-knightsofthenine.esl",
+      "sha256": "8CA4517AEBC66BAE2DF7CF6D5059C37729DAE72E14DFBFDD2072A9A143980FC2"
+    },
+    {
+      "file": "ccqdrsse001-survivalmode.esl",
+      "sha256": "0AEB0734128137F77FED4C2C329FD4CE71A4D043A2093871886AD84E5821AC47"
+    },
+    {
+      "file": "cctwbsse001-puzzledungeon.esm",
+      "sha256": "8C0C595FD27539463716AF1A6009E8554319B150B1DCC647FF0235E461EB0E3B"
+    },
+    {
+      "file": "cceejsse001-hstead.esm",
+      "sha256": "17754840707FB1899C7DE07ED956B2FF02541CAA9F6702DEE2E8E96ADCE86FB2"
+    },
+    {
+      "file": "ccqdrsse002-firewood.esl",
+      "sha256": "4E1B0294195C59C7C7ACD4F3278ADECE6EC4B358F247F51D91983BF713AEAC56"
+    },
+    {
+      "file": "ccbgssse018-shadowrend.esl",
+      "sha256": "7FFCDFD2882445F25DB3C5B4D40DE7EFA28DCCA03D8ECEB7A3E155E3C6618CFC"
+    },
+    {
+      "file": "ccbgssse035-petnhound.esl",
+      "sha256": "9C6763048559DBCDC50184CE8CAC1D1B3EB3D4AA07C7B5008457662098AF0267"
+    },
+    {
+      "file": "ccfsvsse001-backpacks.esl",
+      "sha256": "CE6A492FF9C69A0900CE43DEFC94B1FAA8E8424533318B63A5914060FD10ABAB"
+    },
+    {
+      "file": "cceejsse002-tower.esl",
+      "sha256": "7EA314B35B1AE2F1D470486D8CB13598F712901E65ADC3B5F7AB5AECCCA00910"
+    },
+    {
+      "file": "ccedhsse001-norjewel.esl",
+      "sha256": "63EB4851F786C0BAB2A3276121F7B3C75A8D83D78BA05067182760627F7AFB0A"
+    },
+    {
+      "file": "ccvsvsse002-pets.esl",
+      "sha256": "A9150F8C296FE26BE3A13A06CD60869828AF51357B620401166E6EB00B938DBB"
+    },
+    {
+      "file": "ccBGSSSE037-Curios.esl",
+      "sha256": "75209DBB177EA27F3ABD164B6ECF07670ECDC3858CC01E4A3DB8D1E2443136FE"
+    },
+    {
+      "file": "ccbgssse034-mntuni.esl",
+      "sha256": "D8C2F05920E70E8FBEB1800CAB39C28D5717B5DB82A55FFC9CA327E89CD5E5EE"
+    },
+    {
+      "file": "ccbgssse045-hasedoki.esl",
+      "sha256": "FAE74F32A956AB9EB628A93F48CF091E22022AFDCE3F84BE240149A2A30E4BD3"
+    },
+    {
+      "file": "ccbgssse008-wraithguard.esl",
+      "sha256": "DBB3FE0F68E32A2920661121B448971B22859C8AB676F2F63F5B45DC1464C57A"
+    },
+    {
+      "file": "ccbgssse036-petbwolf.esl",
+      "sha256": "5630CA51269E841B076A3E3EF91B4098370C8C586AC8A3000C77632D3F0D0BD7"
+    },
+    {
+      "file": "ccffbsse001-imperialdragon.esl",
+      "sha256": "D8297B04BD660D605A8A63403B865CE2EBFBE9795A8E5E98BE27014F7E664F8F"
+    },
+    {
+      "file": "ccmtysse002-ve.esl",
+      "sha256": "D6E0B38530A41CC6AF8A789B5008F40A12186DD37860448814AAA8B65D762FFC"
+    },
+    {
+      "file": "ccbgssse043-crosselv.esl",
+      "sha256": "FBC20FEA84ADD0B2A3D11A4476A03E2C3AAF16935BC9092EA1EF7DF63472C1CA"
+    },
+    {
+      "file": "ccvsvsse001-winter.esl",
+      "sha256": "13F7D0D3C30A667077191C74432D2EE80049B4483F7A403A5204C07CC8E1B997"
+    },
+    {
+      "file": "cceejsse003-hollow.esl",
+      "sha256": "E93082E766E7894B063CB094118D0D8BE94D3878FA52937B86EFAECB984C126A"
+    },
+    {
+      "file": "ccbgssse016-umbra.esm",
+      "sha256": "4B33A4D16461786EDCA6F54BEEAF32C6CA2BC0D8B07529E268352DC5BFFD2164"
+    },
+    {
+      "file": "ccbgssse031-advcyrus.esm",
+      "sha256": "4159B3763BE26DC441013D9FB1E07657481584C1F444D2692C4FE76FA2BA980A"
+    },
+    {
+      "file": "ccbgssse038-bowofshadows.esl",
+      "sha256": "C04EF30EE2DEBE7E87999D147D5B282669CADBBE5CAEA611CBA0AD00E9642BE8"
+    },
+    {
+      "file": "ccbgssse040-advobgobs.esl",
+      "sha256": "70803775E0BA731281F8654BADF9B5D45A151FFEABB7808D144F81754F03D7DA"
+    },
+    {
+      "file": "ccbgssse050-ba_daedric.esl",
+      "sha256": "3D4B1A048A1FB86A3366CF592D44A667482DB7B51F86FEC8BE56C33B43B27AD8"
+    },
+    {
+      "file": "ccbgssse052-ba_iron.esl",
+      "sha256": "0CEF545548268B9F09D041CA8CBC63C38CFE361A754CB08131214EEE3EFA9F2F"
+    },
+    {
+      "file": "ccbgssse054-ba_orcish.esl",
+      "sha256": "0748CF5DCC522D8ED093934DABC5E197E770A693CC0819373D76C9B7FE2E8CB5"
+    },
+    {
+      "file": "ccbgssse058-ba_steel.esl",
+      "sha256": "984359ACACC1FA376AC40E7C3778B5DB8944015345A349062A0DA0CA30631E7D"
+    },
+    {
+      "file": "ccbgssse059-ba_dragonplate.esl",
+      "sha256": "426493C7264A7D3CFF297785B1211DADFFECC4167E1ABD34A8B2B8C332D0F8AB"
+    },
+    {
+      "file": "ccbgssse061-ba_dwarven.esl",
+      "sha256": "1ED7978F5514CFED91D36AA30529493B171AE695D21C5892D4254A775F5C4D5E"
+    },
+    {
+      "file": "ccpewsse002-armsofchaos.esl",
+      "sha256": "EF1EF4BC38173E349EC6D3DF8EC1E719B807AE10C9C147FA01D48675F8E57C02"
+    },
+    {
+      "file": "ccbgssse041-netchleather.esl",
+      "sha256": "AE2A0F3079CBAB21AADCCC4763CE9D510138018C4EA177277AAFEF4628D0E567"
+    },
+    {
+      "file": "ccedhsse002-splkntset.esl",
+      "sha256": "AF6694F07DF8246628FA8445282EAA4D93D44EA81371969449DFF4739295612E"
+    },
+    {
+      "file": "ccbgssse064-ba_elven.esl",
+      "sha256": "3A6B953DB5188744E8EB1C166CA3027F5CDC1E27A222051C44D3BE2ED7CC1CE5"
+    },
+    {
+      "file": "ccbgssse063-ba_ebony.esl",
+      "sha256": "7EB4502B4E270860AC7A8FA45F678BC03F08335C541B3BF466690F4ED04C0804"
+    },
+    {
+      "file": "ccbgssse062-ba_dwarvenmail.esl",
+      "sha256": "E2C08D9C6D7863EE10F43C786876AC163CBA62B9836763C5FF1E6820ABDCC66E"
+    },
+    {
+      "file": "ccbgssse060-ba_dragonscale.esl",
+      "sha256": "99990BF801B45C6E60F46F9CE8F788640CCE1CDED98E19295266F74D9E760CEA"
+    },
+    {
+      "file": "ccbgssse056-ba_silver.esl",
+      "sha256": "42AC28D0A708A2162FC3DD9884E1DD9009A416B5BE9447FF14282E7B3A7A1A5A"
+    },
+    {
+      "file": "ccbgssse055-ba_orcishscaled.esl",
+      "sha256": "108D436999461D759D5D40BD256EBF1E5CE0DDB5987259842C36263F63C67864"
+    },
+    {
+      "file": "ccbgssse053-ba_leather.esl",
+      "sha256": "A2DDD7D20EC9E62D8F6703C5D0630BDAFE621F78F160913BF093EF70BB4B7F70"
+    },
+    {
+      "file": "ccbgssse051-ba_daedricmail.esl",
+      "sha256": "FE4D2B95CBD50D1D48A8BD9133D0B69E374519811954F312206BB93B0FC5893C"
+    },
+    {
+      "file": "ccbgssse057-ba_stalhrim.esl",
+      "sha256": "EB633BA1390E0E3F3D672FBA31CC3307DEE579948B346E35A44829744A7C98B2"
+    },
+    {
+      "file": "ccbgssse066-staves.esl",
+      "sha256": "A09BB9C1C1BE60B0BF3C94425D81ADC75DE7131C145E90E0BBE4FE90E5BE4E29"
+    },
+    {
+      "file": "ccbgssse067-daedinv.esm",
+      "sha256": "80452D196523F08C784234D3F05BC134DC085CE2DA012DFCCEB08F46CA3CF964"
+    },
+    {
+      "file": "ccbgssse068-bloodfall.esl",
+      "sha256": "C11A7FC5ACFC0223D2D10D4CA10BA86EDC17B2797B695B387200E9B5F0203CF7"
+    },
+    {
+      "file": "ccbgssse069-contest.esl",
+      "sha256": "3D5477334A8CDFA3D19CC0817B3C46C67E0EBB824BD6F493FF01F5B3D2CF6010"
+    },
+    {
+      "file": "ccvsvsse003-necroarts.esl",
+      "sha256": "A485B204315AB8B0A3E6805E3DE21C5BEDB3734C3EFD94B1BDDC67731A14758F"
+    },
+    {
+      "file": "ccvsvsse004-beafarmer.esl",
+      "sha256": "3CFF6FEAB109B434D1EC9C85F2ED996FDC73302BF3173388300170BA19B3FF9D"
+    },
+    {
+      "file": "ccbgssse025-advdsgs.esm",
+      "sha256": "070784062525AC872B98503CF60918BCD7E7B8AEDE7FCEDD86839A57467ADD5B"
+    },
+    {
+      "file": "ccffbsse002-crossbowpack.esl",
+      "sha256": "7582A30A61C87205B00EE5A36D417EB35B26CC2CDE30398C6765839A25064FAF"
+    },
+    {
+      "file": "ccbgssse013-dawnfang.esl",
+      "sha256": "3F6456A23C8AA5A2A6A62D7D9FF8CA7EC71C528789B67D4F36C7BD0CE4E19F5A"
+    },
+    {
+      "file": "ccrmssse001-necrohouse.esl",
+      "sha256": "AAA19416A23B459A832F9B1CB9DFB377A3D0EE784E5042C6F9E526F48A393B1B"
+    },
+    {
+      "file": "ccedhsse003-redguard.esl",
+      "sha256": "7CDD253EF4C71B7BE60473186483B9EE4054B778EF99CAE983151F15BEC33029"
+    },
+    {
+      "file": "cceejsse004-hall.esl",
+      "sha256": "248C7C874AA199F3F73E5292C223A03DB0A64F2DB0BFE872DE4511CE9122F177"
+    },
+    {
+      "file": "cceejsse005-cave.esm",
+      "sha256": "B8FA63C12CC0D1FF088F368B88AC930014B037E3809049A959BBC321CBAD18F9"
+    },
+    {
+      "file": "cckrtsse001_altar.esl",
+      "sha256": "1F46E579367C0C661B9A8A25EF201F017425DBAD29861A6294147F21B25049E1"
+    },
+    {
+      "file": "cccbhsse001-gaunt.esl",
+      "sha256": "A1C8B3CD87F334400923AF4825D390ED7096090FD961E4BBBA87C68C25A4D6DC"
+    },
+    {
+      "file": "ccafdsse001-dwesanctuary.esm",
+      "sha256": "9CFEFE347A7B5B9867EF5C7E0E50DE2660442F9669E9A6A6BFD61A61B3A2DD83"
+    },
+    {
+      "file": "_ResourcePack.esl",
+      "sha256": "3479F3AA9002E28D206A1E7366D613E52D7BA93FC6B96C207A1FCF89051A67DB"
+    },
+    {
+      "file": "Occ_Skyrim_Tamriel.esp",
+      "sha256": "F6CFD4EBCA628F39152FBF516101397F471CA3353F3888609471C4D769D05FC1"
+    },
+    {
+      "file": "WindhelmSSE.esp",
+      "sha256": "77FF48032F6479209E911E123AB5ECAF4C4DBF056E67EBA0EF2F65A090C3D3E6"
+    },
+    {
+      "file": "Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp",
+      "sha256": "1CBEA46FE372A60A43C62CCCAB4D713F701868CAF4D27FF9651860A381CF69A9"
+    }
+  ],
+  "assemblies": [
+    {
+      "file": "viewprobe.dll",
+      "sha256": "0CFF695185A22D6DC0226ECBED65909AD5A0233D5EF0BAD3D0D51AB8401CABA5"
+    },
+    {
+      "file": "SkyWright.Engine.dll",
+      "sha256": "AA47D08E13EC64ACFE0357C1E2D2052402FAA08A30E6F84D3A40FDEF1575A041"
+    },
+    {
+      "file": "SkyRender.dll",
+      "sha256": "782174FCA64089194B5240CC578C31238034B9F4120842632EA950F708DEBB99"
+    }
+  ],
+  "cell": "0090CB:Skyrim.esm",
+  "cellFormKey": "0090CB:Skyrim.esm",
+  "worldspace": "00003C:Skyrim.esm",
+  "state": "load-time",
+  "stateView": "on",
+  "bosMode": "on",
+  "eye": [
+    129625.93,
+    32432.922,
+    -13688.371
+  ],
+  "look": [
+    130125.5,
+    32320.79,
+    -13688.371
+  ],
+  "fov": 80,
+  "aspect": 1,
+  "rasterSize": 1200,
+  "rasterHeight": 1200,
+  "nearClip": 15,
+  "farClip": 131072,
+  "reach": 256,
+  "viewpoint": "nominated-player",
+  "control": false,
+  "viewLabel": "q3-rerender-00083A-p10-settled",
+  "image": null,
+  "sceneScope": {
+    "rule": "explicitly requested cells, with existing bounds-reaching edge and listed-large-reference additions",
+    "requestedRing": "2",
+    "requestedCellCount": 25,
+    "edgeRadius": 2,
+    "edgeRadiusBasis": "inferred",
+    "edgeAdmitted": 113,
+    "edgePlanesAdmitted": 16,
+    "largeRadius": 5,
+    "largeRadiusBasis": "measured in game: Tamriel (one station) and both city worldspaces",
+    "largeList": "union",
+    "largeListBasis": "root worldspace: every plugin's list",
+    "largeListed": 34916,
+    "largeAdmitted": 2,
+    "largePlanesAdmitted": 0,
+    "largePrimitives": "by record"
+  },
+  "population": {
+    "recordRefs": 2583,
+    "sceneRefs": 1696,
+    "sourceShapes": 3976,
+    "noModel": 312,
+    "fxSkipped": 0,
+    "markerSkipped": 268,
+    "unsupportedRefs": 17,
+    "unsupportedShapes": 2045,
+    "visibilityDraws": 4,
+    "visibilityBudget": 4096
+  },
+  "counts": {
+    "sampledViews": 1,
+    "planes": 181,
+    "predictedAffectedUniqueRefs": 612,
+    "visiblePredictedUniqueRefs": 1,
+    "constructedVisibleUniqueRefs": 0,
+    "nonControlVisibleUniqueRefs": 1
+  },
+  "sceneDepthSha256": "70F38AF98E65AA9DC45CB96577958C579E838F2955CBF4130E3391A1F768ED07",
+  "sceneDepth": null,
+  "visibilityMethod": "same shape isolated depth against same-camera unculled scene, single sample, exact depth comparison and visible band counts",
+  "attribution": "none; plane provenance does not establish blame or a repair",
+  "candidateBodies": [
+    {
+      "id": 0,
+      "subject": "09F280:Skyrim.esm",
+      "baseForm": "087C26:Skyrim.esm",
+      "mesh": "Architecture\\Windhelm\\Windhelmbridge.nif",
+      "constructed": false,
+      "shape": "Windhelmbridge:0",
+      "block": 7,
+      "assetSha256": "0B28B173237835113B6E17B06BC207DA6A264998D0FC3AE5ACEDADC2932471F5",
+      "storedBound": {
+        "StoredCenter": {
+          "X": 451.65332,
+          "Y": -2034.1823,
+          "Z": -382.3112
+        },
+        "StoredRadius": 4478.4893,
+        "ModelCenter": {
+          "X": 0.81396484,
+          "Y": 124.09949,
+          "Z": 5.6281433
+        },
+        "ModelRadius": 4478.4893,
+        "AppliedNodeBlocks": [
+          7
+        ],
+        "IgnoredRootBlock": 0
+      },
+      "worldSphere": {
+        "center": [
+          135042,
+          30065.398,
+          -13118.396
+        ],
+        "radius": 4478.4893
+      },
+      "allCullingPlanes": [
+        "00083A:Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp"
+      ],
+      "status": "research prediction; inspect relation, coverage and supplied rule evidence",
+      "reason": null,
+      "sourceIssue": null,
+      "refPosition": [
+        135041.19,
+        29941.299,
+        -13124.024
+      ],
+      "refRotation": [
+        0,
+        0,
+        0
+      ],
+      "refScale": 1
+    },
+    {
+      "id": 1,
+      "subject": "09F280:Skyrim.esm",
+      "baseForm": "087C26:Skyrim.esm",
+      "mesh": "Architecture\\Windhelm\\Windhelmbridge.nif",
+      "constructed": false,
+      "shape": "Windhelmbridge:1",
+      "block": 10,
+      "assetSha256": "0B28B173237835113B6E17B06BC207DA6A264998D0FC3AE5ACEDADC2932471F5",
+      "storedBound": {
+        "StoredCenter": {
+          "X": 451.6533,
+          "Y": -2158.293,
+          "Z": -434.86023
+        },
+        "StoredRadius": 4671.0903,
+        "ModelCenter": {
+          "X": 0.8139343,
+          "Y": -0.011230469,
+          "Z": -46.9209
+        },
+        "ModelRadius": 4671.0903,
+        "AppliedNodeBlocks": [
+          10
+        ],
+        "IgnoredRootBlock": 0
+      },
+      "worldSphere": {
+        "center": [
+          135042,
+          29941.287,
+          -13170.945
+        ],
+        "radius": 4671.0903
+      },
+      "allCullingPlanes": [],
+      "status": "research prediction; inspect relation, coverage and supplied rule evidence",
+      "reason": null,
+      "sourceIssue": null,
+      "refPosition": [
+        135041.19,
+        29941.299,
+        -13124.024
+      ],
+      "refRotation": [
+        0,
+        0,
+        0
+      ],
+      "refScale": 1
+    },
+    {
+      "id": 2,
+      "subject": "09F280:Skyrim.esm",
+      "baseForm": "087C26:Skyrim.esm",
+      "mesh": "Architecture\\Windhelm\\Windhelmbridge.nif",
+      "constructed": false,
+      "shape": "Windhelmbridge:2",
+      "block": 13,
+      "assetSha256": "0B28B173237835113B6E17B06BC207DA6A264998D0FC3AE5ACEDADC2932471F5",
+      "storedBound": {
+        "StoredCenter": {
+          "X": 451.65332,
+          "Y": -2378.623,
+          "Z": 389.48184
+        },
+        "StoredRadius": 3214.1697,
+        "ModelCenter": {
+          "X": 0.81396484,
+          "Y": -220.34131,
+          "Z": 777.42114
+        },
+        "ModelRadius": 3214.1697,
+        "AppliedNodeBlocks": [
+          13
+        ],
+        "IgnoredRootBlock": 0
+      },
+      "worldSphere": {
+        "center": [
+          135042,
+          29720.957,
+          -12346.604
+        ],
+        "radius": 3214.1697
+      },
+      "allCullingPlanes": [
+        "00083A:Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp"
+      ],
+      "status": "research prediction; inspect relation, coverage and supplied rule evidence",
+      "reason": null,
+      "sourceIssue": null,
+      "refPosition": [
+        135041.19,
+        29941.299,
+        -13124.024
+      ],
+      "refRotation": [
+        0,
+        0,
+        0
+      ],
+      "refScale": 1
+    },
+    {
+      "id": 3,
+      "subject": "09F280:Skyrim.esm",
+      "baseForm": "087C26:Skyrim.esm",
+      "mesh": "Architecture\\Windhelm\\Windhelmbridge.nif",
+      "constructed": false,
+      "shape": "Windhelmbridge:4",
+      "block": 16,
+      "assetSha256": "0B28B173237835113B6E17B06BC207DA6A264998D0FC3AE5ACEDADC2932471F5",
+      "storedBound": {
+        "StoredCenter": {
+          "X": 451.6533,
+          "Y": -2158.292,
+          "Z": 319.2373
+        },
+        "StoredRadius": 2367.4243,
+        "ModelCenter": {
+          "X": 0.8139343,
+          "Y": -0.010253906,
+          "Z": 707.17664
+        },
+        "ModelRadius": 2367.4243,
+        "AppliedNodeBlocks": [
+          16
+        ],
+        "IgnoredRootBlock": 0
+      },
+      "worldSphere": {
+        "center": [
+          135042,
+          29941.29,
+          -12416.848
+        ],
+        "radius": 2367.4243
+      },
+      "allCullingPlanes": [
+        "00083A:Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp"
+      ],
+      "status": "research prediction; inspect relation, coverage and supplied rule evidence",
+      "reason": null,
+      "sourceIssue": null,
+      "refPosition": [
+        135041.19,
+        29941.299,
+        -13124.024
+      ],
+      "refRotation": [
+        0,
+        0,
+        0
+      ],
+      "refScale": 1
+    },
+    {
+      "id": 4,
+      "subject": "09F280:Skyrim.esm",
+      "baseForm": "087C26:Skyrim.esm",
+      "mesh": "Architecture\\Windhelm\\Windhelmbridge.nif",
+      "constructed": false,
+      "shape": "Windhelmbridge:6",
+      "block": 19,
+      "assetSha256": "0B28B173237835113B6E17B06BC207DA6A264998D0FC3AE5ACEDADC2932471F5",
+      "storedBound": {
+        "StoredCenter": {
+          "X": 451.65338,
+          "Y": -2158.294,
+          "Z": -433.60303
+        },
+        "StoredRadius": 2571.564,
+        "ModelCenter": {
+          "X": 0.8140259,
+          "Y": -0.012207031,
+          "Z": -45.663696
+        },
+        "ModelRadius": 2571.564,
+        "AppliedNodeBlocks": [
+          19
+        ],
+        "IgnoredRootBlock": 0
+      },
+      "worldSphere": {
+        "center": [
+          135042,
+          29941.287,
+          -13169.688
+        ],
+        "radius": 2571.564
+      },
+      "allCullingPlanes": [],
+      "status": "research prediction; inspect relation, coverage and supplied rule evidence",
+      "reason": "transparent, alpha-tested, effect or non-depth-writing material unsupported",
+      "sourceIssue": "transparent, alpha-tested, effect or non-depth-writing material unsupported",
+      "refPosition": [
+        135041.19,
+        29941.299,
+        -13124.024
+      ],
+      "refRotation": [
+        0,
+        0,
+        0
+      ],
+      "refScale": 1
+    },
+    {
+      "id": 5,
+      "subject": "09F280:Skyrim.esm",
+      "baseForm": "087C26:Skyrim.esm",
+      "mesh": "Architecture\\Windhelm\\Windhelmbridge.nif",
+      "constructed": false,
+      "shape": "Windhelmbridge:8",
+      "block": 23,
+      "assetSha256": "0B28B173237835113B6E17B06BC207DA6A264998D0FC3AE5ACEDADC2932471F5",
+      "storedBound": {
+        "StoredCenter": {
+          "X": 451.6533,
+          "Y": -1783.2958,
+          "Z": 571.27045
+        },
+        "StoredRadius": 2728.7793,
+        "ModelCenter": {
+          "X": 0.8139343,
+          "Y": 374.98596,
+          "Z": 959.2098
+        },
+        "ModelRadius": 2728.7793,
+        "AppliedNodeBlocks": [
+          23
+        ],
+        "IgnoredRootBlock": 0
+      },
+      "worldSphere": {
+        "center": [
+          135042,
+          30316.285,
+          -12164.814
+        ],
+        "radius": 2728.7793
+      },
+      "allCullingPlanes": [
+        "00083A:Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp"
+      ],
+      "status": "research prediction; inspect relation, coverage and supplied rule evidence",
+      "reason": null,
+      "sourceIssue": null,
+      "refPosition": [
+        135041.19,
+        29941.299,
+        -13124.024
+      ],
+      "refRotation": [
+        0,
+        0,
+        0
+      ],
+      "refScale": 1
+    }
+  ],
+  "planes": [
+    {
+      "formKey": "00083A:Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp",
+      "formId": "FE04183A",
+      "kind": "PortalBox",
+      "bounds": [
+        1291.9375,
+        2,
+        4390.416
+      ],
+      "position": [
+        129941.08,
+        32362.184,
+        -14768.772
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        102.65114
+      ],
+      "scale": 1,
+      "provenance": "added",
+      "definedBy": "Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp",
+      "changedBy": null,
+      "chain": [
+        "Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp"
+      ],
+      "cullCount": 518,
+      "straddling": 79,
+      "visibleCulled": 1,
+      "candidates": [
+        {
+          "candidate": 0,
+          "relation": "Inside",
+          "predictedCulled": true,
+          "visibility": {
+            "RasterPixels": 202089,
+            "VisiblePixels": 31481,
+            "HiddenPixels": 170608,
+            "Issue": null,
+            "Band": {
+              "Policy": "occlusion-visible-band/1",
+              "InBandPixels": 31481,
+              "Issue": null,
+              "Assessed": true
+            },
+            "Blockers": {
+              "InBandPastFixed": 31481,
+              "Moving": null,
+              "Missing": null
+            },
+            "Assessed": true
+          },
+          "visibilityMask": null,
+          "isolatedDepthSha256": "3E754F3AEAD9157B48C72B0026DFD99FAC6B79642C84A33955CE5CD532817F15"
+        },
+        {
+          "candidate": 1,
+          "relation": "Crossing",
+          "predictedCulled": false,
+          "visibility": null,
+          "visibilityMask": null,
+          "isolatedDepthSha256": null
+        },
+        {
+          "candidate": 2,
+          "relation": "Inside",
+          "predictedCulled": true,
+          "visibility": {
+            "RasterPixels": 4901,
+            "VisiblePixels": 554,
+            "HiddenPixels": 4347,
+            "Issue": null,
+            "Band": {
+              "Policy": "occlusion-visible-band/1",
+              "InBandPixels": 554,
+              "Issue": null,
+              "Assessed": true
+            },
+            "Blockers": {
+              "InBandPastFixed": 554,
+              "Moving": null,
+              "Missing": null
+            },
+            "Assessed": true
+          },
+          "visibilityMask": null,
+          "isolatedDepthSha256": "F915A7A898F2855B19D97A61DB9B01E612ED924E24B772B4D77FC0DCEB767AE5"
+        },
+        {
+          "candidate": 3,
+          "relation": "Inside",
+          "predictedCulled": true,
+          "visibility": {
+            "RasterPixels": 1063,
+            "VisiblePixels": 182,
+            "HiddenPixels": 881,
+            "Issue": null,
+            "Band": {
+              "Policy": "occlusion-visible-band/1",
+              "InBandPixels": 182,
+              "Issue": null,
+              "Assessed": true
+            },
+            "Blockers": {
+              "InBandPastFixed": 182,
+              "Moving": null,
+              "Missing": null
+            },
+            "Assessed": true
+          },
+          "visibilityMask": null,
+          "isolatedDepthSha256": "794D3BDF83261812CEBFF340AC9FCFDE8CF7A67DB37F356EC9FE5C0BE71C52F0"
+        },
+        {
+          "candidate": 4,
+          "relation": "unassessed: transparent, alpha-tested, effect or non-depth-writing material unsupported",
+          "predictedCulled": false,
+          "visibility": null,
+          "visibilityMask": null,
+          "isolatedDepthSha256": null
+        },
+        {
+          "candidate": 5,
+          "relation": "Inside",
+          "predictedCulled": true,
+          "visibility": {
+            "RasterPixels": 21674,
+            "VisiblePixels": 6443,
+            "HiddenPixels": 15231,
+            "Issue": null,
+            "Band": {
+              "Policy": "occlusion-visible-band/1",
+              "InBandPixels": 6443,
+              "Issue": null,
+              "Assessed": true
+            },
+            "Blockers": {
+              "InBandPastFixed": 6443,
+              "Moving": null,
+              "Missing": null
+            },
+            "Assessed": true
+          },
+          "visibilityMask": null,
+          "isolatedDepthSha256": "94F6EBFF96F1FA6D313F9FD76A9527D6C5A4825193E958350B3A8E2AD17E5503"
+        }
+      ],
+      "largestCulled": [
+        {
+          "formKey": "097F08:Skyrim.esm",
+          "editorId": "MountainCliff02_LightSN",
+          "size": [
+            6924.422,
+            6064.0977,
+            4514.465
+          ],
+          "visible": false
+        },
+        {
+          "formKey": "04F111:Skyrim.esm",
+          "editorId": "MountainCliffSm01_HeavySN",
+          "size": [
+            6718.172,
+            4888.8594,
+            3563.9482
+          ],
+          "visible": false
+        },
+        {
+          "formKey": "09A53D:Skyrim.esm",
+          "editorId": "WHdocks1",
+          "size": [
+            5186.078,
+            4605.9062,
+            2552.2217
+          ],
+          "visible": false
+        }
+      ],
+      "visibleLargest": [
+        {
+          "formKey": "09F280:Skyrim.esm",
+          "editorId": "Windhelmbridge",
+          "size": [
+            2427.0781,
+            9065.496,
+            2296.0508
+          ]
+        }
+      ],
+      "behind": {
+        "distance": 174.50043,
+        "formKey": "08B03C:WindhelmSSE.esp",
+        "editorId": "WHgate2WHNew",
+        "candidates": 24,
+        "withCollision": 18
+      },
+      "reach": 256,
+      "collisionMethod": "supporting 5x5 ray sample; legacy record-OBND broad phase; not an exhaustive architecture or visibility test"
+    }
+  ],
+  "unreadableAssets": null,
+  "terrainLayersUnreadable": null,
+  "reportSelection": {
+    "schema": "occlusion-report-selection/1",
+    "sha256": "B26D0265B49508BD80569EDAEA81331FFFD6051680EB69FAC8728EDAF34E01AD",
+    "refusal": null,
+    "requestedPlanes": [
+      "00083A:Occ_Skyrim_Capital-Windhelm-Expansion-CRF_patch.esp"
+    ],
+    "requestedSubjects": [
+      "09F280:Skyrim.esm"
+    ],
+    "scenePlanes": 181,
+    "sceneRefs": 1696,
+    "reportedPlanes": 1,
+    "selectedRefs": 1,
+    "reportedBodies": 6,
+    "scope": "selected candidate rows; population and geometry describe the full renderer scene, visible counters cover explicitly selected measurements only; omitted rows and measurements are not negative results"
+  }
+}

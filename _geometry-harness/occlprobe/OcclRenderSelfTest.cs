@@ -144,6 +144,7 @@ static class OcclRenderSelfTest
         Reject("RV32 old scene coverage contracts refuse", d => d["depthScene"]!["schema"] = "occlusion-depth-scene/1");
         Reject("RV33 old population policies refuse", d => d["depthScene"]!["policy"] = "authored-static-loaded-grid/1");
         RecordedView(check);
+        RecordedBridge(check);
     }
 
     // Whiterun Back from the 2026-12-14 report-only comparison. Kept the measured
@@ -192,6 +193,56 @@ static class OcclRenderSelfTest
             bool refused = false;
             try { OcclRenderEvidence.ReadFile(path, loaded.Sha256); } catch (InvalidDataException) { refused = true; }
             check("RV35 a changed shared input fails before scoring", refused, "report hash alone is insufficient");
+        }
+        finally { root.Delete(true); }
+    }
+
+    // The Windhelm bridge behind an eFPS plane, recorded 2027-01-01: the intact six-part receipt, with one part's material
+    // unsupported and the scene round it not fully drawn. Kept one coverage issue and the bridge's own asset receipt.
+    static void RecordedBridge(Action<string, bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("occl-bridge-");
+        try
+        {
+            using var stream = typeof(OcclRenderSelfTest).Assembly.GetManifestResourceStream("occlprobe.windhelm-bridge.json")!;
+            var doc = JsonNode.Parse(stream)!.AsObject();
+            string S(string field) => doc[field]!.GetValue<string>();
+            float[] Floats(JsonNode n) => n.AsArray().Select(v => v!.GetValue<float>()).ToArray();
+            Vector3 V(JsonNode n) => new(Floats(n));
+            OcclRenderFile[] Files(string field) => doc[field]!.AsArray().Select(n =>
+                new OcclRenderFile(n!["file"]!.GetValue<string>(), n["sha256"]!.GetValue<string>())).ToArray();
+            var plane = doc["planes"]![0]!; var body = doc["candidateBodies"]![0]!;
+            string planeKey = plane["formKey"]!.GetValue<string>(), content = body["subject"]!.GetValue<string>();
+            float[] eye = Floats(doc["eye"]!), look = Floats(doc["look"]!);
+            Vec3 At(string field) { var v = Floats(body[field]!); return new(v[0], v[1], v[2]); }
+            var turn = Floats(plane["rotationDeg"]!);
+            var plan = new OcclRenderPlan(S("viewLabel"), planeKey, content, S("cellFormKey"), S("cellFormKey"), S("worldspace"),
+                new WorklistShot(S("viewLabel"), eye, Fov: 80, Look: look), new Vector3(eye), new Vector3(look));
+            var expected = new OcclRenderExpected(S("configurationFingerprint"), S("ruleSha256"),
+                doc["reportSelection"]!["sha256"]!.GetValue<string>(), Files("plugins"), Files("assemblies"),
+                new(OcclusionPrimitiveKind.PortalBox, V(plane["bounds"]!), V(plane["position"]!), new(float.DegreesToRadians(turn[0]),
+                    float.DegreesToRadians(turn[1]), float.DegreesToRadians(turn[2])), plane["scale"]!.GetValue<float>()),
+                new(body["baseForm"]!.GetValue<string>(), body["mesh"]!.GetValue<string>(), body["assetSha256"]!.GetValue<string>(),
+                    At("refPosition"), At("refRotation"), body["refScale"]!.GetValue<float>()));
+            HarnessShared.OcclusionCheckReport Recorded(string name, JsonObject report, out OcclusionPixelResult score)
+            {
+                string path = Path.Combine(root.FullName, name + "-planes.json"); File.WriteAllText(path, report.ToJsonString());
+                var file = OcclRenderEvidence.ReadFile(path, null);
+                score = OcclRenderEvidence.Read(file.Document, plan, expected, _ => { }).Score;
+                return OcclPortableSelfTest.Project(Path.Combine(root.FullName, name), plan, path, file.Sha256, score);
+            }
+            var found = Recorded("intact", doc, out var loss);
+            check("RV42 the recorded Windhelm bridge is a visible loss, with its unread part still noted", loss is { Assessed: true,
+                VisibleHiding: true, InBandPixels: 38_660, UnassessedShapes: 1 } && loss.Issues.Any(i => i.Contains("material unsupported")),
+                $"assessed {loss.Assessed}, {loss.InBandPixels} pixels, {loss.UnassessedShapes} part(s) unread: {string.Join("; ", loss.Issues)}");
+            check("RV43 the check records that loss as a witness", found.Witnesses.SingleOrDefault() is { InBandPixels: 38_660 } w
+                && w.Plane == planeKey && w.Content == content && found.UnassessedViews.Count == 0, $"{found.Witnesses.Count} witness(es)");
+            var covered = doc.DeepClone().AsObject();
+            foreach (var c in covered["planes"]![0]!["candidates"]!.AsArray())
+                if (c!["visibility"] is { } seen) seen["Blockers"]!["Missing"] = "Missing bridge";
+            var open = Recorded("covered", covered, out var doubt);
+            check("RV44 the same view with a missing bridge across the sightline stays uncertain", doubt is { Assessed: false, VisibleHiding: false }
+                && open.Witnesses.Count == 0 && open.UnassessedViews.Single().Reason.Contains("Missing bridge"), string.Join("; ", doubt.Issues));
         }
         finally { root.Delete(true); }
     }

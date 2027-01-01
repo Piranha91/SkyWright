@@ -92,6 +92,65 @@ public sealed class OcclusionReportTests
         Assert.False(Score(bad, complete: false).Assessed);
     }
 
+    // The Windhelm bridge behind an eFPS plane, from the offline render of 2027-01-01.
+    // Four of its six parts are hidden and measured, one crosses the plane, and one has a material the renderer does
+    // not support. The scene round it was not fully drawn.
+    const string Bridge = "09F280:Skyrim.esm";
+    static JsonObject BridgeReport() => JsonNode.Parse(File.ReadAllText(
+        Path.Combine(AppContext.BaseDirectory, "fixtures", "windhelm-bridge-report-only.json")))!.AsObject();
+    static IEnumerable<JsonObject> Measured(JsonObject report) => report["planes"]![0]!["candidates"]!.AsArray()
+        .Select(c => c!["visibility"]).OfType<JsonObject>();
+
+    [Fact]
+    public void A_proven_loss_stands_beside_an_unread_part_which_stays_noted()
+    {
+        var doc = BridgeReport(); Assert.Equal(6, doc["candidateBodies"]!.AsArray().Count);
+        foreach (bool complete in new[] { false, true })
+        {
+            var score = Score(doc, Bridge, complete);
+            Assert.True(score.Assessed); Assert.True(score.VisibleHiding);
+            Assert.Equal(38_660, score.InBandPixels); Assert.Equal(4, score.VisibleShapes);
+            Assert.Equal(1, score.UnassessedShapes); Assert.Contains("material unsupported", Assert.Single(score.Issues));
+        }
+    }
+
+    [Fact]
+    public void A_missing_bridge_across_the_sightline_keeps_the_same_view_uncertain()
+    {
+        var doc = BridgeReport();
+        foreach (var seen in Measured(doc)) seen["Blockers"]!["Missing"] = "Missing bridge";
+        var score = Score(doc, Bridge, complete: false);
+        Assert.False(score.Assessed); Assert.False(score.VisibleHiding);
+        Assert.Contains(score.Issues, i => i.StartsWith("Missing bridge", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_zero_loss_with_an_unread_part_is_never_cleared()
+    {
+        var doc = BridgeReport();
+        foreach (var seen in Measured(doc))
+        {
+            seen["HiddenPixels"] = seen["RasterPixels"]!.DeepClone(); seen["VisiblePixels"] = 0;
+            seen["Band"]!["InBandPixels"] = 0; seen["Blockers"]!["InBandPastFixed"] = 0;
+        }
+        foreach (bool complete in new[] { false, true })
+        {
+            var score = Score(doc, Bridge, complete);
+            Assert.False(score.Assessed); Assert.False(score.VisibleHiding); Assert.Equal(1, score.UnassessedShapes);
+        }
+        // with that part read and outside the plane, the same zero does count
+        doc["candidateBodies"]![4]!["reason"] = null; doc["candidateBodies"]![4]!["sourceIssue"] = null;
+        doc["planes"]![0]!["candidates"]![4]!["relation"] = "Outside";
+        Assert.True(Score(doc, Bridge, complete: false) is { Assessed: true, VisibleHiding: false });
+    }
+
+    [Fact]
+    public void A_report_that_contradicts_itself_still_refuses_a_loss()
+    {
+        var doc = BridgeReport(); doc["planes"]![0]!["candidates"]![1]!["predictedCulled"] = true;
+        Assert.False(Score(doc, Bridge).Assessed);
+    }
+
     [Fact]
     public void Bad_schema_join_and_duplicate_overlays_are_rejected()
     {
