@@ -87,8 +87,12 @@ public sealed class LightCheckSceneIndex
         return o;
     }
 
+    /// <summary>Who changed the ground's heights, per exterior cell. Repaints and unchanged copies are left out by the reader.</summary>
+    public IReadOnlyDictionary<(string Ws, int X, int Y), IReadOnlyList<string>> GroundChanges { get; init; } = new Dictionary<(string, int, int), IReadOnlyList<string>>();
+
     /// <summary>The scenes both sides touch: an interior cell in which a plugin of each side carries a record of a reference, and which
-    /// holds a light; an exterior centre cell whose three-by-three square holds a record of each side and a light. One side's scenes cannot
+    /// holds a light; an exterior centre cell whose three-by-three square holds a record or a ground height change of each side and a light (raised ground can bury another mod's lamp
+    /// without touching one placed object). One side's scenes cannot
     /// make a row (every subject there reads the same in the combination as in that side alone) and are counted, not read.</summary>
     public IReadOnlyList<LightCheckSceneKey> TwoSide(LightCheckSides sides, out int oneSide, out int noLight)
     {
@@ -114,7 +118,11 @@ public sealed class LightCheckSceneIndex
         {
             int b = 0; bool light = false;
             foreach (var (x, y) in Ring(new LightCheckSceneKey(true, g.Ws, g.X, g.Y)))
+            {
                 if (gridBits.TryGetValue((g.Ws, x, y), out var v)) { b |= v.Bits; light |= v.Light; }
+                if (GroundChanges.TryGetValue((g.Ws, x, y), out var ground))
+                    foreach (var p in ground) b |= sides.Of(p) switch { LightSide.Selection => 1, LightSide.Rest => 2, _ => 0 };
+            }
             if (b != 3) { if (b != 0) oneSide++; continue; }
             if (!light) { noLight++; continue; }
             o.Add(new LightCheckSceneKey(true, g.Ws, g.X, g.Y));

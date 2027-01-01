@@ -1,3 +1,5 @@
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
 using System.Numerics;
 using HarnessShared;
 using SkyWright.Core;
@@ -97,7 +99,7 @@ static class LightSelfTest
 
     /// <summary>--check's Base Object Swapper rule (decision 7; Gate B review finding 1): a synthetic plugin (LpBos.esp: a candle base
     /// 0x801 placed as 0x802 in cell LpBosCell, a table base 0x803 placed as 0x804 in cell LpBosOther) and a synthetic _SWAP.ini read
-    /// through the reader --check uses (BosHook.Load over the loose roots, OrderReading.BosNamesIn, CheckMode.BosRefusal).</summary>
+    /// through the reader --check uses (BosHook.Load over the loose roots, OrderReading.BosChangeIn).</summary>
     static void BosCases()
     {
         var root = Path.Combine(Path.GetTempPath(), "lightprobe-selftest-bos-" + Environment.ProcessId);
@@ -131,7 +133,7 @@ static class LightSelfTest
 
             // the scene LpBosCell: its one member, the candle reference
             var scene = new[] { F(0x802) };
-            string? Refusal(string ini)
+            bool Changed(string ini)
             {
                 var swapDir = Path.Combine(root, "mods", "SwapMod-" + Math.Abs(ini.GetHashCode()));
                 Directory.CreateDirectory(swapDir);
@@ -143,21 +145,60 @@ static class LightSelfTest
                     idx.Bos.SetLoadOrder(new[] { (ov.ModKey, BosHook.IsLight(ov)) });
                 }
                 var layer = BosHook.Load(new[] { ("SwapMod", swapDir) }, idx.Bos);
-                return CheckMode.BosRefusal(scene, k => OrderReading.BosNamesIn(layer, idx, k), "combined");
+                return scene.Any(k => OrderReading.BosChangeIn(layer, idx, k) is not null);
             }
-            Check("BOS: a _SWAP.ini swapping the base of a scene member leaves the scene not judged, in one sentence naming the member",
-                  "a scene with a swapped base judged as if Base Object Swapper did nothing (the rule untested, Gate B review finding 1)", () =>
-                  Refusal("[Forms]\n0x801~LpBos.esp|0x803~LpBos.esp\n") is { } why && why.StartsWith("Not judged: ") && why.Contains("000802:LpBos.esp")
-                  && why.Contains("Base Object Swapper") && why.Count(ch => ch == '.') == 2 /* LpBos.esp and the full stop */ && why.EndsWith("game."));
-            Check("BOS: a _SWAP.ini swapping a scene member by its reference leaves the scene not judged",
-                  "only [Forms] lines read (a [References] swap of the member missed)", () =>
-                  Refusal("[References]\n0x802~LpBos.esp|0x803~LpBos.esp\n") is { } why && why.Contains("000802:LpBos.esp"));
-            Check("BOS: a _SWAP.ini naming only a reference in another cell leaves the scene judged",
-                  "every scene refused once any swap file is installed", () => Refusal("[References]\n0x804~LpBos.esp|0x801~LpBos.esp\n") is null);
-            Check("BOS: a _SWAP.ini naming only another base leaves the scene judged",
-                  "a swap of any base read as touching the scene", () => Refusal("[Forms]\n0x803~LpBos.esp|0x801~LpBos.esp\n") is null);
+            Check("BOS: a _SWAP.ini swapping the base of a placed object changes it", "a swapped base read as if Base Object Swapper did nothing",
+                  () => Changed("[Forms]\n0x801~LpBos.esp|0x803~LpBos.esp\n"));
+            Check("BOS: a _SWAP.ini swapping an object by its reference changes it", "only [Forms] lines read",
+                  () => Changed("[References]\n0x802~LpBos.esp|0x803~LpBos.esp\n"));
+            Check("BOS: a line filtered to the object's own cell changes it", "every filtered line ignored",
+                  () => Changed("[Forms|LpBosCell]\n0x801~LpBos.esp|0x803~LpBos.esp\n"));
+            Check("BOS: a line filtered to another cell changes nothing here", "a line that names the base read as a change whatever its filter says (L4)",
+                  () => !Changed("[Forms|LpBosOther]\n0x801~LpBos.esp|0x803~LpBos.esp\n"));
+            Check("BOS: a line naming only a reference in another cell changes nothing here", "any swap file read as touching every object",
+                  () => !Changed("[References]\n0x804~LpBos.esp|0x801~LpBos.esp\n"));
+            Check("BOS: a line naming only another base changes nothing here", "a swap of any base read as touching the object",
+                  () => !Changed("[Forms]\n0x803~LpBos.esp|0x801~LpBos.esp\n"));
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    /// <summary>Who changed what (L1, L3): a base plugin with a lit lamp and flat ground, a second that switches the lamp off, moves another and raises the
+    /// ground, and a third that only copies all of it. The names must come from the second.</summary>
+    static void ChangeCases()
+    {
+        var rel = SkyrimRelease.SkyrimSE;
+        FormKey K(uint id) => new(new ModKey("LpBase", ModType.Plugin), id);
+        ISkyrimModGetter Plugin(string name, bool off, float x, float ground)
+        {
+            var mod = new SkyrimMod(new ModKey(name, ModType.Plugin), rel);
+            PlacedObject Lamp(uint id, float px, bool disabled)
+            {
+                var r = new PlacedObject(K(id), rel) { Placement = new Placement { Position = new Noggog.P3Float(px, 0, 0) }, Scale = 1 };
+                if (disabled) r.MajorRecordFlagsRaw |= 0x800;
+                r.Base.SetTo(K(0x801));
+                return r;
+            }
+            var cell = new Cell(K(0x810), rel) { Grid = new CellGrid { Point = new Noggog.P2Int(0, 0) } };
+            cell.Temporary.Add(Lamp(0x802, 10, off));
+            cell.Temporary.Add(Lamp(0x803, x, false));
+            cell.Landscape = new Landscape(K(0x804), rel) { VertexHeightMap = new LandscapeVertexHeightMap { Offset = ground / 8f, HeightMap = new Noggog.Array2d<sbyte>(new sbyte[33, 33]) } };
+            var sub = new WorldspaceSubBlock { GroupType = GroupTypeEnum.ExteriorCellSubBlock }; sub.Items.Add(cell);
+            var block = new WorldspaceBlock { GroupType = GroupTypeEnum.ExteriorCellBlock }; block.Items.Add(sub);
+            var ws = new Worldspace(K(0x820), rel); ws.SubCells.Add(block);
+            mod.Worldspaces.Add(ws);
+            return mod;
+        }
+        var idx = new OverlapIndex { TrackLand = true, TrackChanges = true };
+        idx.Ingest(0, Plugin("LpBase", false, 100, 0));
+        idx.Ingest(1, Plugin("LpEdit", true, 300, 400));
+        idx.Ingest(2, Plugin("LpCopy", true, 300, 400));
+        Check("changes: a plugin that only copies a switched-off lamp is not the one that switched it", "the last plugin with a record of it blamed (L1)",
+              () => idx.ChangesOf(K(0x802)).SequenceEqual(new[] { (0, LightCheckEdit.Placed), (1, LightCheckEdit.Switched) }));
+        Check("changes: a move belongs to the plugin that made it", "the last copier blamed for a move",
+              () => idx.ChangesOf(K(0x803)).SequenceEqual(new[] { (0, LightCheckEdit.Placed), (1, LightCheckEdit.Moved) }));
+        Check("changes: raised ground belongs to the plugin that raised it", "a copied landscape read as a change (L3)",
+              () => idx.LandChanges.Single().Value.SequenceEqual(new[] { 0, 1 }));
     }
 
     public static int Run(string[] args)
@@ -293,21 +334,7 @@ static class LightSelfTest
         });
 
         BosCases();
-
-        Check("BOS: a scene not judged becomes a row a modder sees (class scene-not-judged, its reason, where it opens); a judged scene does not",
-              "a refused scene left only in scenes[] (Gate B review finding 1's second half), or a row for a scene that was judged", () =>
-        {
-            var inner = new LightCheckSceneKey(false, "0A1B2C:Skyrim.esm"); var outer = new LightCheckSceneKey(true, "00003C:Skyrim.esm", -11, 23);
-            var judged = new LightCheckSceneKey(false, "0A1B2D:Skyrim.esm");
-            const string why = "Not judged: a Base Object Swapper file changes 000900:Skyrim.esm in this scene (combined arrangement), and this check does not apply Base Object Swapper; look at the scene in game.";
-            var rows = CheckMode.RefusedSceneRows(new[] { inner, judged, outer }, new Dictionary<string, string> { [inner.Id] = why, [outer.Id] = why },
-                                                  new Dictionary<string, string> { [inner.Id] = "TestHouse", [outer.Id] = "Tamriel cell -11, 23", [judged.Id] = "Judged" });
-            return rows.Count == 2
-                && rows[0]["class"] as string == CheckMode.SceneClass && rows[0]["verdict"] as string == "not judged" && rows[0]["reason"] as string == why
-                && rows[0]["scene"] as string == "TestHouse" && rows[0]["cell"] as string == inner.Space && rows[0]["at"] is null
-                && rows[1]["kind"] as string == "exterior" && rows[1]["x"] is -11 && rows[1]["y"] is 23 && rows[1]["cell"] is null
-                && rows[1]["at"] is float[] at && at[0] == -10.5f * LightCheckSceneIndex.Cell && at[1] == 23.5f * LightCheckSceneIndex.Cell;
-        });
+        ChangeCases();
 
         if (meshesFrom is null)
             Console.WriteLine("NOT RUN  emitter reader cases on vanilla meshes (they need --meshes-from GAME_DATA, the folder holding Skyrim - Meshes0/1.bsa)");

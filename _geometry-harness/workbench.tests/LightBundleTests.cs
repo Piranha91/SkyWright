@@ -90,11 +90,12 @@ public sealed class LightBundleTests
         Assert.Contains(status.Lines, l => l.StartsWith($"Other issues lists {counted.Count} lights with no measured surface in reach."));
         Assert.Single(b.EmitsRead, e => e.Receipt == "environment.lighting__candidate-01");
         // the Group 6 known answer at the registry's default (the fixture is the end-to-end scan's output, gate-c/e2e5): 15 stranded lights
-        // listed, 39 that reach nothing counted (30 of them with the fixture fact), 2 behind a wall, 19 not judged, 2 over-limit counts
+        // listed, 39 that reach nothing counted (30 of them with the fixture fact), 2 behind a wall, 19 not judged (one row per cell and reason, 6), 2 over-limit counts
         Assert.Equal(15, light.Count(r => r.Light!.Class == "light-no-fixture" && r.Light.Verdict == "listed"));
         Assert.Equal(2, light.Count(r => r.Light!.Class == "light-behind-wall" && r.Light.Verdict == "listed"));
-        Assert.Equal(19, light.Count(r => r.Light!.Verdict == "not judged"));
-        Assert.Equal(36, light.Count);
+        Assert.Equal(19, light.Where(r => r.Light!.Verdict == "not judged").Sum(r => r.Light!.Lights));
+        Assert.Equal(6, light.Count(r => r.Light!.Verdict == "not judged"));
+        Assert.Equal(23, light.Count);
         Assert.Equal(39, counted.Count);
         Assert.Equal(30, counted.Count(c => c.Summary.Contains(" sat at ")));
         Assert.Contains(status.Lines, l => l.StartsWith("cannot tell: 2 surface(s)"));

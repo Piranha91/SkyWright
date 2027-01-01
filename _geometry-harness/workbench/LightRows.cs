@@ -11,6 +11,8 @@ internal sealed record LightDetail(string Class, string ClassTitle, string Verdi
 {
     /// <summary>How many of the 64 checks from a stranded light hit a surface (finding 4), when measured.</summary>
     internal int? Hits { get; init; }
+    /// <summary>How many lights, fixtures or surfaces this row stands for: more than one only when one reason leaves several in a place not judged.</summary>
+    internal int Lights { get; init; } = 1;
 }
 
 /// <summary>Where a lighting row opens the 3D view: the reference to land on in its cell (or the exterior grid), the point to look
@@ -24,7 +26,6 @@ internal sealed record LightViewTarget(string? RefKey, string? Cell, string? Wor
 internal static class LightRows
 {
     internal const string CheckId = "environment.lighting";
-    internal const string SceneClass = "scene-not-judged";
 
     /// <summary>One class's admission as the registry states it.</summary>
     internal sealed record ClassRule(string Id, string Title, bool Admitted, bool Provisional, bool Count, string? Held)
@@ -80,8 +81,7 @@ internal static class LightRows
         foreach (var r in root.GetProperty("rows").EnumerateArray())
         {
             string cls = S(r, "class")!, verdict = S(r, "verdict")!;
-            bool sceneRow = cls == SceneClass;
-            if (!sceneRow && !rule.TryGetValue(cls, out _))
+            if (!rule.TryGetValue(cls, out _))
                 throw new InvalidOperationException($"the lighting output has a row of class '{cls}', which the bundle's registry does not list; open it with the SkyWright that made it.");
             if (verdict == "cannot tell") { overLimit++; continue; }
             // one light, one entry (finding 4): a stranded light that also reaches nothing is its lights-nothing entry, whatever else
@@ -105,16 +105,17 @@ internal static class LightRows
                                  .Replace(" Harmless to look at; safe to disable.", "", StringComparison.Ordinal);
             string subject = S(r, "subject") ?? "";
             string sceneId = S(r, "sceneId")!;
-            var detail = new LightDetail(cls, sceneRow ? "A scene not judged" : rule[cls].Title, verdict, S(r, "scene") ?? sceneId, S(r, "kind") ?? "interior",
+            var detail = new LightDetail(cls, rule[cls].Title, verdict, S(r, "scene") ?? sceneId, S(r, "kind") ?? "interior",
                 S(r, "space") ?? sceneId, I(r, "x"), I(r, "y"), V(r, "at"), V(r, "fixtureAt"), S(r, "fixture"), S(r, "fixtureEdid"), S(r, "subjectEdid"),
                 subjectMod.Mod, others.Select(o => o.Mod ?? o.Plugin ?? "").ToList(), S(r, "reason")) { Hits = I(Rd(r), "hits") };
             // the row label a modder reads: the class title (or "Not judged: <title>"), never the internal class id
-            string kind = sceneRow ? detail.ClassTitle : verdict == "not judged" ? "Not judged: " + detail.ClassTitle.ToLowerInvariant() : detail.ClassTitle;
+            string kind = verdict == "not judged" ? "Not judged: " + detail.ClassTitle.ToLowerInvariant() : detail.ClassTitle;
             string identity = $"{kind}|{sceneId}|{subject}";
             var row = new ConflictRow(identity, CheckId, kind, subjectMod.Plugin ?? "", others.FirstOrDefault().Plugin ?? "", summary ?? "",
                 subject, S(r, "fixture"), null, S(r, "cell"), null, detail.SubjectEdid, null, detail.FixtureEdid, evidenceStrength, null) { Light = detail };
             if (countOnly && cls == Nothing && verdict == "listed") counted.Add(row); else rows.Add(row);
         }
+        rows = Grouped(rows);
         // the stranded class first and, within it, the lights that reach more surfaces first (finding 4); every other row in the output's order
         int Hits(ConflictRow x) => x.Light?.Hits ?? 0;
         rows = rows.Select((x, i) => (x, i)).OrderBy(p => p.x.Light!.Class == Stranded ? 0 : 1).ThenBy(p => p.x.Light!.Class == Stranded ? -Hits(p.x) : p.i)
@@ -132,6 +133,27 @@ internal static class LightRows
         return (rows, lines, counted);
     }
 
+    /// <summary>Several lights in one place left unjudged for the same reason are one row that says how many, so one unreadable mesh does
+    /// not fill the list. Nothing is counted as clear: the row still says "not judged" and opens at the first of them.</summary>
+    static List<ConflictRow> Grouped(List<ConflictRow> rows)
+    {
+        static string Key(ConflictRow x)
+        {
+            string why = x.Light!.Reason ?? "";
+            foreach (var name in new[] { x.Light.SubjectEdid, x.RefKey }) if (!string.IsNullOrEmpty(name)) why = why.Replace(name, "", StringComparison.Ordinal);
+            why = System.Text.RegularExpressions.Regex.Replace(why, @"\d+ of \d+ checks", "checks");   // how many checks hit is each light's own number
+            return $"{x.Light.Class}|{x.Light.Space}|{x.Light.X},{x.Light.Y}|{why}";
+        }
+        var o = new List<ConflictRow>();
+        foreach (var g in rows.Select((x, i) => (Row: x, i)).GroupBy(p => p.Row.Light!.Verdict == "not judged" ? Key(p.Row) : $"#{p.i}"))
+        {
+            var first = g.First().Row;
+            int more = g.Count() - 1;
+            o.Add(more == 0 ? first : first with { Summary = $"{first.Summary} The same reason leaves {more} more here not judged.", Light = first.Light! with { Lights = g.Count() } });
+        }
+        return o;
+    }
+
     /// <summary>Where a lighting row opens the view (a strict test reads this): the row's subject in its cell, looking at its
     /// point, with the gone fixture's spot marked; a scene row with no subject opens nowhere and says why.</summary>
     internal static LightViewTarget Target(ConflictRow row)
@@ -140,9 +162,7 @@ internal static class LightRows
         (int, int)? grid = l.X is int x && l.Y is int y ? (x, y) : null;
         string? ws = l.SceneKind == "exterior" ? l.Space : null;
         if (string.IsNullOrEmpty(row.RefKey))
-            return new(null, row.Cell, ws, grid, l.At, null, l.Class == SceneClass
-                ? "this row stands for a whole scene that was not judged, so there is no one light to open; the reason is in the row"
-                : "this row names no light, fixture or surface to open");
+            return new(null, row.Cell, ws, grid, l.At, null, "this row names no light, fixture or surface to open");
         if (row.Cell is null)
             return new(row.RefKey, null, ws, grid, l.At, l.FixtureAt, "the scan did not record which cell this light stands in, so the view cannot open it");
         return new(row.RefKey, row.Cell, ws, grid, l.At, l.FixtureAt, null);

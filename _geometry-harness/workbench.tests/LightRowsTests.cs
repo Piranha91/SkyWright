@@ -49,7 +49,7 @@ public sealed class LightRowsTests
         summary, reason = verdict == "not judged" ? summary : null, at = new[] { 100f, 200f, 30f }, fixtureAt, readings = readings ?? new { },
     };
 
-    /// <summary>One row of each kind the reader sorts: listed in each class, not judged, a whole scene not judged, the over-limit count.</summary>
+    /// <summary>One row of each kind the reader sorts: listed in each class, not judged, the over-limit count.</summary>
     static string Output() => Temp("candidate-01.json", JsonSerializer.Serialize(new
     {
         identity = new { schema = "skywright.light-check/1" },
@@ -62,7 +62,6 @@ public sealed class LightRowsTests
             Row("fixture-lit-twice", "listed", "000805:Skyrim.esm", "Skyrim.esm's candle is lit by a light from both sides."),
             Row("light-behind-wall", "not judged", "000806:Lux.esp", "Not judged: too few surfaces around Lux's light L4 to tell which side of a wall it is on (3 of 64 checks hit something); look at it in game."),
             Row("over-light-limit", "cannot tell", "000807:Skyrim.esm", "Cannot tell: 9 lights reach the floor."),
-            Row(LightRows.SceneClass, "not judged", "", "Not judged: a Base Object Swapper file changes 000900:Skyrim.esm in this scene (combined arrangement), and this check does not apply Base Object Swapper; look at the scene in game.", cell: null),
         },
     }));
 
@@ -72,18 +71,16 @@ public sealed class LightRowsTests
     public void The_registry_decides_which_classes_are_listed_and_held_classes_are_counted_with_their_reason()
     {
         // rejects: admission decided in code (a held class's rows listed as clashes), a held class dropped silently, the over-limit count
-        // listed as a clash, or a not-judged row (a scene's included) hidden
+        // listed as a clash, or a not-judged row hidden
         var (rows, lines) = Read(Registry());
         // the lights-nothing row is counted, not listed, at the registry's default (the owner's preliminary ruling, 2026-11-26)
-        Assert.Equal(new[] { "A light left with no fixture", "A light behind a wall", "Not judged: a light behind a wall", "A scene not judged" }, rows.Select(r => r.Kind));
+        Assert.Equal(new[] { "A light left with no fixture", "A light behind a wall", "Not judged: a light behind a wall" }, rows.Select(r => r.Kind));
         Assert.Contains(lines, l => l.StartsWith("Other issues lists 1 light with no measured surface in reach."));
         Assert.All(rows, r => Assert.Equal(LightRows.CheckId, r.CheckId));
         Assert.Contains(lines, l => l.StartsWith("held: a fixture left with no light (1), not shown as clashes; it waits on: no case of it has been checked in the game yet"));
         Assert.Contains(lines, l => l.StartsWith("held: a fixture lit twice (1)"));
         Assert.Contains(lines, l => l.StartsWith("cannot tell: 1 surface(s)"));
         Assert.DoesNotContain(rows, r => r.Summary.StartsWith("Cannot tell"));
-        var scene = Assert.Single(rows, r => r.Light!.Class == LightRows.SceneClass);
-        Assert.StartsWith("Not judged: a Base Object Swapper file", scene.Summary);
     }
 
     [Theory]
@@ -132,8 +129,24 @@ public sealed class LightRowsTests
         }));
         var t = LightRows.Target(LightRows.Read(ext, LightRows.Classes(Registry()), "x").Rows.Single());
         Assert.Equal(("00003C:Skyrim.esm", (-11, 23), "00ABCD:Skyrim.esm"), (t.Worldspace, t.Grid!.Value, t.Cell));
-        var scene = LightRows.Target(Read(Registry()).Rows.Single(r => r.Light!.Class == LightRows.SceneClass));
-        Assert.Contains("whole scene that was not judged", scene.WhyNot);
+    }
+
+    [Fact]
+    public void Lights_left_unjudged_for_one_reason_in_one_place_are_one_row_that_counts_them()
+    {
+        // rejects: one unreadable mesh filling the list, a count lost, or a light with another reason folded in
+        string Why(string light, string mesh) => $"Not judged: a model near {light} could not be read ({mesh}); check that its mesh is installed and readable.";
+        object Gap(string light, string mesh) => Row("light-behind-wall", "not judged", light, Why(light, mesh));
+        var rows = LightRows.Read(Temp("candidate-01.json", JsonSerializer.Serialize(new
+        {
+            identity = new { schema = "skywright.light-check/1" },
+            rows = new[] { Gap("000801:Lux.esp", "M1"), Gap("000802:Lux.esp", "M1"), Gap("000803:Lux.esp", "M2"), Gap("000804:Lux.esp", "M1") },
+        })), LightRows.Classes(Registry()), "x").Rows;
+        Assert.Equal(new[] { "000801:Lux.esp", "000803:Lux.esp" }, rows.Select(r => r.RefKey));
+        Assert.EndsWith("The same reason leaves 2 more here not judged.", rows[0].Summary);
+        Assert.Equal(new[] { 3, 1 }, rows.Select(r => r.Light!.Lights));
+        Assert.EndsWith("installed and readable.", rows[1].Summary);
+        Assert.All(rows, r => Assert.StartsWith("Not judged: ", r.Kind));
     }
 
     /// <summary>Finding 4's shape: two stranded lights that reach surfaces (10 and 40 of 64 hits) and one that also lights nothing.</summary>

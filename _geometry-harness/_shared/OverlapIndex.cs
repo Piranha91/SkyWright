@@ -222,6 +222,25 @@ public sealed class OverlapIndex
     public bool TrackLand { get; set; }
     public Dictionary<(FormKey Ws, int X, int Y), float[,]> Land { get; } = new();
     public Dictionary<(FormKey Ws, int X, int Y), string> LandUnreadable { get; } = new();
+    /// <summary>With <see cref="TrackLand"/>: the plugins that changed a grid's heights, in load order, the first being the one that gave it
+    /// ground. A repaint or a copy of the same heights is not a change.</summary>
+    public Dictionary<(FormKey Ws, int X, int Y), List<int>> LandChanges { get; } = new();
+    /// <summary>Set before ingesting to keep, per reference, each plugin that really changed it and how (the lighting check names mods by
+    /// it). Off by default. A record that repeats the one before it adds nothing.</summary>
+    public bool TrackChanges { get; set; }
+    readonly Dictionary<FormKey, List<(int Plugin, LightCheckEdit What)>> _changes = new();
+    /// <summary>The real changes to one reference, deletions included, in load order.</summary>
+    public IReadOnlyList<(int Plugin, LightCheckEdit What)> ChangesOf(FormKey key)
+    {
+        var o = _changes.TryGetValue(key, out var c) ? new List<(int Plugin, LightCheckEdit What)>(c) : new();
+        bool was = false;
+        foreach (var (plugin, deleted) in Deletions.Of(key) ?? Array.Empty<(int, bool)>())
+        {
+            if (deleted != was) o.Add((plugin, deleted ? LightCheckEdit.Removed : LightCheckEdit.Placed));
+            was = deleted;
+        }
+        return o.OrderBy(x => x.Plugin).ToList();
+    }
 
     /// <summary>BOOK -> the Static its InventoryArt names (a placed Static of that base is book art: the reach rules read it
     /// closed). Under the winner.</summary>
@@ -311,7 +330,12 @@ public sealed class OverlapIndex
                 var gk = (lc.Worldspace, g.X, g.Y);
                 if (lc.LandUnreadableReason is { } why) { Land.Remove(gk); LandUnreadable[gk] = why; }
                 else if (lc.LandDeclaresNoHeights) { Land.Remove(gk); LandUnreadable.Remove(gk); }
-                else if (lc.Land is { } h) { Land[gk] = h; LandUnreadable.Remove(gk); }
+                else if (lc.Land is { } h)
+                {
+                    if (!Land.TryGetValue(gk, out var before) || !before.Cast<float>().SequenceEqual(h.Cast<float>()))
+                        (LandChanges.TryGetValue(gk, out var who) ? who : LandChanges[gk] = new()).Add(plugin);
+                    Land[gk] = h; LandUnreadable.Remove(gk);
+                }
             }
         foreach (var cp in PlacementExtract.FromMod(mod)) IngestCell(plugin, cp);
     }
@@ -427,6 +451,19 @@ public sealed class OverlapIndex
         if (History.Winning(r.FormKey) is { } prev && prev.SameAs(snap)
             && prev.ShapeChanged(snap))
             SilentRePlacements++;
+        if (TrackChanges)
+        {
+            var what = LightCheckEdit.None;
+            if (!_effectivePose.TryGetValue(r.FormKey, out var was)) what = LightCheckEdit.Placed;
+            else
+            {
+                if (!was.Pos.Equals(snap.Pos) || was.ShapeChanged(snap) || was.Space != snap.Space) what |= LightCheckEdit.Moved;
+                var xesp = EnableChanges.TryGetValue(r.FormKey, out var e0) && e0.Count > 0 ? (e0[^1].Parent, e0[^1].Opposite) : ((FormKey?)null, false);
+                if (was.Disabled != snap.Disabled || xesp != (r.EnableParent, r.EnableParentOpposite)) what |= LightCheckEdit.Switched;
+                if (RefBase.GetValueOrDefault(r.FormKey) != (r.Base ?? FormKey.Null)) what |= LightCheckEdit.Base;
+            }
+            if (what != LightCheckEdit.None) (_changes.TryGetValue(r.FormKey, out var ch) ? ch : _changes[r.FormKey] = new(1)).Add((plugin, what));
+        }
         History.Record(r.FormKey, snap);
         _effectivePose[r.FormKey] = snap;
         if (!Touchers.TryGetValue(r.FormKey, out var touchers)) Touchers[r.FormKey] = touchers = new List<int>(1);

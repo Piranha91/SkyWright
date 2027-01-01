@@ -32,11 +32,13 @@ public sealed record LightHost(string? Key, string? How, double? Dist, string? L
 
 public static class LightCheck
 {
-    public const string PolicyVersion = "light_check_v1|sides from the arms: the selection against the rest|four arrangements, each read as itself"
+    public const string PolicyVersion = "light_check_v2|sides from the arms: the selection against the rest|four arrangements, each read as itself"
         + "|needs both: positive in the combination, negative in the dependencies and in each side alone|each scene alone"
         + "|host: own model, else the nearest emitting part within H of an enabled non-item reference, unreadable = not judged"
         + "|stranded: no emitting part of any enabled fixture within H in the arrangement read|behind a wall: back-face majority, 8 of 64 hits"
-        + "|lights nothing: no hit and no lit area|lit twice: lights of both sides within H|over the limit: a count, never a clash"
+        + "|an unread model in reach leaves both wall readings undecided|an undecided setup is never read as needing both|blame follows changes, not copies"
+        + "|lights nothing: no hit and no lit area|lit twice: lights of both sides within H of a thing that is not a building"
+        + "|a light that starts off lights nothing at load|over the limit: a count, never a clash"
         + "|radius over 16384 u not judged; exterior radius over 4096 u not judged";
 
     /// <summary>H: how near an emitting part must be to host a light (the deployed fixture rule).</summary>
@@ -119,6 +121,19 @@ public static class LightCheck
     public static double? PartDistance(Vector3 pos, LightCheckRef r, double emit = LightReach.EmitThreshold) => NearestPart(pos, r, emit)?.D;
 
     /// <summary>A fixture: an enabled reference, not an inventory item and not a light, with an emitting part.</summary>
+    /// <summary>From this size (the longest side of its bounds, units) a thing that only has glowing surfaces is a building with lit windows,
+    /// and past <see cref="BuildingSize"/> anything is. Measured on two Lux orders: chandeliers and lanterns reach 509, houses start at 734,
+    /// and the large forges between them have flames.</summary>
+    public const double GlowingWallSize = 600, BuildingSize = 1024;
+
+    /// <summary>A house, wall or cliff whose windows or details glow: lit by its windows, never a lamp two mods can light twice.</summary>
+    public static bool IsBuilding(LightCheckRef r, double emit = LightReach.EmitThreshold)
+    {
+        if (r.Obnd is not { } ob) return false;
+        double size = Math.Max(ob.X, Math.Max(ob.Y, ob.Z)) * (r.Scale == 0 ? 1.0 : r.Scale);
+        return size >= BuildingSize || size >= GlowingWallSize && Parts(r, emit).All(p => p.Kind == "emissive");
+    }
+
     public static bool IsEmitting(LightCheckRef r, double emit = LightReach.EmitThreshold) =>
         r.On && !InventoryItemTypes.Contains(r.Type) && r.Type != "Light" && Parts(r, emit).Any();
 
@@ -182,35 +197,51 @@ public static class LightCheck
 
     // ---------------------------------------------------------------- the per-arrangement readings
 
+    /// <summary>The label of a fixture that still stands and no longer gives off light.</summary>
+    public const string HostWentOut = "host gives off no light";
+
+    /// <summary>The nearest other thing that gives off light, past the fixture radius and within <see cref="NearbyGlow"/> (ties by key).</summary>
+    static (LightCheckRef Ref, double Distance)? NearestGlow(LightCheckReading a, Vector3 pos, string light, string? host, double emit)
+    {
+        var near = EmittingNear(a, pos, NearbyGlow, emit, light).Where(x => x.Key != host).Take(1).ToList();
+        return near.Count == 0 ? null : (a.Refs[near[0].Key], near[0].D);
+    }
+    /// <summary>How far a row looks for the nearest other thing that gives off light (units).</summary>
+    public const double NearbyGlow = 512;
+
     /// <summary>A light left with no fixture, read in arrangement <paramref name="a"/>: the light's own arrangement hosts it; in a the host is
     /// gone, disabled or its emitting parts beyond H, and no emitting part of any enabled fixture is within H of the light either.</summary>
     public static LightReading Stranded(string light, LightCheckReading own, LightCheckReading a, LightCheckOptions? options = null)
     {
         var o = options ?? new();
         var lOwn = own.Lights.GetValueOrDefault(light);
-        if (lOwn is null || !lOwn.Enabled) return new(false, false) { Label = "not lit in its own arrangement" };
+        if (lOwn is null || !lOwn.Emits) return new(false, false) { Label = "not lit in its own arrangement" };
         var hs = HostOf(light, own, o.HostRadius, o.EmitThreshold);
         if (hs.How == OwnModel) return new(false, false) { Host = light, HostHow = OwnModel, Label = "hosted by its own model" };
         if (hs.Key is null)
             return hs.Unknown.Count > 0 ? new(true, null) { Label = hs.Label, Unknown = hs.Unknown } : new(false, false) { Label = hs.Label };
         var basis = new LightReading(true, false) { Host = hs.Key, HostHow = hs.How, DistOwn = hs.Dist };
         var lA = a.Lights.GetValueOrDefault(light);
-        if (lA is null || !lA.Enabled) return basis with { Label = "not lit in this arrangement" };
+        if (lA is null || !lA.Emits) return basis with { Label = "not lit in this arrangement" };
         var h = a.Refs.GetValueOrDefault(hs.Key);
         string label;
         double? dHere = null;
+        bool hostUnread = false;
         if (h is not null && h.On)
         {
             var d = PartDistance(lA.Pos, h, o.EmitThreshold);
-            if (d is null) return basis with { Positive = null, Label = "host present, its emitting parts not read: " + (h.EmitterStatus ?? "no emitting part") };
             if (d <= o.HostRadius) return basis with { DistHere = d };
-            dHere = d; label = $"host {d:0} u away";
+            dHere = d;
+            if (d is not null) label = $"host {d:0} u away";
+            else if (!string.IsNullOrEmpty(h.EmitterStatus)) { hostUnread = true; label = "host present, its emitting parts not read: " + h.EmitterStatus; }
+            else label = HostWentOut;   // the mesh was read and nothing on it glows: the lamp is now an unlit one
         }
         else label = h is null ? "host gone" : "host removed or disabled";
         // finding 1: a light still at a burning object (another mod's candle in place of the base one) is not stranded
         var other = EmittingNear(a, lA.Pos, o.HostRadius, o.EmitThreshold, light);
         if (other.Count > 0) return basis with { DistHere = dHere, Replacement = other[0].Key, Label = label + "; another fixture within H: " + other[0].Key };
         var unknown = UnknownNear(a, lA.Pos, o.HostRadius, light);
+        if (hostUnread) return basis with { Positive = null, Label = label };
         if (unknown.Count > 0) return basis with { Positive = null, DistHere = dHere, Unknown = unknown, Label = label + "; a model within H could not be read" };
         return basis with { Positive = true, DistHere = dHere, Label = label };
     }
@@ -222,17 +253,22 @@ public static class LightCheck
         var o = options ?? new();
         var fOwn = own.Refs.GetValueOrDefault(fixture);
         if (fOwn is null || !IsEmitting(fOwn, o.EmitThreshold)) return new(false, false);
-        var litOwn = own.Lights.Values.Where(l => l.Enabled && PartDistance(l.Pos, fOwn, o.EmitThreshold) <= o.HostRadius).Select(l => l.Key)
+        var litOwn = own.Lights.Values.Where(l => l.Emits && PartDistance(l.Pos, fOwn, o.EmitThreshold) <= o.HostRadius).Select(l => l.Key)
                         .OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (litOwn.Count == 0) return new(false, false) { Label = "not lit in its own arrangement" };
         var fA = a.Refs.GetValueOrDefault(fixture);
         if (fA is null || !fA.On) return new(false, false) { Label = "fixture absent in this arrangement", LitOwn = litOwn };
         if (PartDistance(fA.Pos, fA, o.EmitThreshold) is null)
-            return new(true, null) { Label = "the fixture's emitting parts not read: " + (fA.EmitterStatus ?? "no emitting part"), LitOwn = litOwn };
-        var litA = a.Lights.Values.Where(l => l.Enabled && PartDistance(l.Pos, fA, o.EmitThreshold) <= o.HostRadius).Select(l => l.Key)
+            return string.IsNullOrEmpty(fA.EmitterStatus) ? new(false, false) { Label = "the fixture gives off no light in this arrangement", LitOwn = litOwn }
+                : new(true, null) { Label = "the fixture's emitting parts not read: " + fA.EmitterStatus, LitOwn = litOwn };
+        var litA = a.Lights.Values.Where(l => l.Emits && PartDistance(l.Pos, fA, o.EmitThreshold) <= o.HostRadius).Select(l => l.Key)
                       .OrderBy(k => k, StringComparer.Ordinal).ToList();
-        return new(true, litA.Count == 0) { LitOwn = litOwn, LitHere = litA };
+        bool? dark = litA.Count > 0 ? false : SwappedLightNear(a, fA, o) ? null : true;
+        return new(true, dark) { LitOwn = litOwn, LitHere = litA, Label = dark is null ? "a light beside it is changed by Base Object Swapper" : null };
     }
+
+    static bool SwappedLightNear(LightCheckReading a, LightCheckRef fixture, LightCheckOptions o) =>
+        a.Lights.Values.Any(l => l.Enabled && l.Swapped && PartDistance(l.Pos, fixture, o.EmitThreshold) <= o.HostRadius);
 
     /// <summary>The side a light belongs to: its defining plugin's, else the side of the plugin that places it.</summary>
     public static LightSide SideOfLight(string key, LightCheckReading a, LightCheckSides sides)
@@ -246,8 +282,8 @@ public static class LightCheck
     {
         var o = options ?? new();
         var f = a.Refs.GetValueOrDefault(fixture);
-        if (f is null || !IsEmitting(f, o.EmitThreshold)) return new(false, null);
-        var lights = a.Lights.Values.Where(l => l.Enabled && PartDistance(l.Pos, f, o.EmitThreshold) <= o.HostRadius).Select(l => l.Key)
+        if (f is null || !IsEmitting(f, o.EmitThreshold) || IsBuilding(f, o.EmitThreshold)) return new(false, null);
+        var lights = a.Lights.Values.Where(l => l.Emits && PartDistance(l.Pos, f, o.EmitThreshold) <= o.HostRadius).Select(l => l.Key)
                         .OrderBy(k => k, StringComparer.Ordinal).ToList();
         var owners = lights.Select(k => SideOfLight(k, a, sides)).Where(s => s != LightSide.Base).Distinct().OrderBy(s => s).ToList();
         return new(true, owners.Count >= 2) { Lights = lights, Owners = owners };
@@ -257,32 +293,36 @@ public static class LightCheck
     /// undecided (too few hits, or a model in reach unread) or not lit.</summary>
     public static bool? BehindWall(LightCheckLight? l)
     {
-        if (l is null || !l.Enabled || l.Facing is not { } f) return null;
-        if (f.Front + f.Back < MinFacingHits) return LightsNothing(l) ? false : null;
-        if (f.Back > f.Front) return true;
-        if (l.Incomplete.Count > 0) return null;
-        return false;
+        if (l is null || !l.Emits || l.Facing is not { } f) return null;
+        if (f.Front + f.Back < MinFacingHits) return LightsNothing(l) == true ? false : null;
+        // an unread model in reach can stand in front of either kind of hit, so it leaves both answers open
+        if (l.Incomplete.Count > 0 || l.Swapped) return null;
+        return f.Back > f.Front;
     }
 
-    /// <summary>Lights nothing, raw: no ray hits a surface and the leak sampler finds no lit area.</summary>
-    public static bool LightsNothing(LightCheckLight? l)
+    /// <summary>Lights nothing, raw: no ray hits a surface and the leak sampler finds no lit area. Null when undecided: not measured, or an
+    /// unread model in reach may be the surface it lights.</summary>
+    public static bool? LightsNothing(LightCheckLight? l)
     {
-        if (l?.Facing is not { } f || f.Front + f.Back != 0) return false;
-        if (l.ReceiverPresent is bool present) return !present;
-        if (!l.AreasMeasured) throw new InvalidOperationException("The light's receiver reading is missing; request it before judging its reach.");
-        return l.Lit + l.Leak == 0;
+        if (l?.Facing is not { } f) return null;
+        if (f.Front + f.Back != 0) return false;
+        bool nothing;
+        if (l.ReceiverPresent is bool present) nothing = !present;
+        else if (!l.AreasMeasured) throw new InvalidOperationException("The light's receiver reading is missing; request it before judging its reach.");
+        else nothing = l.Lit + l.Leak == 0;
+        return nothing && (l.Incomplete.Count > 0 || l.Swapped) ? null : nothing;
     }
 
     /// <summary>Only combined lights-nothing candidates can need area-ranked owners from their own arrangement.</summary>
     public static IReadOnlySet<string> CounterfactualAreaKeys(LightCheckReading combined) => combined.Lights.Values
-        .Where(l => l.Subject && l.Enabled && LightsNothing(l)).Select(l => l.Key).ToHashSet(StringComparer.Ordinal);
+        .Where(l => l.Subject && l.Emits && LightsNothing(l) == true).Select(l => l.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Attribute consumes counterfactual geometry only for combined-positive predicates. Metadata and scene
     /// validity must still be read in every arrangement; null combined predicates retain their existing refusal.</summary>
     public static LightCheckMeasurementRequest CounterfactualMeasurements(LightCheckReading combined, LightCheckSides sides, LightSide arrangement)
     {
-        var candidates = combined.Lights.Values.Where(l => l.Subject && l.Enabled).ToList();
-        var facing = candidates.Where(l => BehindWall(l) == true || LightsNothing(l)).Select(l => l.Key);
+        var candidates = combined.Lights.Values.Where(l => l.Subject && l.Emits).ToList();
+        var facing = candidates.Where(l => BehindWall(l) == true || LightsNothing(l) == true).Select(l => l.Key);
         var areas = CounterfactualAreaKeys(combined).Where(k => sides.Of(PluginOf(k)) == arrangement);
         return LightCheckMeasurementRequest.Decisions(areas, facing);
     }
@@ -292,25 +332,37 @@ public static class LightCheck
     public static bool OverLimit(LightCheckShape s, bool llf) =>
         llf ? s.Strict > StrictLimit : s.Count > VanillaLimit || s.Shadow > VanillaShadowLimit;
 
-    /// <summary>Needs both: positive in the combination and in no single arrangement where the subject exists.</summary>
+    /// <summary>Needs both: positive in the combination and read as negative in every single arrangement where the subject exists. The caller
+    /// leaves out an arrangement that does not have the subject; a null is one that has it and could not be read, which proves nothing.</summary>
     public static string Attribute(bool? combined, IEnumerable<bool?> singles)
     {
         if (combined is null) return NotJudged;
         if (combined == false) return NoClash;
-        if (singles.Any(v => v == true)) return NotThePair;
-        return NeedsBoth;
+        var read = singles.ToList();
+        if (read.Any(v => v == true)) return NotThePair;
+        return read.Any(v => v is null) ? NotJudged : NeedsBoth;
     }
 
     public static string PluginOf(string key) => key.IndexOf(':') is int i and >= 0 ? key[(i + 1)..] : "";
 
-    /// <summary>The plugin whose record changed a reference in the combination: the last plugin carrying a record of it (or of its enable
-    /// parent) that the subject's own arrangement does not load. Null when no such record exists.</summary>
-    public static string? ChangedBy(LightCheckRef? x, LightCheckReading own)
-    {
-        if (x is null) return null;
-        var who = x.Touchers.LastOrDefault(p => !own.Plugins.Contains(p));
-        return who ?? x.ParentTouchers.LastOrDefault(p => !own.Plugins.Contains(p));
-    }
+    /// <summary>The key of one exterior cell's ground as a surface owner.</summary>
+    public static string GroundKey(string worldspace, int x, int y) => $"{GroundPrefix}{worldspace}@{x},{y}";
+    const string GroundPrefix = "LAND:";
+    public static bool IsGround(string owner) => owner.StartsWith(GroundPrefix, StringComparison.Ordinal);
+
+    /// <summary>The plugin that changed a reference in the combination: the last one that made such a change and that the subject's own
+    /// arrangement does not load. A plugin that only copies the record is never named. Null when no such change exists.</summary>
+    public static string? ChangedBy(LightCheckRef? x, LightCheckReading own, LightCheckEdit what = LightCheckEdit.Any) =>
+        x?.Changes.LastOrDefault(c => (c.What & what) != 0 && !own.Plugins.Contains(c.Plugin))?.Plugin;
+
+    /// <summary>Who switched a reference off: its own record's switch, else a change on its enable-parent chain.</summary>
+    static string? SwitchedBy(LightCheckRef? x, LightCheckReading own) => ChangedBy(x, own, LightCheckEdit.Switched)
+        ?? x?.ParentChanges.LastOrDefault(c => (c.What & (LightCheckEdit.Switched | LightCheckEdit.Removed)) != 0 && !own.Plugins.Contains(c.Plugin))?.Plugin;
+
+    /// <summary>Who changed a surface: the ground's last height change, or the object's last change, outside the subject's own arrangement.</summary>
+    static string? SurfaceChangedBy(string owner, LightCheckReading combined, LightCheckReading own) => IsGround(owner)
+        ? combined.Ground.GetValueOrDefault(owner)?.LastOrDefault(p => !own.Plugins.Contains(p))
+        : combined.Refs.GetValueOrDefault(owner) is { } r ? ChangedBy(r, own) ?? (r.On ? null : SwitchedBy(r, own)) : null;
 
     // ---------------------------------------------------------------- one scene
 
@@ -348,6 +400,22 @@ public static class LightCheck
             return null;
         }
         string Who(string key, string? edid) => $"{Name(Mod(PluginOf(key)))}'s light {edid ?? key}";
+        string Surface(string key) => IsGround(key) ? "the ground" : c.Refs.GetValueOrDefault(key)?.Edid ?? key;
+        // why an unread object near a light was not read: a swap file is not a broken mesh, and only a broken mesh is worth reinstalling
+        string UnreadNear(string who, IReadOnlyList<string> keys, LightCheckReading a) => keys.Where(a.Swapped.Contains).ToList() is { Count: > 0 } swapped
+            ? $"Base Object Swapper changes {string.Join(", ", swapped)} near {who}, and this check does not apply it; look at it in game."
+            : $"a model near {who} could not be read ({string.Join(", ", keys)}); check that its mesh is installed and readable.";
+        string Arrangement(LightCheckReading a) => a == s ? "the ticked mods alone" : a == r ? "the rest of the load order alone" : "the files the ticked mods need alone";
+        // the setup whose reading is missing when the combination was read: nothing then shows that it takes both sides
+        string SoloUnread(string who, string key, Func<LightCheckLight, bool?> read, string problem)
+        {
+            var a = singles.First(x => x.Lights.GetValueOrDefault(key) is { Emits: true } l && read(l) is null);
+            var l = a.Lights[key];
+            string why = l.Incomplete.Count > 0 ? UnreadNear(who, l.Incomplete, a)
+                : l.Swapped ? $"Base Object Swapper changes {who}, and this check does not apply it; look at it in game."
+                : $"too few surfaces stand around it there ({(l.Facing is { } lf ? lf.Front + lf.Back : 0)} checks hit something); look at it in game.";
+            return $"Not judged: {who} {problem} with everything installed, but it could not be read with {Arrangement(a)}, so it is not known whether both sides cause it: {why}";
+        }
         string? gaps = c.SurfaceGaps.Concat(singles.SelectMany(a => a.SurfaceGaps)).FirstOrDefault();
 
         // ---- lights
@@ -364,7 +432,7 @@ public static class LightCheck
             var at = (lc ?? any).Pos;
 
             // a light left with no fixture
-            if (lo is { Enabled: true } && lc is not null)
+            if (lo is { Emits: true } && lc is not null)
             {
                 var rc = Stranded(k, own, c, o);
                 if (rc.Applies)
@@ -385,15 +453,22 @@ public static class LightCheck
                         string clause;
                         if (hostC is null || !hostC.On)
                         {
-                            other = ModOrNull(ChangedBy(hostC, own));
-                            string what = hostC is null || hostC.Deleted ? "removes" : "disables";
-                            clause = $"{who} sat at {fx}, which {Name(other)} {what}";
+                            bool gone = hostC is null || hostC.Deleted;
+                            other = ModOrNull((gone ? ChangedBy(hostC, own, LightCheckEdit.Removed) : SwitchedBy(hostC, own)) ?? ChangedBy(hostC, own));
+                            clause = $"{who} sat at {fx}, which {Name(other)} {(gone ? "removes" : "disables")}";
+                        }
+                        else if (rc.Label == HostWentOut)
+                        {
+                            // the lamp still stands and its mesh was read: it is an unlit one now, by a base change or by another mesh file
+                            other = ModOrNull(ChangedBy(hostC, own, LightCheckEdit.Base));
+                            clause = other is null ? $"{who} sat at {fx}, whose mesh gives off no light with both sides installed"
+                                : $"{who} sat at {fx}, which {other.Mod} replaces with {(hostC.Edid is { } e && e != fx ? e + ", " : "")}something that gives off no light";
                         }
                         else
                         {
                             var lightC = c.Refs.GetValueOrDefault(k);
-                            var fixMover = hostOwn is not null && Dist(hostOwn.Pos, hostC.Pos) > Moved ? ChangedBy(hostC, own) : null;
-                            var lightMover = lightC is not null && Dist(lo.Pos, lc.Pos) > Moved ? ChangedBy(lightC, own) : null;
+                            var fixMover = hostOwn is not null && Dist(hostOwn.Pos, hostC.Pos) > Moved ? ChangedBy(hostC, own, LightCheckEdit.Moved) : null;
+                            var lightMover = lightC is not null && Dist(lo.Pos, lc.Pos) > Moved ? ChangedBy(lightC, own, LightCheckEdit.Moved) : null;
                             // DistHere measures the gap to the current emitting box, never the distance a record moved.
                             // Round half units up so that 64.50 cannot read as 64 on a listed row.
                             string distance = rc.DistHere > o.HostRadius && rc.DistHere < o.HostRadius + 0.5
@@ -417,12 +492,15 @@ public static class LightCheck
                         }
                         // finding 4: what was measured of the light's reach, and no more (never "it still lights the room")
                         string listed = clause + ".";
+                        var glow = att == NeedsBoth ? NearestGlow(c, lc.Pos, k, rc.Host, o.EmitThreshold) : null;
+                        if (glow is { } g) listed += $" The nearest other thing that gives off light is {g.Ref.Edid ?? g.Ref.Key}, {g.Distance:#,##0} units away.";
                         int? lhits = lc.Facing is { } lf ? lf.Front + lf.Back : null;
                         if (lhits is int nh)
                             listed += $" {nh} of {lc.Facing!.Rays} checks from the light hit a surface" + (nh < MinFacingHits ? "; it reaches very little." : ".");
                         string summary = att == NotJudged
-                            ? refusal ?? (rc.Unknown.Count > 0
-                                ? $"Not judged: a model within {o.HostRadius:0} units of {who} could not be read ({string.Join(", ", rc.Unknown)}), so whether it sits at a fixture is unknown; check that the mesh is installed and readable."
+                            ? refusal ?? (rc.Positive == true ? $"Not judged: {clause}, but whether that takes both sides is unknown, because an object beside it could not be read in one side's own setup; look at it in game."
+                                : rc.Unknown.Count > 0 ? "Not judged: " + UnreadNear(who, rc.Unknown, hostC is null && rc.Host is null ? own : c)
+                                : rc.Host is not null && c.Swapped.Contains(rc.Host) ? $"Not judged: Base Object Swapper changes {fx}, where {who} sits, and this check does not apply it; look at it in game."
                                 : $"Not judged: the burning parts of {fx} could not be read with both sides installed ({rc.Label}); check that its mesh is installed and readable.")
                             : listed;
                         rows.Add(new LightCheckRow(LightNoFixture, att == NeedsBoth ? "listed" : "not judged", scene, k)
@@ -433,47 +511,72 @@ public static class LightCheck
                             FixtureAt = hostOwn is not null && (hostC is null || !hostC.On || Dist(hostOwn.Pos, hostC.Pos) > Moved) ? hostOwn.Pos : null,
                             Readings = new Dictionary<string, object?> { ["attribution"] = att, ["label"] = rc.Label, ["hostKind"] = rc.HostHow,
                                 ["distanceOwn"] = rc.DistOwn, ["distanceCombined"] = rc.DistHere, ["unknown"] = rc.Unknown, ["moved"] = moved,
+                                ["nearestGlow"] = glow?.Ref.Key, ["nearestGlowDistance"] = glow?.Distance,
+                                ["gap"] = att != NotJudged ? null : refusal is not null ? "radius" : rc.Positive == true ? "one setup unread" : "unread object",
                                 ["hits"] = lhits, ["fixtureClause"] = att == NeedsBoth ? clause : null },
                         });
                     }
                 }
             }
-            if (lc is null || !lc.Enabled) continue;
+            if (lc is null || !lc.Emits) continue;
 
             // a light behind a wall; a light that lights nothing
             counts[LightBehindWall].Subjects++;
             counts[LightLightsNothing].Subjects++;
             string? lightRefusal = refusal ?? (gaps is null ? null : $"Not judged: the ground around {who} could not be read ({gaps}); check the cell's landscape in xEdit.");
             var fu = BehindWall(lc);
-            string attW = lightRefusal is not null ? NotJudged : Attribute(fu, singles.Where(a => a.Lights.ContainsKey(k)).Select(a => BehindWall(a.Lights[k])));
+            string attW = lightRefusal is not null ? NotJudged : Attribute(fu, singles.Where(a => a.Lights.GetValueOrDefault(k) is { Emits: true }).Select(a => BehindWall(a.Lights[k])));
             Tally(LightBehindWall, attW);
             var f = lc.Facing;
             int hits = f is null ? 0 : f.Front + f.Back;
             var facing = f is null ? null : new Dictionary<string, int> { ["rays"] = f.Rays, ["front"] = f.Front, ["back"] = f.Back, ["none"] = f.None };
             if (attW is NeedsBoth or NotJudged)
             {
-                LightCheckMod? other = null;
-                foreach (var (owner, n) in lc.BackByRef.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal))
-                    if (ChangedBy(c.Refs.GetValueOrDefault(owner), own) is { } p) { other = Mod(p); break; }
-                other ??= ModOrNull(ChangedBy(c.Refs.GetValueOrDefault(k), own));
+                // what put it there: surfaces the other side changed, or the light itself moved behind something that was always there
+                var backs = lc.BackByRef.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+                var changed = backs.Select(kv => (Owner: kv.Key, Hits: kv.Value, By: SurfaceChangedBy(kv.Key, c, own))).Where(x => x.By is not null).ToList();
+                string? lightMover = lo is null || Dist(lo.Pos, lc.Pos) > Moved ? ChangedBy(c.Refs.GetValueOrDefault(k), own, LightCheckEdit.Moved | LightCheckEdit.Placed) : null;
+                bool surfaceMoved = changed.Count > 0 && (lightMover is null || 2 * changed.Sum(x => x.Hits) >= backs.Sum(x => x.Value));
+                string? cause = surfaceMoved ? changed[0].By : lightMover;
+                string? blocker = surfaceMoved ? changed[0].Owner : backs.Count > 0 ? backs[0].Key : null;
+                LightCheckMod? other = ModOrNull(cause);
+                string where = blocker is null ? "behind a surface" : IsGround(blocker) ? "under the ground" : $"behind {Surface(blocker)}";
+                string placed = surfaceMoved ? IsGround(blocker!) ? $"{who} now sits under ground that {other!.Mod} raised" : $"{who} now sits {where}, which {other!.Mod} adds or changes"
+                    : other is not null ? $"{other.Mod} moves {who} {where}" + (blocker is null || IsGround(blocker) || Name(Mod(PluginOf(blocker))) == other.Mod ? "" : $" from {Name(Mod(PluginOf(blocker)))}")
+                    : $"{who} now sits {where}; the records do not show what changed";
+                string gap = refusal is not null ? "radius" : lightRefusal is not null ? "ground" : fu == true ? "one setup unread"
+                    : lc.Swapped || lc.Incomplete.Count > 0 ? "unread object" : "too few surfaces";
                 string summary = attW == NotJudged
                     ? lightRefusal ?? (f is null ? $"Not judged: {who} was not measured; run the check with its geometry reading."
-                        : hits < MinFacingHits ? $"Not judged: too few surfaces around {who} to tell which side of a wall it is on ({hits} of {f.Rays} checks hit something); look at it in game."
-                        : $"Not judged: a model near {who} could not be read ({string.Join(", ", lc.Incomplete)}); check that its mesh is installed and readable.")
-                    : $"{who} now sits behind {Name(other)}'s wall: most of what it reaches is the back of a surface ({f!.Back} of {hits} hits)."
+                        : fu == true ? SoloUnread(who, k, BehindWall, "sits behind a surface")
+                        : lc.Swapped ? $"Not judged: Base Object Swapper changes {who}, and this check does not apply it; look at it in game."
+                        : lc.Incomplete.Count > 0 ? "Not judged: " + UnreadNear(who, lc.Incomplete, c)
+                        : $"Not judged: too few surfaces around {who} to tell which side of a wall it is on ({hits} of {f.Rays} checks hit something); look at it in game.")
+                    : $"{placed}: most of what it reaches is the back of a surface ({f!.Back} of {hits} hits)."
                       + (lc.Shadow ? " It casts shadows, which may hide it." : "");
                 rows.Add(new LightCheckRow(LightBehindWall, attW == NeedsBoth ? "listed" : "not judged", scene, k)
                 {
                     SubjectEdid = lc.Edid, SubjectMod = lightMod, OtherMods = other is null ? Array.Empty<LightCheckMod>() : new[] { other },
                     Summary = summary, Reason = attW == NotJudged ? summary : null, At = lc.Pos, Shadow = lc.Shadow,
-                    Readings = new Dictionary<string, object?> { ["attribution"] = attW, ["facing"] = facing, ["incomplete"] = lc.Incomplete },
+                    Readings = new Dictionary<string, object?> { ["attribution"] = attW, ["facing"] = facing, ["incomplete"] = lc.Incomplete,
+                        ["blocker"] = attW == NeedsBoth ? blocker : null, ["gap"] = attW == NotJudged ? gap : null },
                 });
             }
             var vu = LightsNothing(lc);
             string attV = lightRefusal is not null ? NotJudged
-                : Attribute(vu, singles.Where(a => a.Lights.GetValueOrDefault(k) is { Enabled: true }).Select(a => (bool?)LightsNothing(a.Lights[k])));
+                : Attribute(vu, singles.Where(a => a.Lights.GetValueOrDefault(k) is { Emits: true }).Select(a => LightsNothing(a.Lights[k])));
             Tally(LightLightsNothing, attV);
-            if (attV is NeedsBoth)   // a not-judged reading here comes only from the refusal above, whose row the wall class carries
+            // the wall class carries the row of a light refused or undecided in the combination; only an undecided setup of one side is new here
+            if (attV == NotJudged && lightRefusal is null && vu == true)
+            {
+                string why = SoloUnread(who, k, LightsNothing, "reaches no measured surface");
+                rows.Add(new LightCheckRow(LightLightsNothing, "not judged", scene, k)
+                {
+                    SubjectEdid = lc.Edid, SubjectMod = lightMod, Summary = why, Reason = why, At = lc.Pos, Shadow = lc.Shadow,
+                    Readings = new Dictionary<string, object?> { ["attribution"] = attV, ["facing"] = facing, ["gap"] = "one setup unread" },
+                });
+            }
+            if (attV is NeedsBoth)
             {
                 LightCheckMod? other = null;
                 var lOwnRead = lo;
@@ -481,7 +584,7 @@ public static class LightCheck
                     throw new InvalidOperationException("The light's own surface areas are missing; request them before naming the changed surface.");
                 if (lOwnRead is not null)
                     foreach (var (owner, _) in lOwnRead.LitByRef.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal))
-                        if (ChangedBy(c.Refs.GetValueOrDefault(owner), own) is { } p) { other = Mod(p); break; }
+                        if (SurfaceChangedBy(owner, c, own) is { } p) { other = Mod(p); break; }
                 other ??= ModOrNull(ChangedBy(c.Refs.GetValueOrDefault(k), own));
                 string summary = $"{who} reaches no measured surface with {Name(other)} installed.";
                 var nothingReadings = new Dictionary<string, object?> { ["attribution"] = attV, ["facing"] = facing, ["lit"] = lc.Lit, ["leak"] = lc.Leak };
@@ -525,31 +628,33 @@ public static class LightCheck
             if (b.Applies)
             {
                 counts[FixtureNoLight].Subjects++;
-                string att = Attribute(b.Positive, singles.Where(a => a != own).Select(a => a.Refs.ContainsKey(fk) ? Unlit(fk, own, a, o).Positive : null));
+                string att = Attribute(b.Positive, singles.Where(a => a != own && a.Refs.GetValueOrDefault(fk) is { On: true }).Select(a => Unlit(fk, own, a, o) is { Applies: true } u ? u.Positive : false));
                 Tally(FixtureNoLight, att);
                 if (att is NeedsBoth or NotJudged)
                 {
                     LightCheckMod? other = null;
                     foreach (var lk in b.LitOwn)
-                        if (ChangedBy(c.Refs.GetValueOrDefault(lk), own) is { } p) { other = Mod(p); break; }
+                        if ((ChangedBy(c.Refs.GetValueOrDefault(lk), own) ?? SwitchedBy(c.Refs.GetValueOrDefault(lk), own)) is { } p) { other = Mod(p); break; }
                     var lightMods = b.LitOwn.Select(lk => Name(Mod(PluginOf(lk)))).Distinct().ToList();
                     string summary = att == NotJudged
-                        ? $"Not judged: the burning parts of {fname} could not be read with both sides installed ({b.Label}); check that its mesh is installed and readable."
-                        : $"{fname} is lit by {string.Join(" and ", lightMods)}'s light in its own setup, and {Name(other)} disables, removes or moves that light; it now burns without lighting anything.";
+                        ? c.Swapped.Contains(fk) || SwappedLightNear(c, fc!, o) ? $"Not judged: Base Object Swapper changes {fname} or a light beside it, and this check does not apply it; look at it in game."
+                        : b.Positive == true ? $"Not judged: no light sits at {fname} with everything installed, but it could not be read in one side's own setup, so it is not known whether both sides cause it; look at it in game."
+                        : $"Not judged: the burning parts of {fname} could not be read with both sides installed ({b.Label}); check that its mesh is installed and readable."
+                        : $"{fname} is lit by {string.Join(" and ", lightMods)}'s light in its own setup, and {Name(other)} disables, removes or moves that light; no light sits within {o.HostRadius:0} units of it now.";
                     rows.Add(new LightCheckRow(FixtureNoLight, att == NeedsBoth ? "listed" : "not judged", scene, fk)
                     {
                         SubjectEdid = anyF.Edid, Fixture = fk, FixtureEdid = anyF.Edid, SubjectMod = fixtureMod,
                         OtherMods = other is null ? Array.Empty<LightCheckMod>() : new[] { other }, Summary = summary, Reason = att == NotJudged ? summary : null,
-                        At = (fc ?? anyF).Pos, Readings = new Dictionary<string, object?> { ["attribution"] = att, ["litOwn"] = b.LitOwn },
+                        At = (fc ?? anyF).Pos, Readings = new Dictionary<string, object?> { ["attribution"] = att, ["litOwn"] = b.LitOwn, ["gap"] = att == NotJudged ? "unread object" : null },
                     });
                 }
             }
             // a fixture lit twice
-            if (fc is not null && IsEmitting(fc, o.EmitThreshold))
+            if (fc is not null && IsEmitting(fc, o.EmitThreshold) && !IsBuilding(fc, o.EmitThreshold))
             {
                 counts[FixtureLitTwice].Subjects++;
                 var d3 = Doubled(fk, c, sides, o);
-                string att = Attribute(d3.Positive, singles.Select(a => a.Refs.ContainsKey(fk) ? Doubled(fk, a, sides, o).Positive : null));
+                string att = Attribute(d3.Positive, singles.Select(a => Doubled(fk, a, sides, o)).Where(x => x.Applies).Select(x => x.Positive));
                 Tally(FixtureLitTwice, att);
                 if (att == NeedsBoth)
                 {
@@ -577,7 +682,7 @@ public static class LightCheck
             if (!sh.Subject) continue;
             counts[OverLightLimit].Subjects++;
             bool llf = c.LlfInstalled;
-            string att = Attribute(OverLimit(sh, llf), singles.Select(a => a.Shapes.TryGetValue(sk, out var x) ? OverLimit(x, llf) : (bool?)null));
+            string att = Attribute(OverLimit(sh, llf), singles.Where(a => a.Shapes.ContainsKey(sk)).Select(a => (bool?)OverLimit(a.Shapes[sk], llf)));
             Tally(OverLightLimit, att);
             if (att != NeedsBoth) continue;
             var shapeMod = Mod(PluginOf(sh.Ref));

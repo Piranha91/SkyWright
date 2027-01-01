@@ -23,25 +23,28 @@ public sealed class LightCheckTests
     static LightCheckReading R() => new(new[] { Base, RestC, RestB });
     static LightCheckReading C() => new(new[] { Base, Sel, RestC, RestB });
 
+    /// <summary>Each of these plugins changed the reference (a plugin that only copies a record is left out by the reader).</summary>
+    static LightCheckChange[] Changed(IEnumerable<string> plugins, LightCheckEdit what = LightCheckEdit.Any) => plugins.Select(p => new LightCheckChange(p, what)).ToArray();
+
     static string K(int id, string plugin) => $"{id:X6}:{plugin}";
 
     /// <summary>A candle: a Static whose one emissive part (2 u box) sits 10 u above where it stands.</summary>
     static LightCheckRef Candle(string key, Vector3 at, bool on = true, bool deleted = false, params string[] touchers) =>
         new(key, "Static", "CandleHornTable01", true, at, 1, on && !deleted)
         {
-            Deleted = deleted, Obnd = new Vector3(10, 10, 20), Touchers = touchers.Length > 0 ? touchers : new[] { LightCheck.PluginOf(key) },
+            Deleted = deleted, Obnd = new Vector3(10, 10, 20), Changes = Changed(touchers.Length > 0 ? touchers : new[] { LightCheck.PluginOf(key) }),
             Emitters = new[] { new LightCheckEmitter("Flame", "emissive", 0.5, at + new Vector3(-1, -1, 9), new Vector3(2, 0, 0), new Vector3(0, 2, 0), new Vector3(0, 0, 2)) },
         };
 
     static LightCheckRef Solid(string key, Vector3 at, bool on = true, params string[] touchers) =>
-        new(key, "Static", "WallStone01", true, at, 1, on) { Obnd = new Vector3(200, 20, 200), Touchers = touchers.Length > 0 ? touchers : new[] { LightCheck.PluginOf(key) } };
+        new(key, "Static", "WallStone01", true, at, 1, on) { Obnd = new Vector3(200, 20, 200), Changes = Changed(touchers.Length > 0 ? touchers : new[] { LightCheck.PluginOf(key) }) };
 
     /// <summary>Add a light to a reading: its reference (model-less) and its light reading (by default in an open room: 60 front hits).</summary>
     static LightCheckReading Light(LightCheckReading a, string key, Vector3 at, bool enabled = true, FacingResult? facing = null, double lit = 100,
                                    float radius = 256, string[]? touchers = null, IReadOnlyDictionary<string, int>? back = null,
                                    IReadOnlyDictionary<string, double>? litBy = null)
     {
-        a.Add(new LightCheckRef(key, "Light", "TestLight01", false, at, 1, enabled) { Touchers = touchers ?? new[] { LightCheck.PluginOf(key) } });
+        a.Add(new LightCheckRef(key, "Light", "TestLight01", false, at, 1, enabled) { Changes = Changed(touchers ?? new[] { LightCheck.PluginOf(key) }) });
         a.Add(new LightCheckLight(key, "TestLight01", enabled, at, radius, false)
         {
             Facing = facing ?? new FacingResult(64, 60, 0, 4), Lit = lit, BackByRef = back ?? new Dictionary<string, int>(),
@@ -57,6 +60,8 @@ public sealed class LightCheckTests
         {
             var output = new LightCheckReading(input.Plugins) { LlfInstalled = input.LlfInstalled };
             output.SurfaceGaps.AddRange(input.SurfaceGaps);
+            foreach (var (owner, by) in input.Ground) output.Ground[owner] = by;
+            output.Swapped.UnionWith(input.Swapped);
             foreach (var reference in input.Refs.Values) output.Add(reference);
             foreach (var shape in input.Shapes.Values) output.Add(shape);
             foreach (var l in input.Lights.Values)
@@ -363,7 +368,7 @@ public sealed class LightCheckTests
     {
         // rejects: an undecided host folded into "no clash"
         string obj = K(0x804, Base), light = K(0x805, Base);
-        LightCheckRef Unread() => new(obj, "Static", "MysteryLamp01", true, At0, 1, true) { Obnd = new Vector3(20, 20, 20), EmitterStatus = "refused: missing_asset: meshes\\x.nif", Touchers = new[] { Base } };
+        LightCheckRef Unread() => new(obj, "Static", "MysteryLamp01", true, At0, 1, true) { Obnd = new Vector3(20, 20, 20), EmitterStatus = "refused: missing_asset: meshes\\x.nif", Changes = Changed(new[] { Base }) };
         var d = Light(D().Add(Unread()), light, Above);
         var s = Light(S().Add(Unread()), light, Above);
         var r = Light(R().Add(Unread()), light, Above);
@@ -554,6 +559,160 @@ public sealed class LightCheckTests
         var res = Eval(D(), s, R(), c, exterior: true);
         Assert.Equal("not judged", Assert.Single(Rows(res, LightCheck.LightBehindWall)).Verdict);
         Assert.Equal(1, res.Counts[LightCheck.LightLightsNothing].NotJudged);
+    }
+
+    // ---------------------------------------------------------------- the batch 3 review (L2 to L11)
+
+    static readonly FacingResult Behind = new(64, 10, 40, 14);
+
+    [Fact]
+    public void L2_a_light_moved_behind_a_wall_that_was_always_there_blames_the_mover_and_names_the_walls_owner()
+    {
+        // rejects: "now sits behind Rest Mod B's wall" about Skyrim's wall
+        string light = K(0x900, Sel), wall = K(0x901, Base);
+        var at = new Vector3(100, 0, 0);
+        var s = Light(S().Add(Solid(wall, at)), light, At0);
+        var c = Light(C().Add(Solid(wall, at)), light, new Vector3(150, 0, 0), facing: Behind, touchers: new[] { Sel, RestB }, back: new Dictionary<string, int> { [wall] = 40 });
+        var row = Assert.Single(Rows(Eval(D().Add(Solid(wall, at)), s, R().Add(Solid(wall, at)), c), LightCheck.LightBehindWall));
+        Assert.Equal("listed", row.Verdict);
+        Assert.Equal(RestB, Assert.Single(row.OtherMods).Plugin);
+        Assert.Contains("Rest Mod B moves", row.Summary);
+        Assert.Contains("behind WallStone01 from Skyrim", row.Summary);
+        Assert.DoesNotContain("Rest Mod B's", row.Summary);
+    }
+
+    [Fact]
+    public void L3_raised_ground_over_a_light_names_the_terrain_mod_and_never_says_wall()
+    {
+        string light = K(0x902, Sel), ground = LightCheck.GroundKey("00003C:Skyrim.esm", 0, 0);
+        var c = Light(C(), light, At0, facing: Behind, back: new Dictionary<string, int> { [ground] = 40 });
+        c.Ground[ground] = new[] { Base, RestB };
+        var row = Assert.Single(Rows(Eval(D(), Light(S(), light, At0), R(), c, exterior: true), LightCheck.LightBehindWall));
+        Assert.Equal(RestB, Assert.Single(row.OtherMods).Plugin);
+        Assert.Contains("under ground that Rest Mod B raised", row.Summary);
+        Assert.DoesNotContain("wall", row.Summary);
+        Assert.DoesNotContain("LAND", row.Summary);
+    }
+
+    [Fact]
+    public void L3_a_cell_where_the_other_side_only_changes_the_ground_is_read()
+    {
+        // rejects: the cell skipped as touched by one side only
+        const string ws = "00003C:Skyrim.esm";
+        var placed = new[] { P(K(1, Sel), null, ws, new Vector3(100, 100, 0), light: true) };
+        Assert.Empty(new LightCheckSceneIndex(placed).TwoSide(Sides(), out int oneSide, out _));
+        Assert.Equal(1, oneSide);
+        var raised = new LightCheckSceneIndex(placed) { GroundChanges = new Dictionary<(string, int, int), IReadOnlyList<string>> { [(ws, 0, 0)] = new[] { Base, RestB } } };
+        Assert.Contains(ws + "@0,0", raised.TwoSide(Sides(), out _, out _).Select(x => x.Id));
+        var vanilla = new LightCheckSceneIndex(placed) { GroundChanges = new Dictionary<(string, int, int), IReadOnlyList<string>> { [(ws, 0, 0)] = new[] { Base } } };
+        Assert.Empty(vanilla.TwoSide(Sides(), out _, out _));
+    }
+
+    [Fact]
+    public void L7_a_lamp_replaced_by_an_unlit_one_is_not_an_unreadable_mesh()
+    {
+        string candle = K(0x903, Base), light = K(0x904, Sel), other = K(0x905, Base);
+        var unlit = Candle(candle, At0, touchers: new[] { Base, RestB }) with { Edid = "CandleHornUnlit", Emitters = Array.Empty<LightCheckEmitter>(), EmitterStatus = null };
+        LightCheckSceneResult Run(bool second)
+        {
+            LightCheckReading More(LightCheckReading a) => second ? a.Add(Candle(other, new Vector3(20, 0, 0))) : a;
+            return Eval(More(D().Add(Candle(candle, At0))), Light(More(S().Add(Candle(candle, At0))), light, Above), More(R().Add(unlit)), Light(More(C().Add(unlit)), light, Above));
+        }
+        var row = Assert.Single(Rows(Run(false), LightCheck.LightNoFixture));
+        Assert.Equal("listed", row.Verdict);
+        Assert.Contains("Rest Mod B replaces with CandleHornUnlit, something that gives off no light", row.Summary);
+        Assert.DoesNotContain("could not be read", row.Summary);
+        Assert.Empty(Rows(Run(true), LightCheck.LightNoFixture));   // the candle beside it still hosts the light
+    }
+
+    [Fact]
+    public void L8_a_light_that_starts_off_gives_no_light()
+    {
+        string light = K(0x906, Sel);
+        var s = Light(S(), light, At0);
+        var c = Light(C(), light, At0, facing: Behind);
+        foreach (var a in new[] { s, c }) a.Lights[light] = a.Lights[light] with { StartsOff = true };
+        var res = Eval(D(), s, R(), c);
+        Assert.Empty(res.Rows);
+        Assert.Equal(0, res.Counts[LightCheck.LightBehindWall].Subjects);
+    }
+
+    [Theory]
+    [InlineData(40)]   // most of what it reaches is a back
+    [InlineData(0)]    // it reaches nothing
+    public void L9_a_side_that_could_not_be_read_alone_never_proves_that_it_takes_both(int backs)
+    {
+        // rejects: "needs both" from a null; the light exists in the rest's setup too, with an unread model in reach
+        string light = K(0x907, Base), wall = K(0x908, RestB);
+        var facing = backs > 0 ? Behind : new FacingResult(64, 0, 0, 64);
+        var d = Light(D(), light, At0); var s = Light(S(), light, At0);
+        var r = Light(R(), light, At0, facing: facing, lit: backs > 0 ? 100 : 0);
+        r.Lights[light] = r.Lights[light] with { Incomplete = new[] { K(0x909, RestC) } };
+        var c = Light(C().Add(Solid(wall, At0)), light, At0, facing: facing, lit: backs > 0 ? 100 : 0, back: new Dictionary<string, int> { [wall] = backs });
+        var row = Assert.Single(Eval(d, s, r, c).Rows);
+        Assert.Equal("not judged", row.Verdict);
+        Assert.Contains("the rest of the load order alone", row.Reason);
+        Assert.Contains(K(0x909, RestC), row.Reason);
+    }
+
+    [Fact]
+    public void L9_an_absent_subject_is_not_an_unread_one()
+    {
+        // the light is only the selection's: the dependencies and the rest have nothing to read, which is no gap
+        Assert.Equal(LightCheck.NeedsBoth, LightCheck.Attribute(true, new bool?[] { false }));
+        Assert.Equal(LightCheck.NeedsBoth, LightCheck.Attribute(true, Array.Empty<bool?>()));
+        Assert.Equal(LightCheck.NotJudged, LightCheck.Attribute(true, new bool?[] { false, null }));
+        Assert.Equal(LightCheck.NotThePair, LightCheck.Attribute(true, new bool?[] { null, true }));
+    }
+
+    [Fact]
+    public void L9_an_unread_model_in_reach_leaves_back_hits_and_no_hits_undecided()
+    {
+        var l = new LightCheckLight(K(0x90A, Sel), "L", true, At0, 256, false) { Facing = Behind, Lit = 10, Incomplete = new[] { "x" } };
+        Assert.Null(LightCheck.BehindWall(l));
+        Assert.True(LightCheck.BehindWall(l with { Incomplete = Array.Empty<string>() }));
+        var none = l with { Facing = new FacingResult(64, 0, 0, 64), Lit = 0 };
+        Assert.Null(LightCheck.LightsNothing(none));
+        Assert.Null(LightCheck.BehindWall(none));
+        Assert.True(LightCheck.LightsNothing(none with { Incomplete = Array.Empty<string>() }));
+    }
+
+    [Theory]
+    [InlineData(2000f, "emissive", false)]           // a house with lit windows
+    [InlineData(700f, "emissive", false)]
+    [InlineData(500f, "emissive", true)]             // a large chandelier
+    [InlineData(760f, "particle emitter", true)]     // a forge
+    public void L10_a_building_is_never_a_lamp_lit_twice(float size, string kind, bool listed)
+    {
+        string fx = K(0x90B, Base), a = K(0x90C, Sel), b = K(0x90D, RestB);
+        var thing = Candle(fx, At0) with { Obnd = new Vector3(size, 100, 100) };
+        thing = thing with { Emitters = thing.Emitters.Select(e => e with { Kind = kind }).ToArray() };
+        var res = Eval(D().Add(thing), Light(S().Add(thing), a, Above), Light(R().Add(thing), b, Above), Light(Light(C().Add(thing), a, Above), b, Above));
+        Assert.Equal(listed ? 1 : 0, Rows(res, LightCheck.FixtureLitTwice).Count);
+    }
+
+    [Fact]
+    public void L11_a_row_says_how_far_the_nearest_other_glowing_thing_is()
+    {
+        string candle = K(0x90E, Base), light = K(0x90F, Sel), lamp = K(0x910, Base);
+        var far = Candle(lamp, new Vector3(101, 0, 10));
+        var gone = Candle(candle, At0, deleted: true, touchers: new[] { Base, RestB });
+        var row = Assert.Single(Rows(Eval(D().Add(Candle(candle, At0)).Add(far), Light(S().Add(Candle(candle, At0)).Add(far), light, Above),
+            R().Add(gone).Add(far), Light(C().Add(gone).Add(far), light, Above)), LightCheck.LightNoFixture));
+        Assert.Contains("The nearest other thing that gives off light is CandleHornTable01, 100 units away.", row.Summary);
+    }
+
+    [Fact]
+    public void L4_a_swapped_lamp_leaves_only_its_own_light_not_judged()
+    {
+        string candle = K(0x911, Base), light = K(0x912, Sel);
+        var swapped = Candle(candle, At0) with { Emitters = Array.Empty<LightCheckEmitter>(), EmitterStatus = "changed by Base Object Swapper" };
+        var c = Light(C().Add(swapped), light, Above);
+        c.Swapped.Add(candle);
+        var row = Assert.Single(Rows(Eval(D().Add(Candle(candle, At0)), Light(S().Add(Candle(candle, At0)), light, Above), R().Add(Candle(candle, At0)), c), LightCheck.LightNoFixture));
+        Assert.Equal("not judged", row.Verdict);
+        Assert.Contains("Base Object Swapper", row.Reason);
+        Assert.DoesNotContain("installed and readable", row.Reason);
     }
 
     // ---------------------------------------------------------------- a fixture lit twice

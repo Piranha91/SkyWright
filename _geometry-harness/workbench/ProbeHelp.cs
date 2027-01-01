@@ -138,21 +138,25 @@ internal static class ProbeHelp
         ["environment.occlusion"] = new(
             "Looks for outdoor objects an occlusion plane may hide from view. Confirm each result in game.",
             """
-            The search checks outdoor cells changed by the ticked mods, including cells where they moved objects. It shows camera angles where an occlusion plane may hide part of an object. Even a difference of one pixel can appear in the results.
+            An occlusion plane is an invisible sheet that tells the game not to draw what stands behind it. The search looks for a plane from one mod hiding an object from another, in outdoor cells the ticked mods changed. It shows camera angles where part of the object may disappear, even if the difference is one pixel.
 
-            The search runs for up to two minutes at a time. Choose Continue occlusion search to keep searching the same load order. The report lists what it checked, what it couldn't check, and what remains. Locations and camera angles outside those views may still have problems.
+            Three cases are left out, because two mods did not make them together: planes the base game placed and no mod changed, objects of the base game that no mod changed, and a plane and object from the same mod.
 
-            Open a result to preview the camera angle where the object disappeared. You can inspect this view without editing the scene. The preview shows fixed outdoor objects. It cannot reproduce changes from a quest or saved game. To try the check on its own, open scan Details.
+            The search runs for up to two minutes at a time. Choose Continue occlusion search to keep searching the same load order. The report lists what it checked, what it couldn't check, and what remains. Other places and camera angles may still have problems.
+
+            Open a result to preview the camera angle where the object may disappear. You can inspect this view without editing the scene. The preview shows fixed outdoor objects. It cannot reproduce changes from a quest or saved game. To try the check on its own, open scan Details.
             """),
 
         ["environment.lighting"] = new(
             "Looks for lights left without a visible source, blocked by a wall or no longer reaching a surface when mods are used together.",
             """
-            The check reads your load order four ways: the files the ticked mods need, the ticked mods on those files, the rest of your load order on those files, and everything together. A row is listed only when everything together shows the problem and none of the other three does, so each row is something the two sides make together.
+            The check reads your load order four ways: the files the ticked mods need, the ticked mods on those files, the rest of your load order on those files, and everything together. It lists only what the two sides make together. A problem one mod makes by itself is not listed. One that could not be read with one side alone is shown as not judged.
 
-            A light counts as sitting at its source when an object's part that gives off light (a flame, an ember, a glowing window) is within 64 units of it; the check counts any object with such a part. A light left with no source is one whose source another mod removed, disabled or moved away, with no other object that gives off light near it. A light behind a wall is one whose rays mostly meet the back of a surface, read from 64 rays and only when at least 8 hit something. Some kinds are held until they have been checked in the game: they are counted, not listed. How many lights reach one surface is shown as a count, never as a clash.
+            A light sits at its source when something that gives off light (a flame, an ember, a glowing lamp) is within 64 units; any object with such a part counts. A light left with no source had one that another mod removed, disabled, moved away or replaced with an unlit one; the row says how far the nearest other one is. A light behind a wall is one whose rays mostly meet the back of a surface, read from 64 rays when at least 8 hit something. Ground another mod raised over a light counts too. A light set to start off is left out, because the records do not show when it turns on.
 
-            Base Object Swapper is not applied: a cell in which a swap file names one of its objects is shown as not judged. Whether a listed light looks wrong in the game has not yet been confirmed for every kind.
+            Some kinds are counted, not listed, until they have been checked in the game. So is the number of lights on one surface.
+
+            Base Object Swapper is not applied. Where a swap file changes an object, the lights that object could affect are not judged, and the rest of the cell still is. Whether a listed light looks wrong in the game is not confirmed for every kind.
             """),
 
         ["geometry.fixture-empty-space"] = new(

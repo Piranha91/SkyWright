@@ -21,8 +21,6 @@ using SkyWright.Engine;
 static class CheckMode
 {
     static readonly string[] Roles = { "combined", "dependencies", "selection", "rest" };
-    /// <summary>The class of a row that stands for a whole scene not judged (Base Object Swapper); not one of the six lighting classes.</summary>
-    public const string SceneClass = "scene-not-judged";
     /// <summary>Below this much memory the runtime may use, the model cache is emptied before each arrangement is indexed.</summary>
     const long LeanBelow = 6L << 30;
 
@@ -77,7 +75,6 @@ static class CheckMode
         var cellOf = new Dictionary<string, string>(StringComparer.Ordinal);   // the combined arrangement's cell of each scene member
         var scenes = new List<LightCheckSceneKey>();
         var display = new Dictionary<string, string>();
-        var notJudged = new Dictionary<string, string>();
         int oneSide = 0, noLight = 0;
         object? llfCombined = null;
         var timing = new List<object>();
@@ -102,7 +99,8 @@ static class CheckMode
                 var lightBases = role == "combined" ? rd.LightBases() : null;
                 tLights = sw.Elapsed.TotalSeconds - tLights;
                 var keyOf = new Dictionary<string, FormKey>(StringComparer.Ordinal);
-                var index = new LightCheckSceneIndex(Placements(rd, lightBases, keyOf));
+                var index = new LightCheckSceneIndex(Placements(rd, lightBases, keyOf))
+                    { GroundChanges = role != "combined" ? new() : rd.Idx.LandChanges.Keys.ToDictionary(g => (g.Ws.ToString(), g.X, g.Y), rd.GroundChangedBy) };
                 if (role == "combined")
                 {
                     if (scenesFile is not null)
@@ -137,8 +135,6 @@ static class CheckMode
                     // progress per scene (Gate B review finding 3): exterior checks read a hundred or more scenes per arrangement
                     Console.WriteLine($"scene {++nth} of {scenes.Count} ({role}): {display[s.Id]} at {sw.Elapsed.TotalSeconds:0.0}s");
                     var mem = members[s.Id];
-                    if (!notJudged.ContainsKey(s.Id) && BosRefusal(mem.Select(m => keyOf[m.P.Key]), rd.BosNames, role) is { } bosWhy)
-                        notJudged[s.Id] = bosWhy;
                     var subjects = mem.Where(m => m.Subject).Select(m => m.P.Key).ToHashSet(StringComparer.Ordinal);
                     FormKey cellKey = s.Exterior ? FormKey.Null : keyOf.GetValueOrDefault(s.Space, FormKey.Null);
                     FormKey wsKey = s.Exterior ? keyOf.GetValueOrDefault(s.Space, FormKey.Null) : FormKey.Null;
@@ -175,21 +171,14 @@ static class CheckMode
         var rows = new List<object>();
         var counts = LightCheck.Classes.ToDictionary(k => k, _ => new LightCheckCount());
         var sceneRows = new List<object>();
-        // a scene not judged is a row a modder sees, not only a scenes[] entry (Gate B review finding 1)
-        rows.AddRange(RefusedSceneRows(scenes, notJudged, display));
         LightCheckReading Of(string role, string id) => readings[role].TryGetValue(id, out var x) ? x : new LightCheckReading(Names(role));
         foreach (var s in scenes)
         {
             var name = display[s.Id];
-            if (notJudged.TryGetValue(s.Id, out var why))
-            {
-                sceneRows.Add(new { scene = name, sceneId = s.Id, kind = s.Exterior ? "exterior" : "interior", judged = false, reason = why });
-                continue;
-            }
             var res = LightCheck.Evaluate(name, s.Exterior, Of("dependencies", s.Id), Of("selection", s.Id), Of("rest", s.Id), Of("combined", s.Id), sides);
             foreach (var (k, v) in res.Counts) counts[k].Add(v);
             sceneRows.Add(new { scene = name, sceneId = s.Id, kind = s.Exterior ? "exterior" : "interior", judged = true, rows = res.Rows.Count,
-                                lights = Of("combined", s.Id).Lights.Count, gaps = Of("combined", s.Id).SurfaceGaps });
+                                lights = Of("combined", s.Id).Lights.Count, gaps = Of("combined", s.Id).SurfaceGaps, swapped = Of("combined", s.Id).Swapped });
             rows.AddRange(res.Rows.Select(r => (object)new
             {
                 @class = r.Class, title = LightCheck.ClassTitles[r.Class], verdict = r.Verdict, scene = r.Scene, sceneId = s.Id, kind = s.Exterior ? "exterior" : "interior",
@@ -207,7 +196,7 @@ static class CheckMode
             {
                 schema = "skywright.light-check/1", policy = LightCheck.PolicyVersion, lightPolicy = LightReach.PolicyVersion, hostRadius = LightCheck.HostRadius,
                 emitThreshold = LightReach.EmitThreshold, implausibleRadius = LightCheck.ImplausibleRadius, exteriorReach = LightCheck.ExteriorReach,
-                bos = "not applied: a scene in which a Base Object Swapper file names a reference is not judged", population = "load-time", state = "baseline",
+                bos = "not applied: a reference a Base Object Swapper file really changes is unread, and only the lights and fixtures it can affect are not judged", population = "load-time", state = "baseline",
                 sides = new { selection = sides.PluginsOn(LightSide.Selection).ToList(), rest = sides.PluginsOn(LightSide.Rest).ToList() },
                 mods = modByPlugin.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(kv => kv.Key, kv => kv.Value),
                 arrangements = Roles.ToDictionary(r => r, r => (object)new { order = orders[r], configuration = cfgs[r].Identity("load-time", "baseline").Short, plugins = Names(r) }),
@@ -222,11 +211,10 @@ static class CheckMode
                 listed = LightCheck.Classes.Where(c => c != LightCheck.OverLightLimit).Sum(c => counts[c].Listed),
                 cannotTell = counts[LightCheck.OverLightLimit].Listed,
                 judged = LightCheck.Classes.Sum(c => counts[c].Subjects - counts[c].NotJudged),
-                notJudged = LightCheck.Classes.Sum(c => counts[c].NotJudged) + notJudged.Count,
-                scenesNotJudged = notJudged.Count,
+                notJudged = LightCheck.Classes.Sum(c => counts[c].NotJudged),
             },
             population = new { scenesRead = scenes.Count, interiors = scenes.Count(s => !s.Exterior), exteriors = scenes.Count(s => s.Exterior),
-                               scenesNotJudged = notJudged.Count, oneSideNotRead = oneSide, noLightNotRead = noLight },
+                               oneSideNotRead = oneSide, noLightNotRead = noLight },
             scenes = sceneRows,
             rows,
             cost = new { seconds = Math.Round(sw.Elapsed.TotalSeconds, 2), measurementMode = dumpDir is not null || fullMeasurements ? "full" : "demand",
@@ -237,40 +225,9 @@ static class CheckMode
         File.WriteAllText(jsonPath, JsonSerializer.Serialize(outDoc, jsonOpts));
         Console.WriteLine($"serialization: {Stopwatch.GetElapsedTime(serializationStarted).TotalSeconds:0.000}s; output {new FileInfo(jsonPath).Length} bytes");
         Cap("end");
-        Console.WriteLine($"{rows.Count} rows over {scenes.Count} scenes ({notJudged.Count} not judged) -> {jsonPath}; {sw.Elapsed.TotalSeconds:0.0}s; "
+        Console.WriteLine($"{rows.Count} rows over {scenes.Count} scenes ({LightCheck.Classes.Sum(c => counts[c].NotJudged)} readings not judged) -> {jsonPath}; {sw.Elapsed.TotalSeconds:0.0}s; "
                         + $"model reads {cache.Reads:N0}, cache hits {cache.Hits:N0}; peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0:N0} MB");
         return 0;
-    }
-
-    /// <summary>One row per scene not judged (Gate B review finding 1), in scene order: class scene-not-judged, its one-sentence reason,
-    /// where it opens (an interior's cell; an exterior's worldspace and grid, looking at the centre cell's middle).</summary>
-    public static List<Dictionary<string, object?>> RefusedSceneRows(IEnumerable<LightCheckSceneKey> scenes, IReadOnlyDictionary<string, string> notJudged,
-                                                                    IReadOnlyDictionary<string, string> display)
-    {
-        var o = new List<Dictionary<string, object?>>();
-        foreach (var s in scenes)
-        {
-            if (!notJudged.TryGetValue(s.Id, out var why)) continue;
-            o.Add(new Dictionary<string, object?>
-            {
-                ["class"] = SceneClass, ["title"] = "A scene not judged", ["verdict"] = "not judged", ["scene"] = display.GetValueOrDefault(s.Id, s.Id),
-                ["sceneId"] = s.Id, ["kind"] = s.Exterior ? "exterior" : "interior", ["space"] = s.Space,
-                ["x"] = s.Exterior ? (int?)s.X : null, ["y"] = s.Exterior ? (int?)s.Y : null, ["cell"] = s.Exterior ? null : s.Space,
-                ["summary"] = why, ["reason"] = why,
-                ["at"] = s.Exterior ? new[] { (s.X + 0.5f) * LightCheckSceneIndex.Cell, (s.Y + 0.5f) * LightCheckSceneIndex.Cell, 0f } : null,
-            });
-        }
-        return o;
-    }
-
-    /// <summary>A scene is not judged when a Base Object Swapper file names one of its members or a member's base (decision 7: BOS is
-    /// not applied). The one-sentence reason names the first such member; null when no swap file names any.</summary>
-    public static string? BosRefusal(IEnumerable<FormKey> members, Func<FormKey, bool> named, string role)
-    {
-        foreach (var m in members)
-            if (named(m))
-                return $"Not judged: a Base Object Swapper file changes {m} in this scene ({role} arrangement), and this check does not apply Base Object Swapper; look at the scene in game.";
-        return null;
     }
 
     /// <summary>Every placed reference of an arrangement as the population sees it (touchers and light flags only where asked). keyOf

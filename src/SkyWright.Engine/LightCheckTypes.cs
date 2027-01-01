@@ -11,6 +11,13 @@ public enum LightSide { Base, Selection, Rest }
 /// <summary>One emitting part of a placed reference, already placed in the world (a box: corner and three edges).</summary>
 public sealed record LightCheckEmitter(string Part, string Kind, double? Value, Vector3 Origin, Vector3 EdgeX, Vector3 EdgeY, Vector3 EdgeZ);
 
+/// <summary>What one plugin changed on a placed reference, against the record before it. A plugin that only copies the record changes nothing.</summary>
+[Flags]
+public enum LightCheckEdit { None = 0, Placed = 1, Moved = 2, Switched = 4, Base = 8, Removed = 16, Any = 31 }
+
+/// <summary>One plugin's real change to a reference.</summary>
+public sealed record LightCheckChange(string Plugin, LightCheckEdit What);
+
 /// <summary>One placed reference in one scene of one arrangement. <paramref name="On"/>: enabled at load, resolved and not deleted.
 /// <paramref name="HasModel"/>: its base names a model (a light with a model hosts itself).</summary>
 public sealed record LightCheckRef(string Key, string Type, string? Edid, bool HasModel, Vector3 Pos, float Scale, bool On)
@@ -25,10 +32,10 @@ public sealed record LightCheckRef(string Key, string Type, string? Edid, bool H
     public string? EmitterStatus { get; init; }
     /// <summary>The plugin whose record places it where it stands in this arrangement.</summary>
     public string? Responsible { get; init; }
-    /// <summary>Every plugin of this arrangement carrying a record of it, in load order (the defining plugin first).</summary>
-    public IReadOnlyList<string> Touchers { get; init; } = Array.Empty<string>();
-    /// <summary>The plugins carrying a record of its enable parent, in load order (empty when it has none).</summary>
-    public IReadOnlyList<string> ParentTouchers { get; init; } = Array.Empty<string>();
+    /// <summary>The plugins of this arrangement that changed it, in load order (the defining plugin first). Unchanged copies are left out.</summary>
+    public IReadOnlyList<LightCheckChange> Changes { get; init; } = Array.Empty<LightCheckChange>();
+    /// <summary>The plugins that changed a reference on its enable-parent chain, nearest parent last (empty when it has none).</summary>
+    public IReadOnlyList<LightCheckChange> ParentChanges { get; init; } = Array.Empty<LightCheckChange>();
     /// <summary>A subject of this scene (false for an exterior neighbour cell's reference, read only as a surface or a context light).</summary>
     public bool Subject { get; init; } = true;
 }
@@ -37,6 +44,12 @@ public sealed record LightCheckRef(string Key, string Type, string? Edid, bool H
 public sealed record LightCheckLight(string Key, string? Edid, bool Enabled, Vector3 Pos, float Radius, bool Shadow)
 {
     public FacingResult? Facing { get; init; }
+    /// <summary>Its base starts switched off: it is placed and enabled, and gives no light at load.</summary>
+    public bool StartsOff { get; init; }
+    /// <summary>Gives off light at load: enabled, and not set to start off.</summary>
+    public bool Emits => Enabled && !StartsOff;
+    /// <summary>Base Object Swapper changes this light, so what stands there in the game is not known here.</summary>
+    public bool Swapped { get; init; }
     public double Lit { get; init; }
     public double Leak { get; init; }
     /// <summary>True for a completed detailed area reading; false means Lit/Leak and LitByRef were not requested.
@@ -72,6 +85,10 @@ public sealed class LightCheckReading
     public bool LlfInstalled { get; set; }
     /// <summary>Surfaces this reading could not include (an unreadable terrain cell): every light reading here is then not judged.</summary>
     public List<string> SurfaceGaps { get; } = new();
+    /// <summary>Per ground surface key (<see cref="LightCheck.GroundKey"/>): the plugins that changed its heights, in load order.</summary>
+    public Dictionary<string, IReadOnlyList<string>> Ground { get; } = new(StringComparer.Ordinal);
+    /// <summary>References a Base Object Swapper file changes: their own shape, place and glow here are not what the game shows.</summary>
+    public HashSet<string> Swapped { get; } = new(StringComparer.Ordinal);
     public LightCheckReading Add(LightCheckRef r) { Refs[r.Key] = r; return this; }
     public LightCheckReading Add(LightCheckLight l) { Lights[l.Key] = l; return this; }
     public LightCheckReading Add(LightCheckShape s) { Shapes[(s.Ref, s.Index)] = s; return this; }
