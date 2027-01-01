@@ -2045,8 +2045,7 @@ string Describe(SurfaceOverlapRow r) =>
     $"{TypeOf(r.LaterRef.Base)} from {PluginName(r.Later)} / {TypeOf(r.OtherRef.Base)} from {PluginName(r.Earlier)}: "
   + $"{r.Hit.Query.SurfaceRelation}, containment {r.Hit.Query.Containment}, {r.Hit.Query.TrianglePairsTested:N0} triangle pairs"
   + $" in {CellOf(r.LaterRef.Win.Cell)} [{r.LaterRef.Src}{r.OtherRef.Src}] {r.LaterRef.Key} / {r.OtherRef.Key}"
-  + (r.Depth is not { } deep ? "; they go through each other, how deep was not measured" : deep <= OverlapDepth.Thin ? $"; barely touching, {deep:0.#} u deep"
-     : r.Deepened ? $"; {deep:0.#} u deep, {r.WithoutDepth:0.#} u before {PluginName(r.Later)}" : $"; {deep:0.#} u deep");
+  + "; " + OverlapClass.DepthWords(r, PluginName(r.Later));
 
 Console.WriteLine($"\n==== THE CLASS — INTRODUCED + BLIND ACTUAL-SURFACE INTERSECTIONS: {cls.Count:N0} hits over {DistinctRefs(cls):N0} refs ====");
 var byPair = cls.GroupBy(PairKey).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Item1, StringComparer.Ordinal).ToList();

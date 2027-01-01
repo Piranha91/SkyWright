@@ -70,6 +70,16 @@ static class PlacementRuleSelfTest
         var beam = ContactIndex.BoxSoup(new(new(-60, -5, -5), new(60, 5, 5), false));
         t.Check("PR-4 a beam clean through an open panel is not called thin", OverlapDepth.Of(beam, panel) is null, $"{OverlapDepth.Of(beam, panel)}");
 
+        // Without a depth the row says what the surfaces were measured to do, and no more.
+        string Words(string relation, float? depth) => OverlapClass.DepthWords(thin.Row! with { Depth = depth, Deepened = false,
+            Hit = thin.Row.Hit with { Query = thin.Row.Hit.Query with { SurfaceRelation = relation } } }, "Later.esp");
+        t.Check("PR-6 crossing, depth not measured", Words("crossing", null) == "they go through each other, how deep was not measured", Words("crossing", null));
+        foreach (var relation in new[] { "touching", "coplanar_overlap" })
+            t.Check($"PR-6 {relation}, depth not measured: never said to go through", Words(relation, null)
+                    == "their surfaces touch, how deep they go into each other was not measured", Words(relation, null));
+        t.Check("PR-6 enclosed with the surfaces apart: neither a crossing nor a touch", Words("separated", null) == "one is inside the other, how deep was not measured", Words("separated", null));
+        t.Check("PR-6 a measured thin crossing keeps its own words", Words("crossing", 1f) == "barely touching, 1 u deep", Words("crossing", 1f));
+
         // A model measured shut, on a reference that starts open and on one that does not.
         (TriangleSoup?, char, string?) Shut(FormKey b) => b == CupBase ? (Cube(10), OverlapIndex.ShutModel, null) : Shape(b);
         foreach (bool open in new[] { true, false })

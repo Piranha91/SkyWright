@@ -24,6 +24,18 @@ static class OverlapClass
         return new(provenanceUnknown, provenanceRows, cls, floorRows, knowing, inherited);
     }
 
+    /// <summary>How deep a listed overlap goes, in the row's own words. Without a depth it says only what the surface test
+    /// established: a crossing, a touch, or (surfaces apart, yet an intersection) one object inside the other.</summary>
+    public static string DepthWords(SurfaceOverlapRow r, string later) => r.Depth is not { } deep
+        ? r.Hit.Query.SurfaceRelation switch
+        {
+            "crossing" => "they go through each other, how deep was not measured",
+            "separated" => "one is inside the other, how deep was not measured",
+            _ => "their surfaces touch, how deep they go into each other was not measured"
+        }
+        : deep <= SkyWright.Engine.OverlapDepth.Thin ? $"barely touching, {deep:0.#} u deep"
+        : r.Deepened ? $"{deep:0.#} u deep, {r.WithoutDepth:0.#} u before {later}" : $"{deep:0.#} u deep";
+
     /// <summary>The candidate filter on the responsible plugin: a scene capture excludes nothing; a responsible-pair run
     /// excludes every plugin outside its pairs; the default excludes the core masters (vanilla-vs-mod pairs are declared
     /// anyway, so hashing them would only add same-source pairs).</summary>
