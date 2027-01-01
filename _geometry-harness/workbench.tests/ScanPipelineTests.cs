@@ -29,8 +29,8 @@ public sealed class ScanPipelineTests : IDisposable
         "environment.lighting",
     };
 
-    // the checks a scan runs today: the recorded ones and the load door check, which was held back when that scan was recorded
-    static readonly string[] ChecksRun = [.. RecordedOrder, "geometry.load-door"];
+    // the checks a scan runs today: the recorded ones, and the load door and the quest and dialogue checks, which were held back when that scan was recorded
+    static readonly string[] ChecksRun = [.. RecordedOrder, "geometry.load-door", "records.registration-and-dialogue"];
 
     static IReadOnlyList<PipePlanned> Plan(params string[] off) =>
         ScanPipeline.RegistryOrder(Launcher.Registry()).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held)
@@ -289,7 +289,7 @@ public sealed class ScanPipelineTests : IDisposable
             foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
         var collecting = Read(1400);
         Assert.Equal("collecting", collecting.Phase);
-        Assert.Equal(15, collecting.Done);
+        Assert.Equal(16, collecting.Done);
         Assert.InRange(ScanPipeline.Bar(collecting), 0.9, 0.99);
         Assert.Equal(1, ScanPipeline.Bar(collecting with { Phase = "done", CollectState = "done" }));
         // correction 12: a one-check scan's percent moves with its check's fill, not only when it is done
@@ -527,7 +527,7 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(302);
         Assert.Equal("checking", m.Phase);
         Assert.Equal(4, m.Done);
-        Assert.Equal(15, m.Planned);
+        Assert.Equal(16, m.Planned);
         var seams = m.Checks.Single(c => c.Id == "environment.land-seams");
         Assert.Equal("running", seams.State);
         Assert.Equal("done", seams.Without.State);
@@ -540,7 +540,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("done", m.Checks.Single(c => c.Id == "loadability.masters-and-order").State);   // the ledger accepts scopeprobe's exit 1
         Assert.Equal("waiting", m.Checks.Single(c => c.Id == "environment.water-boundaries").With.State);
         Assert.Equal("bypass", m.Checks.Single(c => c.Id == "geometry.bos-overlay").State);
-        Assert.Equal("Check 5 of 15 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
+        Assert.Equal("Check 5 of 16 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
         // a run in passes leaves the time to compare with to the tooltip; a single run says it on its line
         Assert.Equal("measuring with the mod (1 of 3) · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, 22));
         Assert.Equal($"with {Mod} · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With with { Pass = null }, 22));
@@ -668,7 +668,7 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(310, ended: true, stopped: true);
         Assert.Equal("stopped", m.Phase);
         Assert.Equal("stopped", m.Checks.Single(c => c.Id == "environment.land-seams").State);
-        Assert.Equal("Stopped after 4 checks of 15 · 5:10", ScanPipeline.TopLine(m));
+        Assert.Equal("Stopped after 4 checks of 16 · 5:10", ScanPipeline.TopLine(m));
     }
 
     [Fact]
@@ -764,7 +764,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("nothing found", C("geometry.navmesh-ownership").Result);   // its receipt read: a result, no coverage lines
         Assert.Null(StartPage.WithClashes(m, null));                             // not "no check found anything"
         // of the plan's 16, the 5 this ledger ran: 1 read and 4 not (the other 11 are said apart, as checks with no result)
-        Assert.StartsWith("Of the 15 checks, 1 finished, 4 whose counts could not be read", StartPage.TallyLine(m, StartPage.WithClashes(m, null)));
+        Assert.StartsWith("Of the 16 checks, 1 finished, 4 whose counts could not be read", StartPage.TallyLine(m, StartPage.WithClashes(m, null)));
     }
 
     /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start (ledger blocked(...), as lighting was in
@@ -984,7 +984,7 @@ public sealed class ScanPipelineTests : IDisposable
             foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", id == "geometry.route-cut" ? "finding" : "no-finding");
         var m = Read(1500, ended: true, found: new Dictionary<string, int> { ["geometry.route-cut"] = 4 });
         Assert.Equal("done", m.Phase);
-        Assert.Equal(15, m.Done);
+        Assert.Equal(16, m.Done);
         Assert.Equal(4, m.Checks.Single(c => c.Id == "geometry.route-cut").Found);
         Assert.Equal("nothing found", m.Checks.Single(c => c.Id == "environment.lighting").Result);
         Assert.Equal("Scan finished in 25:00", ScanPipeline.TopLine(m));   // CORRECTED (B10): names the scan
@@ -997,7 +997,7 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(60, off: "functional.quest-alias-split");
         Assert.Equal("preparing", m.Phase);
         Assert.Equal(3, m.PrepPart);
-        Assert.Equal(14, m.Planned);
+        Assert.Equal(15, m.Planned);
         Assert.Equal("switched off", m.Checks.Single(c => c.Id == "functional.quest-alias-split").Bypass);
         Assert.Equal("Getting ready · planning the checks · 1:00 so far", ScanPipeline.TopLine(m));
     }
