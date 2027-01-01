@@ -110,13 +110,12 @@ public sealed class RecordBundleTests : IDisposable
     }
 
     [Fact]
-    public void Unit_4_the_registration_tile_is_held_with_its_own_reason_a_plain_line_and_help()
+    public void Unit_4_the_registration_tile_is_on_by_default_with_a_plain_line_and_help()
     {
         var c = Assert.Single(Launcher.Registry(), x => x.Id == "records.registration-and-dialogue");
-        Assert.True(c.Held);
+        Assert.False(c.Held);
         Assert.Equal("probe-emit", c.Kind);
-        Assert.Equal("it is held back until it has found a real clash between two mods", c.HeldReason);
-        Assert.Equal(c.HeldReason, new Launcher().WhyNotHere(c));
+        Assert.Null(c.HeldReason);
         Assert.Contains("form list", ProbeNames.Says(c.Id));
         var help = ProbeHelp.Of(c.Id);
         Assert.NotNull(help);

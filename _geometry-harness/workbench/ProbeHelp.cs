@@ -77,9 +77,9 @@ internal static class ProbeHelp
         ["loadability.dangling-references"] = new(
             "Finds links to records missing from the installed version of another mod, such as a patch that expects an older version.",
             $"""
-            A record often uses records of other plugins: a character's race, an item in a container, a door's destination. When a patch or an add-on was made for another version of the mod it uses, a record it relies on can be gone from the version you have, and the game then finds nothing where the patch expects something.
+            A record often uses records of other plugins: a character's race, an item in a container, a door's destination. When the plugin it points into does not have that record, the game finds nothing there. A patch made for another version of the mod is one way this happens.
 
-            The check reads the links of every record in your load order and lists a record only when it is in one mod's plugin, the record it uses belongs to another mod's plugin that is loaded but does not have it, and one of the two is in a mod you ticked. A plugin in the game's Data folder or in MO2's overwrite counts as a mod of its own.
+            The check reads the links of every record in your load order and lists a record only when it is in one mod's plugin, the record it uses belongs to another mod's plugin that is loaded but does not have it, and one of the two is in a mod you ticked. It looks at the copy of the record the game uses, so a link a later patch already replaced is not listed. A plugin in the game's Data folder or in MO2's overwrite counts as a mod of its own.
 
             It does not list links in or into the game's own files (Bethesda's and Creation Club's), links within one plugin or one mod, or links into a plugin missing from the load order, which the {Named("loadability.masters-and-order")} check reports. This check is off by default because it has yet to find a confirmed conflict between mods.
             """),
@@ -89,7 +89,7 @@ internal static class ProbeHelp
             """
             The game loads only one archive of each name: when two mods ship an archive with the same name, the copy from the mod with the higher priority is the one used, and every file in the other copy is gone in game. A record that uses one of those files then finds nothing.
 
-            The check reads each record a mod you ticked changes, as the winning plugin has it, and the files it uses, and asks whether the game finds each file. For a file it does not find, it asks again with only that plugin's own mod and the mods it was made with enabled. If none of them has the file, the mod simply does not ship it (or a mod it needs is not installed), which is counted, not listed. If one of them has it in an archive, the file is listed with the mod whose archive of that name wins.
+            The check reads each record a mod you ticked changes, as the winning plugin has it, and the files it uses, and asks whether the game finds each file. For a file it does not find, it asks again with only that plugin's own mod and the mods it was made with enabled. If none of them has the file, the mod simply does not ship it (or a mod it needs is not installed), which is no clash: the check's own line names the files. If one of them has it in an archive, the file is listed with the mod whose archive of that name wins. It looks the same way at every plugin whose archive a mod you ticked replaces, even when that mod has no plugin.
 
             Files the game finds, records of the game's own files, and archives that could not all be read are not listed. This check is off by default because it has yet to find a confirmed conflict between mods.
             """),
@@ -97,19 +97,19 @@ internal static class ProbeHelp
         ["records.contested-fields"] = new(
             "Finds record changes lost when a later plugin overrides an earlier plugin without listing it as a master.",
             $"""
-            When two mods change the same record, the game uses only the version of the mod with the higher priority, every field of it: a mod made without the other carries the values it was made with, and the other mod's change is gone in game.
+            When two mods change the same record, the game uses only the version of the plugin later in the plugin load order, every field of it, whatever the mods' priority in MO2: a mod made without the other carries the values it was made with, and the other mod's change is gone in game.
 
-            The check reads every record a mod you ticked changes that another mod's plugin also changes. It compares each copy that does not win with what its own plugin was made with, to find what that mod really changed, then with the copy that wins. A field is listed when one mod changed it, the winning value differs in game, the two plugins are in different mods, and the winning plugin was not made with the other (it does not list it among its masters). It looks both ways, and says whether the winning mod changed the field itself or only carries an older value.
+            The check reads every record a mod you ticked changes that another mod's plugin also changes. It compares each copy that does not win with what its plugin was made with, to find that mod's real changes, then with the copy that wins. A change is listed when the winning value differs, the two plugins are in different mods, and the winning plugin does not list the other among its masters. The row says whether the winning mod changed the value itself or carries an older one. When the plugin that loads last only copies another mod's value, that other mod is named. An object is one row, however many of its fields changed.
 
-            A value matching any master that supplies it counts as carried forward. A plugin can carry an older value even when another mod changed it. Position, rotation and scale stay in record details. The physical checks report problems such as an intersection or lost support. Check their coverage to see what went unchecked.
+            Position, rotation and scale stay in record details; the physical checks report problems such as an intersection or lost support.
 
-            Positions less than half a unit apart count as the same. Changes within one mod, the game's own files, cells and navmesh are not listed; quests, dialogue and form lists are the {Named("records.registration-and-dialogue")} check's.
+            Positions less than half a unit apart count as the same, and so do file paths that differ only in letter case. How a loose item last came to rest is not compared. Changes within one mod, the game's own files, cells and navmesh are not listed; quests, dialogue and form lists are the {Named("records.registration-and-dialogue")} check's.
             """),
 
         ["records.cell-attributes"] = new(
             "Finds changes to cell settings such as lighting and water height lost when a later plugin overrides an earlier plugin without listing it as a master.",
             $"""
-            A cell's own record holds its lighting, water, music, flags and encounter zone. When two mods change the same cell, the game uses only the version of the mod lower in the load order, so a mod made without the other carries the cell's settings it was made with and undoes the other mod's.
+            A cell's own record holds its lighting, water, music, flags and encounter zone. When two mods change the same cell, the game uses only the version of the plugin later in the plugin load order, so a mod made without the other carries the cell's settings it was made with and undoes the other mod's.
 
             The check is the same as the {Named("records.contested-fields")} check, on cells: it lists a setting one mod changed whose winning value is another mod's, when the two plugins are in different mods and the winning plugin was not made with the other one. It looks both ways, says whether the winning mod changed the setting itself, compares values as the game reads them, and does not list changes within one mod or in the game's own files. A cell's occlusion data and height map, which the editor rebuilds from the cell's objects and land, are not listed.
             """),
@@ -117,11 +117,11 @@ internal static class ProbeHelp
         ["records.registration-and-dialogue"] = new(
             "Looks for form list entries and changes to quests, dialogue, locations or packages that a later plugin undoes.",
             $"""
-            A form list is a list of items that scripts and conditions check, such as the keys a lock accepts or the ingredients a recipe takes. When two mods change the same list, the game uses only the copy of the mod with the higher priority, so an item the other mod added is gone in game unless the winning copy holds it too.
+            A form list is a list of items that scripts and conditions check, such as the keys a lock accepts or the ingredients a recipe takes. When two mods change the same list, the game uses only the copy of the plugin later in the plugin load order, so an item the other mod added is gone in game unless the winning copy holds it too.
 
-            The check reads every quest, topic, scene, form list, location, story-manager node and package a mod you ticked changes that another mod's plugin also changes, with the same rule as the {Named("records.contested-fields")} check: a change is listed when the two plugins are in different mods and the winning plugin was not made with the other one. A form list is read item by item: each item one mod added that the winning list lacks, or removed that it still holds, is its own row.
+            The check reads every quest, topic, scene, form list, location, story-manager node and package a mod you ticked changes that another mod's plugin also changes, with the same rule as the {Named("records.contested-fields")} check: a change is listed when the two plugins are in different mods and the winning plugin was not made with the other one. A form list is read item by item: each item one mod added that the winning list lacks, or removed that it still holds, is its own row, and when copies of the item remain the row says how many.
 
-            Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked. This check is off by default because it has yet to find a confirmed conflict between mods.
+            Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked.
             """),
 
         ["geometry.load-door"] = new(

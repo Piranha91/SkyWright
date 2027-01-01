@@ -688,6 +688,11 @@ internal sealed class BundleConflicts
                         contacts[full] = file.Coverage?.FirstOrDefault(line => line.Population == "contact pairs");
                         surfaces[full] = CheckStatusWords.SurfaceLine(file.Coverage);
                     }
+                    foreach (var said in (file.Coverage ?? []).Where(l => l.Population is SkyWright.Engine.RecordClashRule.OwnMissingFiles or SkyWright.Engine.RecordClashRule.ArchivesLooked && l.Note is { Length: > 0 }))
+                    {
+                        if (!checkLines.TryGetValue(check, out var shown)) checkLines[check] = shown = [];
+                        if (!shown.Contains(said.Note!)) shown.Add(said.Note!);
+                    }
                     config ??= file.Configuration;
                     if (baseFile is { } bf) rowsWithout = DifferentialRows.Of(PlacementEvidence.Project(ConflictIo.Read(bf)));
                     // a switch-on row says whether its switch is on when a game starts and what flips it: the census of the same arm
@@ -729,7 +734,7 @@ internal sealed class BundleConflicts
             }
         }
         // Only group after comparison. A pre-existing contact and a new one have different owners.
-        findings = SwitchWords.GroupContacts(findings);
+        findings = LostEditWords.Group(SwitchWords.GroupContacts(findings));
         IEnumerable<PlacementEvidence> Linked(ConflictRow row)
         {
             if (!orders.TryGetValue(row.CheckId, out var order) || order is null) yield break;
@@ -971,6 +976,8 @@ internal sealed class BundleConflicts
             {
                 BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
                 RefRole = record.Role, RefLabel = record.Label, FromTriangle = x.FromTriangle,
+                OtherRole = conflict.Alternative?.FirstOrDefault(a => a.FormKey == x.Other)?.Role,
+                Edits = LostEditWords.FieldOf(check, conflict, record, x.Id) is { } edit ? [edit] : [],
                 OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
                 OtherTriangle = linkTri.TryGetValue(x.Id, out var lt) ? lt : null,
                 PairCells = CellRule.PairKey(rn?.Cell, x.Other is { } o2 ? names?.Ref(o2)?.Cell : null),

@@ -199,11 +199,12 @@ internal sealed class ScanScope
     /// <summary>A placed-object row's parties: its two sides and its two objects' plugins (a mesh row's mod folder is its side).</summary>
     internal static IEnumerable<string?> Parties(ConflictRow r) => new[] { r.A, r.B, r.RefKey, r.OtherKey, r.Mesh?.Folder };
 
-    /// <summary>An Other issues row's parties: its two sides (a conflict file's A and B), its objects' plugins, and any party
+    /// <summary>An Other issues row's parties: its two sides (a conflict file's A and B), its objects' plugins
+    /// (never a key that only tells two rows apart: <see cref="FindingRow.OtherObject"/>), and any party
     /// its check's reader names besides (<see cref="FindingRow.Parties"/>: a blocked path's "placed by" plugins; and
     /// <see cref="FindingRow.GroundParties"/>: the plugin that wins the navmesh the path is on, B1, B30).</summary>
     internal static IEnumerable<string?> Parties(FindingRow r) =>
-        new[] { r.A, r.B, r.RefKey, r.OtherKey }.Concat(r.Parties ?? Array.Empty<string>()).Concat(r.GroundParties ?? Array.Empty<string>());
+        new[] { r.A, r.B, r.RefKey, r.OtherObject }.Concat(r.Parties ?? Array.Empty<string>()).Concat(r.GroundParties ?? Array.Empty<string>());
 
     /// <summary>A row the check could not judge: the reader says why (<see cref="FindingRow.NotJudged"/>), or its role says part
     /// of what the check reads went unread.</summary>

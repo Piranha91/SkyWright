@@ -26,6 +26,14 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>The second object a conflict-file row names (its Alternative), and both objects' base EditorIDs from the
     /// bundle's names, when known: a row that holds two objects names both, as an Overlap row does (correction 12).</summary>
     internal string? OtherKey { get; init; }
+    /// <summary>What <see cref="OtherKey"/> is, as the conflict names it: "field" or "file" is a key that only tells two rows
+    /// of one record apart, never a second object.</summary>
+    internal string? OtherRole { get; init; }
+    /// <summary>The row's second object, or null when its key names none (<see cref="OtherRole"/>): what the row's parties
+    /// and its line in the lists read.</summary>
+    internal string? OtherObject => OtherRole is "field" or "file" ? null : OtherKey;
+    /// <summary>The fields behind a lost-edit row (<see cref="LostEditWords"/>); empty for any other row.</summary>
+    internal IReadOnlyList<LostEditField> Edits { get; init; } = [];
     /// <summary>For a navmesh row whose edge link names a triangle of the other navmesh: that triangle. Rows of one navmesh
     /// linking to one other navmesh differ only here, so the lists say it (item 46).</summary>
     internal int? OtherTriangle { get; init; }
@@ -307,10 +315,11 @@ internal static class FindingWords
         // a switch-on row says what switches, how and by which switch (item 44)
         if (r.Switch is { } sw) return SwitchWords.Line(r, sw, withIds);
         // a row that holds both objects names them as a clash row does; its mods are in its sentence
-        if (r.RefKey is { } a && r.OtherKey is { } b)
+        if (r.RefKey is { } a && r.OtherObject is { } b)
             return $"{Object(a, r.RefBaseEditorId ?? EditorIdIn(a, r.Summary), withIds)}  ·  {Object(b, r.OtherBaseEditorId ?? EditorIdIn(b, r.Summary), withIds)}";
         // one object: by its base's EditorID as an Overlap row names it, else what its sentence calls it (item 46)
         string? who = r.RefKey is { } k ? r.RefBaseEditorId is { Length: > 0 } ed ? Object(k, ed, withIds) : Named(k, r.Summary) : null;
+        if (r.Edits.Count > 0) return $"{who ?? r.RefKey}  ·  {LostEditWords.Lead(r.A, r.B, r.Edits, r.CheckId == SkyWright.Engine.LostEditRule.CellsCheck)}";
         return who is null ? (mods.Length > 0 ? mods : Untied(r)) : mods.Length > 0 ? $"{who}  ·  {mods}" : who;
     }
 
