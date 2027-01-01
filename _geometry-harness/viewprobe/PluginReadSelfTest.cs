@@ -589,7 +589,8 @@ internal static class PluginReadSelfTest
         {
             Child Swap(string wr)
             {
-                string arm = Path.Combine(root, "arm-swap-" + wr);
+                string arm = Path.Combine(root, "arm-swap-" + wr), pr = Path.Combine(arm, "inst", "mods", "Pr");
+                Directory.CreateDirectory(Path.Combine(pr, "SKSE", "Plugins")); File.WriteAllText(Path.Combine(pr, BosRuntime.RelativePath), "stub");   // the swapper itself: without it no swap applies
                 Directory.CreateDirectory(Path.Combine(arm, "inst", "mods", "Pr"));
                 File.WriteAllLines(Path.Combine(arm, "inst", "mods", "Pr", "PrTest_SWAP.ini"),
                     new[] { "[Forms]", $"0x{Stat.ID:X}~PrMaster.esm|0x{Stat.ID:X}~PrMaster.esm", "PrNoSuchForm|0x801~PrMaster.esm" });

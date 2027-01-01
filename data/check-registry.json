@@ -607,7 +607,7 @@
           "findings": "rows",
           "judged": "plugins",
           "unjudgeable": null,
-          "note": "bosprobe's --json carries profile, plugins, inis and rows and no unjudgeable count; the lines the reader could not read as written are printed by --anomalies and are not in the file, so the spec is null rather than a number read off something else."
+          "note": "bosprobe's --json carries no unjudgeable count. swapSummary says whether Base Object Swapper is installed (without it no swap is applied), what each swap file changes, the random swaps, and every line the game refuses with why; rows holds only swaps the command line asked to list."
         },
         "commonFlags": true
       },

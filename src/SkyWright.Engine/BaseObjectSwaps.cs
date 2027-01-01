@@ -89,16 +89,17 @@ public static class BosDiscovery
     /// <summary>The inis BOS finds over a VFS of loose roots in precedence order (overwrite → mods by priority →
     /// Data): top-level files only, extension exactly ".ini" and a name containing "_SWAP" (both case-sensitive, as
     /// the plugin compares them), the first provider of a filename winning (the VFS is case-insensitive), sorted
-    /// ordinally by name (std::ranges::sort on "Data\name"). A root that will not enumerate contributes nothing.</summary>
-    public static IReadOnlyList<BosIniFile> Discover(IReadOnlyList<(string Name, string Dir)> looseRoots)
+    /// ordinally by name (std::ranges::sort on "Data\name"). A root that does not exist contributes nothing; one that
+    /// will not enumerate contributes nothing and is named in <paramref name="unread"/>.</summary>
+    public static IReadOnlyList<BosIniFile> Discover(IReadOnlyList<(string Name, string Dir)> looseRoots, ICollection<string>? unread = null)
     {
         var winners = new Dictionary<string, (string Name, string Path, string Provider, List<string> Shadowed)>(StringComparer.OrdinalIgnoreCase);
         foreach (var (provider, dir) in looseRoots)
         {
-            if (!Directory.Exists(dir)) continue;
-            IEnumerable<string> files;
-            try { files = Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly); }
-            catch { continue; }
+            string[] files;
+            try { files = Directory.GetFiles(dir, "*", SearchOption.TopDirectoryOnly); }
+            catch (DirectoryNotFoundException) { continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unread?.Add(provider); continue; }
             foreach (var f in files)
             {
                 var name = System.IO.Path.GetFileName(f);
@@ -769,6 +770,16 @@ public sealed record BosFilters(string ConditionId, IReadOnlyList<BosFilter> Not
 /// <summary>The counts the game logs per section, in the shape it logs them — the parse-level comparison's unit.</summary>
 public sealed record BosSectionReport(string Ini, string Section, int Conditions, int Keys, IReadOnlyList<string> Lines);
 
+/// <summary>One line of a swap file the game refuses, and why.</summary>
+public sealed record BosFailedLine(BosProvenance Where, string Reason)
+{
+    internal const string NoObject = "the object it changes is not in this load order",
+                          NoReplacement = "none of its replacements is in this load order",
+                          SwapsItself = "it swaps an object for itself and changes nothing else",
+                          TooFew = "it lists fewer replacements than objects",
+                          Incomplete = "the line is incomplete: it names nothing to change the object to";
+}
+
 public sealed class BosLayer
 {
     public IReadOnlyList<BosIniFile> Inis { get; }
@@ -788,7 +799,14 @@ public sealed class BosLayer
     public List<BosSectionReport> Sections { get; } = new();
     /// <summary>Rule 6: everything the reader saw and could not read the way a human meant it.</summary>
     public List<string> Anomalies { get; } = new();
+    /// <summary>The lines the game refuses, each with its reason in a modder's words (<see cref="LinesFailed"/> counts them).</summary>
+    public List<BosFailedLine> FailedLines { get; } = new();
+    internal void Fail(BosProvenance where, string reason) { LinesFailed++; FailedLines.Add(new(where, reason)); }
     public int LinesRead, LinesFailed, UnknownPropertyTokens, EditorIdsUnresolved, TargetsMissing, FiltersAsText, FiltersMissingForm;
+
+    /// <summary>What to tell the modder when Base Object Swapper itself is missing or could not be looked for
+    /// (<see cref="BosSetup.Warning"/>); null otherwise, and for a layer read without that check.</summary>
+    public string? RuntimeWarning { get; init; }
 
     public BosLayer(IReadOnlyList<BosIniFile> inis) => Inis = inis;
 
@@ -842,10 +860,13 @@ public sealed class BosLayer
 
 public static class BaseObjectSwaps
 {
+    /// <summary>The layer the game applies in this setup: empty, with the reason, when Base Object Swapper is missing.</summary>
+    public static BosLayer Load(BosSetup setup, BosFormIndex index) => Load(setup.Applied, index, null, setup.Warning);
+
     /// <summary>Read every discovered ini into the tables, as Manager::LoadForms does, against <paramref name="index"/>.</summary>
-    public static BosLayer Load(IReadOnlyList<BosIniFile> inis, BosFormIndex index, Func<string, string>? readFile = null)
+    public static BosLayer Load(IReadOnlyList<BosIniFile> inis, BosFormIndex index, Func<string, string>? readFile = null, string? runtimeWarning = null)
     {
-        var layer = new BosLayer(inis);
+        var layer = new BosLayer(inis) { RuntimeWarning = runtimeWarning };
         readFile ??= BosIniReader.ReadText;
         foreach (var ini in inis)
         {
@@ -949,25 +970,25 @@ public static class BaseObjectSwaps
             var setCheck = baseId.Found ? new List<BosId> { baseId } : ResolveOrderedSet(fields[0], index, log, "formID not found", layer);
             if (setCheck.Count > 0)
             {
-                layer.LinesFailed++;
+                layer.Fail(where, BosFailedLine.Incomplete);
                 layer.Anomalies.Add($"{where.Ini}:{where.Line}: '{text}' has no '|' and its first token resolves — BOS reads past the end of the line here (undefined behaviour)");
                 return;
             }
-            log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.LinesFailed++; return;
+            log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.Fail(where, BosFailedLine.NoObject); return;
         }
         if (fields.Length < 2)
         {
-            log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.LinesFailed++;
+            log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.Fail(where, BosFailedLine.Incomplete);
             layer.Anomalies.Add($"{where.Ini}:{where.Line}: '{text}' has no '|' — BOS fails it as a base it cannot find (a heading without ';'?)");
             return;
         }
         if (baseId.Found)
         {
             var swaps = ResolveSet(fields[1], index, log, "SWAP formID not found", layer);
-            if (swaps.Count == 0) { log.Add($"\t\t\t\tfail : [{text}] (SWAP formID not found)"); layer.LinesFailed++; return; }
+            if (swaps.Count == 0) { log.Add($"\t\t\t\tfail : [{text}] (SWAP formID not found)"); layer.Fail(where, BosFailedLine.NoReplacement); return; }
             var properties = BosProperties.Parse(props);
             bool same = swaps.Count == 1 && swaps[0].Id.RuntimeId == baseId.RuntimeId;
-            if (same && !IsValidEntry(props)) { log.Add($"\t\t\t\tfail : [{text}] (BASE formID == SWAP formID)"); layer.LinesFailed++; return; }
+            if (same && !IsValidEntry(props)) { log.Add($"\t\t\t\tfail : [{text}] (BASE formID == SWAP formID)"); layer.Fail(where, BosFailedLine.SwapsItself); return; }
             var chance = BosChance.Parse(chanceText, notes);
             var entry = new BosSwapEntry(swaps, properties, chance, where, false);
             Account(layer, where, baseId, swaps, properties, notes);
@@ -975,9 +996,9 @@ public static class BaseObjectSwaps
             return;
         }
         var bases = ResolveOrderedSet(fields[0], index, log, "formID not found", layer);
-        if (bases.Count == 0) { log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.LinesFailed++; if (!fields[0].Contains(',')) layer.EditorIdsUnresolved++; return; }
+        if (bases.Count == 0) { log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.Fail(where, BosFailedLine.NoObject); if (!fields[0].Contains(',')) layer.EditorIdsUnresolved++; return; }
         var swapSet = ResolveOrderedSet(fields[1], index, log, "formID not found", layer);
-        if (swapSet.Count == 0) { log.Add($"\t\t\t\tfail : [{text}] (SWAP formID set not found)"); layer.LinesFailed++; return; }
+        if (swapSet.Count == 0) { log.Add($"\t\t\t\tfail : [{text}] (SWAP formID set not found)"); layer.Fail(where, BosFailedLine.NoReplacement); return; }
         var swapTargets = swapSet.Select(i => new BosTarget(i)).ToList();
         var props2 = BosProperties.Parse(props);
         if (swapSet.Count == 1)
@@ -1001,7 +1022,7 @@ public static class BaseObjectSwaps
             }
             layer.Anomalies.Add($"{where.Ini}:{where.Line}: {bases.Count} originals over {swapSet.Count} swaps — assigned one each at load, re-drawn every game start; the chance field is dropped");
         }
-        else { log.Add($"\t\t\t\tfail : [{text}] (SWAP formIDSet.size() must be 1 OR equal/greater than BASE formIDSet.size())"); layer.LinesFailed++; }
+        else { log.Add($"\t\t\t\tfail : [{text}] (SWAP formIDSet.size() must be 1 OR equal/greater than BASE formIDSet.size())"); layer.Fail(where, BosFailedLine.TooFew); }
     }
 
     static void Account(BosLayer layer, BosProvenance where, BosId baseId, IReadOnlyList<BosTarget> swaps, BosProperties props, List<string> notes)
@@ -1037,8 +1058,8 @@ public static class BaseObjectSwaps
         var fields = text.Split('|');
         var baseId = index.Resolve(fields[0]);
         if (baseId.Kind == BosIdKind.RuntimeHex && !baseId.Loaded) log.Add($"\t\tFilter [{fields[0]}] INFO - unable to find form, treating filter as cell formID");
-        if (!baseId.Found) { log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.LinesFailed++; if (!fields[0].Contains(',')) layer.EditorIdsUnresolved++; return; }
-        if (fields.Length < 2) { layer.LinesFailed++; layer.Anomalies.Add($"{where.Ini}:{where.Line}: '{text}' has no '|' and its first token resolves — BOS reads past the end of the line here (undefined behaviour)"); return; }
+        if (!baseId.Found) { log.Add($"\t\t\t\tfail : [{text}] (BASE formID not found)"); layer.Fail(where, BosFailedLine.NoObject); if (!fields[0].Contains(',')) layer.EditorIdsUnresolved++; return; }
+        if (fields.Length < 2) { layer.Fail(where, BosFailedLine.Incomplete); layer.Anomalies.Add($"{where.Ini}:{where.Line}: '{text}' has no '|' and its first token resolves — BOS reads past the end of the line here (undefined behaviour)"); return; }
         var notes = new List<string>();
         var props = BosProperties.Parse(fields[1]);
         var chance = BosChance.Parse(fields.Length > 2 ? fields[2] : "", notes);
@@ -1254,6 +1275,7 @@ public static class BaseObjectSwaps
             foreach (var (e, src) in pcands)
             {
                 if (!e.Properties.IsValid) continue;
+                if (e.Chance.Pass <= 0) continue;          // chance(0) never passes: the next line is tried, as for a swap
                 if (!e.Chance.Certain) { propsRandom = true; if (e.Chance.PerSession) perSession = true; notes.Add($"a [Transforms] line at {e.Chance.Value:0.#} % ({e.Where}) may or may not apply; the first is taken"); }
                 props = e.Properties; propsFrom = e.Where; propsSource = src; propsRandom |= e.Properties.Random;
                 break;

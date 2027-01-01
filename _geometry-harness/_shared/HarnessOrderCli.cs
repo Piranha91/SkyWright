@@ -352,10 +352,24 @@ public static class HarnessOrderCli
         // The runtime overlays this configuration's VFS exposes. Listed whether or not THIS probe reads them: the
         // identity describes the configuration, and which of it a probe consumed is the probe's own coverage block.
         var overlays = new List<ConfigOverlay>();
-        foreach (var ini in BosDiscovery.Discover(LooseRoots(overwriteDir, modsDir, dataDir, viewMods)))
+        var swaps = BosSetup.Read(LooseRoots(overwriteDir, modsDir, dataDir, viewMods));
+        foreach (var ini in swaps.Found)
         {
             try { overlays.Add(new ConfigOverlay("bos-ini", ini.Path, ConfigurationIdentity.Sha256File(ini.Path))); }
             catch (Exception ex) { warnings.Add($"BOS ini '{ini.Name}' would not hash ({Concise(ex)}); it is left OUT of the identity, so two runs that differ only in it will look the same — say so if it matters."); }
+        }
+        // Whether the game applies those files is part of the configuration: with the plugin installed it is listed after
+        // them, and a configuration that lists swap files without it is one where none of them was applied.
+        if (swaps.Found.Count > 0 && swaps.Runtime.Path is { } runtime)
+        {
+            try { overlays.Add(new ConfigOverlay(ConfigOverlay.BosRuntimeKind, runtime, ConfigurationIdentity.Sha256File(runtime))); }
+            catch (Exception ex) { limits.Add($"{BosRuntime.FileName} is installed but would not hash ({Concise(ex)}), so this result is not reused; close any program holding it and scan again."); }
+        }
+        if (swaps.Warning is { } swapWarning)
+        {
+            warnings.Add(swapWarning);
+            // not knowing is not the same configuration as knowing it is missing: a limit keeps the result out of reuse
+            if (!swaps.Certain) limits.Add(swapWarning);
         }
         hashClock.Stop();
 
@@ -374,7 +388,7 @@ public static class HarnessOrderCli
     {
         w ??= Console.Out;
         w.WriteLine($"configuration: {cfg.Source} — {cfg.OrderedPaths.Count} plugins, {cfg.Providers.Count} asset providers, "
-                  + $"{cfg.Overlays.Count} BOS ini, {cfg.Archives.Archives.Count} archives (hashed in {cfg.HashSeconds:0.0}s)");
+                  + $"{cfg.Overlays.Count(o => o.Kind == "bos-ini")} BOS ini, {cfg.Archives.Archives.Count} archives (hashed in {cfg.HashSeconds:0.0}s)");
         foreach (var a in cfg.Applied) w.WriteLine($"   {a}");
         foreach (var l in cfg.Limits) w.WriteLine($"   LIMIT: {l}");
         foreach (var warn in cfg.Warnings.Where(Notable)) w.WriteLine($"   ! {warn}");
@@ -383,7 +397,7 @@ public static class HarnessOrderCli
     static bool Notable(string w)
         => w.Contains("REFUSED") || w.Contains("MISSING MASTER") || w.Contains("nothing to do")
         || w.Contains("unreadable") || w.Contains("would not read") || w.Contains("would not hash")
-        || w.Contains("could not read") || w.Contains(Mo2LoadOrder.NotProvidedMark);   // a listed plugin left out of the order
+        || w.Contains("could not read") || w.Contains("Base Object Swapper") || w.Contains(Mo2LoadOrder.NotProvidedMark);   // a listed plugin left out of the order
 
     /// <summary>The loose roots in VFS precedence — overwrite, the view's mods highest-priority-first, Data. The same
     /// rule AssetResolver and BosHook use, restated here so a probe that links neither still resolves overlays.</summary>

@@ -1,6 +1,7 @@
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
 using SkCell = Mutagen.Bethesda.Skyrim.Cell;
 
 namespace HarnessShared;
@@ -135,6 +136,7 @@ public static class OverlapClassFixture
         var ini = Path.Combine(mods, OcA.Name, SwapIni);
         Directory.CreateDirectory(Path.GetDirectoryName(ini)!);
         File.WriteAllText(ini, "[References]\n0x909~OcA.esp|0x803~Skyrim.esm,0x801~Skyrim.esm\n");
+        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(ini)!, "SKSE", "Plugins")); File.WriteAllText(Path.Combine(Path.GetDirectoryName(ini)!, BosRuntime.RelativePath), "stub");   // the swapper itself: without it no swap applies
 
         var baseEmit = Path.Combine(d, "base.json");
         ConflictIo.Write(baseEmit, new ConflictFile("overlapprobe", "fixture", "2026-10-15 00:00:00Z", BaseRows()));

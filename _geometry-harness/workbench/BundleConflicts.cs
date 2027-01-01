@@ -77,6 +77,9 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     /// <summary>For an access check that ran: its line in the joined file's own words (<see cref="AccessTally.LineWords"/>),
     /// printed in place of a count of rows, which it has none of.</summary>
     internal string? Said { get; init; }
+    /// <summary>What a check that ran needs the modder to do before its result can be relied on (the swap check: Base Object
+    /// Swapper is missing); its line says it whole, in the colour for something to act on.</summary>
+    internal string? Warning { get; init; }
     /// <summary>Of <see cref="Rows"/>, the rows that are the checked mod's own issues (listed only under "Everything"; 0 in
     /// the default choice). <see cref="Rows"/> less these are its conflicts with the load order.</summary>
     internal int Own { get; init; }
@@ -565,6 +568,7 @@ internal sealed class BundleConflicts
         var rows = new List<ConflictRow>();
         var seen = new HashSet<string>();
         var checkLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        string? swapWarning = null;
         bool motionCompared = false;
         var lightCounted = new List<FindingRow>();
         var read = new List<(string, string)>();
@@ -730,6 +734,12 @@ internal sealed class BundleConflicts
                 {
                     got = FindingReaders.Read(check, full, fk => names?.Ref(fk)?.Cell)
                         .Select(g => names?.Ref(g.RefKey ?? "") is { } rn2 ? g with { BaseType = rn2.BaseType, RefBaseEditorId = g.RefBaseEditorId ?? rn2.BaseEditorId } : g).ToList();
+                    if (check == SwapSummary.CheckId)
+                    {
+                        using var saved = SkyWright.Core.ScanJson.Open(full);
+                        checkLines[check] = SwapSummary.Lines(saved.RootElement);
+                        swapWarning = SwapSummary.Warning(saved.RootElement);
+                    }
                     if (baseFile is { } bj)
                         before = FindingReaders.Read(check, bj).Select(x => x.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 }
@@ -807,7 +817,7 @@ internal sealed class BundleConflicts
                 continue;
             }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, showBefore ? before : null)
-                       { Lines = lines, Execution = exec,
+                       { Lines = lines, Execution = exec, Warning = state == "ran" && check == SwapSummary.CheckId ? swapWarning : null,
                          ExclusionReason = state == "rejected" && v.TryGetProperty("recordExclusions", out var reasons)
                              && reasons.TryGetProperty(name, out var reason) ? reason.GetProperty("detail").GetString() : null,
                          ComparedNothing = nothingWhy is not null, ComparedNothingWhy = nothingWhy,

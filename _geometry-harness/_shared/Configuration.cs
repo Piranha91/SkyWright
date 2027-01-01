@@ -129,7 +129,12 @@ public sealed record ConfigProvider(string Name, string Kind);   // Kind: "overw
 
 /// <summary>A runtime overlay the run read: today the Base Object Swapper ini files (<c>Kind</c> "bos-ini"), by path and hash.
 /// A run that did not scan a layer says so in <see cref="ConfigurationIdentity.Unknown"/> rather than listing nothing.</summary>
-public sealed record ConfigOverlay(string Kind, string Path, string Sha256);
+public sealed record ConfigOverlay(string Kind, string Path, string Sha256)
+{
+    /// <summary>Base Object Swapper's own SKSE plugin, listed only beside swap files: a configuration with "bos-ini" rows and
+    /// no row of this kind is one where the plugin was missing and no swap was applied.</summary>
+    public const string BosRuntimeKind = "bos-runtime";
+}
 
 /// <summary>What a run consumed. Written into every emit; the key of any reuse.</summary>
 /// <param name="Fingerprint">sha256 (12 hex shown, full kept) over the canonical form of Plugins (name + content hash, in order),

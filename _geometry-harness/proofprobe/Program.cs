@@ -1654,85 +1654,9 @@ Console.WriteLine("\nPROOF — placement dependency (_shared/DetectorModel.cs + 
               $"A {rev94.Reason}, C {rev95.Verdict}");
     }
 
-    Check("dep-q32: BOS OFF — the two BOS-arm hosts are plainly present and their rows are judged",
-          V(60).Verdict == DependencyVerdict.LeftBehind && V(61).Verdict == DependencyVerdict.LeftBehind
-       && idx.Enable.BosReflaggedUnderParent.Count == 0, $"{W(60)} | {W(61)}");
+    Check("dep-q32: two plainly present hosts have their rows judged",
+          V(60).Verdict == DependencyVerdict.LeftBehind && V(61).Verdict == DependencyVerdict.LeftBehind, $"{W(60)} | {W(61)}");
 
-    // ---- The same order with the Base Object Swapper layer applied: a runtime re-flag of the host's own flag. ----
-    {
-        var bosRoot = Path.Combine(root, "bosmod");
-        Directory.CreateDirectory(bosRoot);
-        File.WriteAllText(Path.Combine(bosRoot, "Dep_SWAP.ini"),
-            "[Transforms]\nBosDepTable|flags(0x800)\nBosClearNoParent|flagsC(0x800)\nBosDeletedHost|flagsC(0x800)\n"
-          + "BosClearUnderParent|flagsC(0x800)\nBosSetOppParent|flags(0x800)\n");
-        var bidx = new DependencyIndex { Bos = new BosFormIndex() };
-        var blight = new List<(ModKey, bool)>();
-        var bmaster = new HashSet<int>[paths.Length + 1];
-        for (int p = 0; p < paths.Length; p++)
-        {
-            using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], release);
-            blight.Add((mod.ModKey, BosHook.IsLight(mod)));
-            var names = mod.ModHeader.MasterReferences.Select(x => x.Master).ToHashSet();
-            bmaster[p] = Enumerable.Range(0, p).Where(q => names.Contains(keys[q])).ToHashSet();
-            bidx.Ingest(p, mod);
-        }
-        int bosPlugin = paths.Length;
-        bmaster[bosPlugin] = BosHook.PseudoMasters(paths.Length);
-        var bclosure = DetectorModel.MasterClosure(bmaster);
-        bidx.Bos!.SetLoadOrder(blight);
-        var layer = BosHook.Load(new[] { ("bosmod", bosRoot) }, bidx.Bos);
-        var rep = BosHook.Apply(bidx, layer, bosPlugin);
-        var brows = bidx.Edges.Select(e => bidx.Judge(e, bclosure))
-                        .ToDictionary(r => (r.Edge.Dependent, r.Edge.Kind), r => (Row: r, V: DetectorModel.PlacementDependency(r.Facts, T)));
-        (DependencyRow Row, (DependencyVerdict Verdict, DependencyBlocker Reason, string Why) V) B32(int n) => brows[(D(n), HostEdgeKind.EnableParent)];
-
-        Check("dep-q34/bos: a runtime flag override cannot revive a RECORD-deleted reference — the layer never considers it, and the row stays HOST DELETED",
-              B32(84).V.Reason == DependencyBlocker.HostDeleted && bidx.Deletions.AtWinner(H(84))
-           && !bidx.BosSwaps.ContainsKey(H(84)),
-              $"{B32(84).V.Why} | BOS resolved it: {bidx.BosSwaps.ContainsKey(H(84))}");
-        Check("dep-q32/bos: the layer re-flagged the five arm hosts and swapped nothing",
-              rep.FlagChanges == 5 && rep.Swapped == 0, $"{rep.FlagChanges} flag changes, {rep.Swapped} swaps; the layer read {layer.LinesRead} lines, {layer.LinesFailed} refused, {layer.Anomalies.Count} anomalies");
-        Check("dep-q32/bos: a BOS re-flag of a host with NO parent is a winner-view fact — absent now, present in the author's view, so the row is withheld",
-              B32(60).V.Reason == DependencyBlocker.HostDisabled
-           && B32(60).Row.HostStateThen.Enabled && !B32(60).Row.HostStateNow.Enabled && B32(60).Row.HostStateNow.Resolved,
-              $"{B32(60).V.Why} | then {B32(60).Row.HostStateThen.Enabled} now {B32(60).Row.HostStateNow.Enabled}");
-        Check("dep-q32/bos: the pseudo-plugin does NOT leak into an authoring view — no author's closure contains it",
-              !bclosure[0].Contains(bosPlugin) && !bclosure[1].Contains(bosPlugin) && !bclosure[2].Contains(bosPlugin) && !bclosure[3].Contains(bosPlugin)
-           && bidx.Enable.StatementAt(H(60), 3).Plugin < bosPlugin,
-              "BOS applies on top of the winner and is nobody's master");
-        // Q33, measured in game 2026-09-06 (SkyrimSE 1.7.104 + BOS 3.5.0; three OFF/ON pairs; the override
-        // demonstrably reached every parented reference because a posR on the same line moved it): the ENABLE PARENT
-        // decides, and the override changes neither the reported flag nor the object's presence. The four cases below
-        // are the game's four parented/unparented × set/clear cells.
-        Check("dep-q32/bos: a BOS SET on a host with an ENABLED parent changes nothing — the parent decides, and the row reads exactly as it does with BOS off",
-              B32(61).Row.HostStateNow is { Enabled: true, Resolved: true, ViaParent: true }
-           && B32(61).V.Reason == V(61).Reason && B32(61).V.Verdict == V(61).Verdict,
-              $"{B32(61).V.Why} | now enabled {B32(61).Row.HostStateNow.Enabled} viaParent {B32(61).Row.HostStateNow.ViaParent}");
-        Check("dep-q32/bos: a BOS CLEAR on a host with a DISABLED parent leaves it absent — the parent decides in that direction too",
-              B32(63).Row.HostStateNow is { Enabled: false, Resolved: true, ViaParent: true }
-           && B32(63).V.Reason == V(63).Reason && B32(63).V.Verdict == V(63).Verdict,
-              $"{B32(63).V.Why} | now enabled {B32(63).Row.HostStateNow.Enabled} viaParent {B32(63).Row.HostStateNow.ViaParent} "
-            + $"| BOS off {V(63).Verdict}/{V(63).Reason} vs on {B32(63).V.Verdict}/{B32(63).V.Reason}");
-        Check("dep-q32/bos: a BOS SET under a DISABLED parent with OPPOSITE parity leaves it present — the other parity of the same rule",
-              B32(64).Row.HostStateNow is { Enabled: true, Resolved: true, ViaParent: true },
-              $"{B32(64).V.Why} | now enabled {B32(64).Row.HostStateNow.Enabled} viaParent {B32(64).Row.HostStateNow.ViaParent}");
-        Check("dep-q32/bos: a BOS CLEAR on a host with NO parent brings it BACK — the direction a filter applied after the chain cannot express",
-              B32(62).Row.HostStateNow is { Enabled: true, Resolved: true, ViaParent: false }
-           && !bidx.Enable.Latest(H(62)).Disabled,
-              $"{B32(62).V.Why} | now enabled {B32(62).Row.HostStateNow.Enabled}");
-        Check("dep-q32/bos: none of the three parented re-flags is withheld any more, and the population is still counted",
-              bidx.Enable.BosReflaggedUnderParent.Count == 3
-           && new[] { 61, 63, 64 }.All(n => bidx.Enable.BosReflaggedUnderParent.Contains(H(n)))
-           && new[] { 61, 63, 64 }.All(n => B32(n).Row.HostStateNow.Resolved)
-           && new[] { 61, 63, 64 }.All(n => B32(n).V.Reason != DependencyBlocker.HostStateUnresolved),
-              $"{bidx.Enable.BosReflaggedUnderParent.Count} in the population; "
-            + string.Join(", ", new[] { 61, 63, 64 }.Select(n => $"H{n} {B32(n).V.Reason}")));
-        Check("dep-q32/bos: a separate order builds separate facts — every row untouched by the layer reads as it did without it",
-              new[] { 30, 31, 32, 33, 36, 39, 43, 44, 45, 46, 47, 50, 51, 52, 53, 54 }
-                  .All(n => B32(n).V.Reason == V(n).Reason && B32(n).V.Verdict == V(n).Verdict),
-              string.Join(", ", new[] { 30, 31, 32, 33, 36, 39, 43, 44, 45, 46, 47, 50, 51, 52, 53, 54 }
-                  .Where(n => B32(n).V.Reason != V(n).Reason).Select(n => $"Dep{n} {V(n).Reason}->{B32(n).V.Reason}")));
-    }
     try { Directory.Delete(root, true); } catch { }
 }
 

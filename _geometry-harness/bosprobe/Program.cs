@@ -90,7 +90,10 @@ HarnessOrderCli.Print(cfg);
 // ---------------------------------------------------------------------------------------
 // Discovery — what the game reads, in the order it reads it.
 // ---------------------------------------------------------------------------------------
-var inis = BosDiscovery.Discover(assets.LooseRoots);
+// Every swap file found is read, so its lines can be diagnosed; they are applied only when Base Object Swapper is there
+// to apply them (BosSetup.Applied).
+var setup = BosSetup.Read(assets.LooseRoots);
+var inis = setup.Found;
 Console.WriteLine($"BOS inis: {inis.Count} matching inis found (Data root only, name contains '_SWAP', extension '.ini', ordinal order)");
 foreach (var ini in inis)
     Console.WriteLine($"   {ini.Name,-70} <- {ini.Provider}" + (ini.ShadowedProviders.Count > 0 ? $"  (shadows: {string.Join(", ", ini.ShadowedProviders)})" : ""));
@@ -98,7 +101,7 @@ foreach (var ini in inis)
 int nearMisses = 0;
 foreach (var (name, dir) in assets.LooseRoots)
 {
-    if (!Directory.Exists(dir)) continue;
+    if (setup.UnreadFolders.Contains(name) || !Directory.Exists(dir)) continue;   // an unread folder is named in the warning
     try
     {
         foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
@@ -109,8 +112,9 @@ foreach (var (name, dir) in assets.LooseRoots)
             { nearMisses++; Console.WriteLine($"   ! not read by the game: {name}\\{fn} (the match is case-sensitive: '_SWAP' and '.ini')"); }
         }
     }
-    catch { }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine($"   ! {name} could not be searched for misnamed swap files ({ex.Message})"); }
 }
+if (setup.Warning is { } setupWarning) Console.WriteLine($"   WARNING: {setupWarning}");
 if (nearMisses == 0) Console.WriteLine("   (no case-mismatched near misses at any root)");
 Console.WriteLine();
 
@@ -280,9 +284,10 @@ if (noApply) return 0;
 // ---------------------------------------------------------------------------------------
 // Apply — what moves in the shared index when the reader's answer replaces the record base.
 // ---------------------------------------------------------------------------------------
-var rep = BosHook.Apply(idx, layer, bosPlugin);
+var rep = setup.Skipped ? new BosApplyReport() : BosHook.Apply(idx, layer, bosPlugin);
 Console.WriteLine();
-foreach (var l in rep.Summary()) Console.WriteLine(l);
+if (setup.Skipped) Console.WriteLine($"BOS: 0 swaps applied. {setup.Warning}");
+else foreach (var l in rep.Summary()) Console.WriteLine(l);
 if (rep.NewBaseTypes.Count > 0)
     Console.WriteLine("   effective base types: " + string.Join(", ", rep.NewBaseTypes.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value:N0}")));
 foreach (var n in rep.Notes) Console.WriteLine($"   {n}");
@@ -380,16 +385,34 @@ foreach (var spec in refs)
     Console.WriteLine();
     Row(rk, false);
 }
+int omitted = 0;
 if (allSwapped)
 {
-    Console.WriteLine($"\n==== every swapped reference in the order ({idx.BosSwaps.Count(kv => kv.Value.Swapped):N0}) ====");
-    int shown = 0;
-    foreach (var (k, r) in idx.BosSwaps.Where(kv => kv.Value.Swapped).OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal))
-    { if (shown++ >= listN) { Console.WriteLine("   ... (--list N)"); break; } Row(k, true); }
+    // an object the game may swap is listed too: its first possibility is staying as it is
+    var all = idx.BosSwaps.Where(kv => kv.Value.Swapped || kv.Value.Random).Select(kv => kv.Key).OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList();
+    int may = all.Count(k => !idx.BosSwaps[k].Swapped);
+    Console.WriteLine($"\n==== every swapped reference in the order ({all.Count - may:N0} swapped, {may:N0} the game may swap at random) ====");
+    foreach (var k in all.Take(listN)) Row(k, true);
+    omitted = Math.Max(0, all.Count - listN);
+    if (omitted > 0) Console.WriteLine($"   ... {omitted:N0} more are not listed here or in the --json file; --list {all.Count} lists them all");
 }
 if (jsonPath is not null)
 {
-    File.WriteAllText(jsonPath, JsonSerializer.Serialize(new { profile = profileName, plugins = paths.Count, inis = inis.Select(i => i.Name).ToList(), rows },
+    // What the app shows for the whole load order; single objects are in rows only when --cell, --ref or --all-swapped asks.
+    var swapSummary = new
+    {
+        warning = setup.Warning, swapper = setup.Runtime.State.ToString(), applied = !setup.Skipped, unreadFolders = setup.UnreadFolders,
+        lines = layer.LinesRead, objects = setup.Skipped ? idx.History.Count : rep.Considered, swapped = rep.Swapped, adjusted = rep.WithProperties,
+        randomSwapped = idx.BosSwaps.Values.Count(r => r.Random && r.Swapped), randomUnswapped = idx.BosSwaps.Values.Count(r => r.Random && !r.Swapped),
+        randomAdjusted = idx.BosSwaps.Values.Count(r => r.PropertiesRandom),
+        files = inis.Select(i => new
+        {
+            name = i.Name, mod = i.Provider, lines = layer.Sections.Where(s => s.Ini == i.Name).Sum(s => s.Keys), failed = layer.FailedLines.Count(f => f.Where.Ini == i.Name),
+            swapped = rep.SwapsByIni.GetValueOrDefault(i.Name), adjusted = rep.PropertiesByIni.GetValueOrDefault(i.Name),
+        }).ToList(),
+        failedLines = layer.FailedLines.Select(f => new { file = f.Where.Ini, line = f.Where.Line, text = f.Where.Text, reason = f.Reason }).ToList(),
+    };
+    File.WriteAllText(jsonPath, JsonSerializer.Serialize(new { profile = profileName, plugins = paths.Count, inis = inis.Select(i => i.Name).ToList(), swapSummary, rowsOmitted = omitted, unreadable, rows },
                                                          new JsonSerializerOptions { WriteIndented = true }));
     Console.WriteLine($"\nwrote {rows.Count} row(s) -> {jsonPath}");
 }

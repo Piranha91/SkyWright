@@ -315,6 +315,23 @@ public static class SelfTestSweep
             object? got = hit is { } h ? new List<object?> { t.Mask(h.emit), t.Mask(h.cacheFile) } : null;
             return SameJson("served", got, row["want"]) ?? Same("printed", t.Mask(printed), S(row["stdout"])) ?? Same("cache-log.txt", t.Mask(ReadLog(log)), S(row["log"]));
         }));
+        // swap files with Base Object Swapper beside them are reused; without it they were not applied, and nothing recorded
+        // can show it is still missing
+        foreach (bool swapper in new[] { true, false })
+            Case($"sweep: Cache.lookup, swap files {(swapper ? "with" : "without")} Base Object Swapper", () =>
+            {
+                t.Write(root + "plugins/z_SWAP.ini", "swap");
+                t.Write(root + "plugins/po3_BaseObjectSwapper.dll", "stub");
+                var doc = D(PyJson.Loads(ownText));
+                var identity = D(D(doc["k-own"])["identity"]);
+                identity["overlays"] = new[] { "z_SWAP.ini", "po3_BaseObjectSwapper.dll" }.Take(swapper ? 2 : 1).Select(f => t.At(root + "plugins/" + f))
+                    .Select(f => (object?)new PyDict { ["path"] = f, ["sha256"] = Hashing.Sha256File(f) }).ToList();
+                Reset(PyJson.Dumps(doc, indent: 1));
+                (string emit, string cacheFile)? hit = null;
+                string printed = Printed(() => hit = new SweepCache(own, log, prior).Lookup("k-own", "job"));
+                return swapper == hit is not null && printed.Contains(swapper ? "REUSED job" : "INVALIDATED job: the run lists swap files and no po3_BaseObjectSwapper.dll", StringComparison.Ordinal)
+                    ? null : $"hit {hit is not null}, printed: {printed.Trim()}";
+            });
         Case("sweep: Cache.record", () => Rows(L(ka["records"]).Select(D), row =>
         {
             Reset(ownText);

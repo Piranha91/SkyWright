@@ -138,6 +138,7 @@ static class LightSelfTest
                 var swapDir = Path.Combine(root, "mods", "SwapMod-" + Math.Abs(ini.GetHashCode()));
                 Directory.CreateDirectory(swapDir);
                 File.WriteAllText(Path.Combine(swapDir, "LpBos_SWAP.ini"), ini);
+                Directory.CreateDirectory(Path.Combine(swapDir, "SKSE", "Plugins")); File.WriteAllText(Path.Combine(swapDir, BosRuntime.RelativePath), "stub");   // the swapper itself: without it no swap applies
                 var idx = new OverlapIndex { Bos = new BosFormIndex() };
                 using (var ov = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(path, rel))
                 {

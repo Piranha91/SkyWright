@@ -178,6 +178,8 @@ internal static class ProbeHelp
 
             This check finds every swap settings file the game would read in your load order, in the order the game reads them, and reads each line the way the framework does. It then works out, for every placed object, which object the game will finally show and where it will stand, and reports which settings files were read and how much they change. Where a line picks at random between several options, the first is used and the choice is counted. Lines it cannot read as written are reported, never silently skipped.
 
+            Without Base Object Swapper installed, the game ignores every one of these files. If its plugin is in no enabled mod, Overwrite or the game's Data folder, SkyWright applies no swaps and says so.
+
             Checks that support swaps use these same rules. On its own this check judges nothing as a conflict, and what the framework does beyond its written settings is not measured. It runs only when some mod in your load order has swap settings.
             """),
 

@@ -175,6 +175,8 @@ internal static class FindingReaders
                 foreach (var e in List(r, "rows"))
                     rows.Add(Placed(S(e, "status") ?? "swap", S(e, "formKey"), S(e, "cell"),
                         $"{S(e, "formKey")}: {S(e, "status")} (record base {S(e, "recordBase")}, effective {S(e, "effectiveBase")})", "finding", S(e, "formKey") ?? ""));
+                foreach (var (kind, said, part) in SwapSummary.Rows(r))
+                    rows.Add(Note(kind, said, "counted, not a clash", "This describes the swap files, not one place.", part));
                 Unreadable("unreadable", "The unreadable record has no known location.");
                 break;
             case "geometry.route-cut":
@@ -186,9 +188,10 @@ internal static class FindingReaders
                     // the row's sentence in plain words: what blocks, the room beside it, how sure (item 46); a row the
                     // check could not judge says why in plain words; the rule's own sentence stays in the rows file
                     var notTested = S(e, "NotTested") ?? RouteNotJudged(v);   // a reason of the row's own first (B13)
-                    var said = v == "NoThroughRoute" ? RouteWords.NoThroughRoute(S(e, "Why")) : RouteWords.Of(e) ?? notTested ?? S(e, "Why");
+                    var said = v == "NoThroughRoute" ? RouteWords.NoThroughRoute(S(e, "Why"), S(e, "SwapNote")) : RouteWords.Of(e) ?? notTested ?? S(e, "Why");
                     // a measured line with no ground under it is not drawn, and the row's sentence says so (B16)
-                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}" + (S(e, "RouteNote") is { } rn ? " " + rn : ""), role, S(e, "FormKey") ?? "")
+                    var placed = Placed(v, S(e, "FormKey"), S(e, "CellKey") ?? S(e, "Cell"), $"{S(e, "FormKey")} ({S(e, "Mesh")}): {said}" + (S(e, "RouteNote") is { } rn ? " " + rn : "")
+                                        + (v != "NoThroughRoute" && S(e, "SwapNote") is { } sn ? " " + sn : ""), role, S(e, "FormKey") ?? "")
                                  with
                                  {
                                      Parties = Plugins(e, "By"), NotJudged = notTested, RefBaseEditorId = S(e, "BaseEditorId"),
@@ -395,6 +398,7 @@ internal static class FindingWords
         "limits" => "Limits of the check",
         "incomplete" => "Part left unchecked",
         "joint flip" => "Switched together by a quest stage",
+        SwapSummary.Setup => "Swap files", SwapSummary.RandomSwaps => "Swaps picked at random", SwapSummary.File => "Swap file", SwapSummary.Refused => "Swap line the game refuses",
         // the navmesh check's kinds, and any kind with no words of its own
         var k => HarnessShared.NavmeshRowWords.KindTitle(k),
     };

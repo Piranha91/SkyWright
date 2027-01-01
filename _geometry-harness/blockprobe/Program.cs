@@ -274,7 +274,7 @@ if (nears.Count > 0)
 {
     string? whole = !WorldReadSwitch.On(out var refusal) ? (refusal ?? "the world read is off")
         : stateSpec is not null ? "the named state needs the whole switch index"
-        : bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0 ? "the active swapper layer needs the whole form index"
+        : bosOn && BosHook.Active(assets.LooseRoots) ? "the active swapper layer needs the whole form index"
         : null;
     if (whole is null)
     {
@@ -558,7 +558,7 @@ long routeMeasured = 0, routeDoors = 0, routeMovable = 0;
 var cutTally = new Dictionary<RouteCutVerdict, int>();
 var notTestedWhy = new Dictionary<string, int>(StringComparer.Ordinal);   // the objects that could not be tested, by reason
 var noLineWhy = new Dictionary<LineStatus, int>();
-var cutHits = new List<(RouteCutVerdict V, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid, IReadOnlyList<FormKey> GroundNavs, string? NotTested)>();
+var cutHits = new List<(RouteCutVerdict V, string Cell, string Mesh, FormKey Fk, string Why, int Touched, RouteLine? Line, string CellKey, float Z, List<Vector3>? Ground, string? BaseEdid, IReadOnlyList<FormKey> GroundNavs, string? NotTested, string? SwapNote)>();
 void TallyCut(RouteCutVerdict v) { cutTally.TryGetValue(v, out var n); cutTally[v] = n + 1; }
 // The same verdicts per target plugin (P51): a reference two targets both carry counts under each.
 var cutByTarget = new Dictionary<(string Target, RouteCutVerdict V), int>();
@@ -756,7 +756,8 @@ foreach (var (cellKey, tcell) in targetCells)
                      line is { Points.Length: >= 2 } && facts!.Judged ? RouteDrape.OnGround(ground!, line.Points, facts.StoreyZ, groundOn) : null,
                      baseEdid.TryGetValue(eff.Base, out var bed) ? bed : null,
                      // the navmesh(es) the path is on (B1): those the drawn path grounded on, else the cell's own, which the rule measured on
-                     groundOn.Count > 0 ? groundOn.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList() : navs.Select(n => n.Nav.FormKey).ToList(), a.NotTested));
+                     groundOn.Count > 0 ? groundOn.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToList() : navs.Select(n => n.Nav.FormKey).ToList(), a.NotTested,
+                     BosHook.RandomNote(eff.Resolution)));
     }
     // A cell whose people or floor could not be read: each object there that could block a path is untested, and says so.
     void CellUntested(string why)
@@ -921,6 +922,7 @@ if (rowsPath is not null)
                                     {
                                         BaseEditorId = h.BaseEdid,
                                         NotTested = h.NotTested,
+                                        SwapNote = h.SwapNote,
                                         GroundNavmeshes = h.GroundNavs.Select(k => k.ToString()).ToList(),
                                         GroundBy = groundBy,
                                         GroundEditors = groundEditors,

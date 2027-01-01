@@ -81,16 +81,6 @@ public sealed class DeclaredEnableHistory
     /// questions select the same record; only the enable VALUES are kept here.</summary>
     public DeletionHistory Deletions { get; }
 
-    /// <summary>References whose winning statement a Base Object Swapper property override re-flags WHILE the
-    /// reference also carries an XESP parent. Q32 left these UNRESOLVED because the interaction was unmeasured;
-    /// Q33 measured it in game (2026-09-06, SkyrimSE 1.7.104 + BOS 3.5.0, three OFF/ON pairs, both flag directions
-    /// and both XESP parities): the parent decides, and the override changes neither the reported flag nor the
-    /// object's presence. So the statement is recorded with its parent attached and <see cref="EnableState"/> ignores
-    /// the flag exactly as it ignores the record's own — no gate needed. The set is kept as the POPULATION of that
-    /// case, so a run can still say how many references it applies to; it no longer withholds an answer.
-    /// Empty whenever BOS is off or no such reference exists.</summary>
-    public HashSet<FormKey> BosReflaggedUnderParent { get; } = new();
-
     /// <summary>How many references carry a value entry at all — the change log's size, not the order's.</summary>
     public int Tracked => _log.Count;
     /// <summary>Records with no placement subrecord that were noted for presence (deletions, almost always).</summary>
@@ -136,18 +126,6 @@ public sealed class DeclaredEnableHistory
         if (Deletions.Note(plugin, key, deleted, hasPlacement)) Invalidate();
     }
 
-    /// <summary>Note the Base Object Swapper layer's effect on a reference's own initially-disabled flag, under the
-    /// pseudo-plugin index the caller reserved after the last real plugin. It lands in the winner view only: a real
-    /// plugin's master closure never contains the pseudo-plugin, so no authoring view can see it.</summary>
-    public void NoteBos(int bosPlugin, FormKey key, bool disabled)
-    {
-        var last = Latest(key);
-        if (last.Disabled == disabled) return;                       // the override left the flag alone
-        if (last.Parent is not null) BosReflaggedUnderParent.Add(key);
-        // The runtime layer states nothing about DELETION: it is not a record. Whatever the records say stands.
-        Note(bosPlugin, key, disabled, last.Parent, last.Opposite, Deletions.AtWinner(key), hasPlacement: true);
-    }
-
     /// <summary>Drop every resolved answer. Called whenever a statement is added, so a value computed during
     /// ingestion or before the runtime layer was applied can never survive into a judgement.</summary>
     public void Invalidate()
@@ -179,9 +157,7 @@ public sealed class DeclaredEnableHistory
         => Deletions.LastEligible(key, viewer, closure);
 
     /// <summary>The winning facts of one reference for <see cref="EnableState"/>: null when nothing places it or when
-    /// the winning statement deletes it. A BOS re-flag under an enable parent is NOT withheld — the statement carries
-    /// the parent, so the chain rule ignores the flag by itself (Q33, measured; see
-    /// <see cref="BosReflaggedUnderParent"/>).</summary>
+    /// the winning statement deletes it.</summary>
     public EnableFacts? WinnerFacts(FormKey key)
     {
         if (!KnownAnywhere(key)) return null;
@@ -271,17 +247,6 @@ public sealed class DependencyIndex
     /// changed (PlacementHistory records changes only). What "the mover's side overrode it" is read from.</summary>
     public Dictionary<FormKey, List<int>> Touchers { get; } = new();
     public long Placements { get; private set; }
-    /// <summary>ref -> the cell and worldspace of its winning placement — what the Base Object Swapper reader's
-    /// filters read (BosHook).</summary>
-    public Dictionary<FormKey, (FormKey Cell, FormKey Worldspace)> RefCell { get; } = new();
-    /// <summary>The Base Object Swapper form index, filled during <see cref="Ingest"/> when set before the walk.</summary>
-    public BosFormIndex? Bos { get; set; }
-    /// <summary>ref -> its RECORD base, kept when BosHook replaced <see cref="RefBase"/>. Empty when BOS was not applied.</summary>
-    public Dictionary<FormKey, FormKey> RecordBase { get; } = new();
-    public Dictionary<FormKey, BaseObjectSwaps.BosResolution> BosSwaps { get; } = new();
-    // Winning HAZD/PROJ links for the swapper only. Dependency classification still uses RefBase.
-    internal Dictionary<FormKey, FormKey> BosArmBase { get; } = new();
-    public int BosPlugin { get; set; } = -1;
 
     readonly Dictionary<(FormKey Dep, HostEdgeKind Kind, FormKey Host), int> _author = new();
     readonly Dictionary<FormKey, List<(HostEdgeKind Kind, FormKey Host)>> _current = new();
@@ -304,12 +269,10 @@ public sealed class DependencyIndex
         foreach (var cp in PlacementExtract.FromMod(mod))
         {
             CellName[cp.Cell] = (cp.CellEditorId, cp.Interior);
-            Bos?.NoteCell(cp.Cell, cp.Worldspace);
             foreach (var r in cp.Refs) Record(plugin, cp.Cell, cp.Worldspace, r);
         }
         foreach (var rec in mod.EnumerateMajorRecords())
         {
-            Bos?.Note(rec);
             if (rec is IPlacedGetter pg)
             {
                 // Every placed record states whether it is deleted, whether or not it kept its placement — that is
@@ -351,13 +314,6 @@ public sealed class DependencyIndex
     {
         Placements++;
         Enable.Note(plugin, r.FormKey, r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite, r.Deleted, hasPlacement: true);
-        RefCell[r.FormKey] = (cell, worldspace);
-        Bos?.NotePlaced(r.FormKey, r.Persistent);
-        if (Bos is not null && BosHook.IsTrap(r.RecordType))
-        {
-            if (BosHook.Source(r) is { } source) BosArmBase[r.FormKey] = source;
-            else BosArmBase.Remove(r.FormKey);
-        }
         // Rotation and scale ride along (not part of SameAs, so no step changes) — the BOS hook's rotation/scale-only
         // tally then compares an override against the record's values rather than against zero and one (2026-09-04).
         History.Record(r.FormKey, new Snap(plugin, r.Position, cell, r.InitiallyDisabled, r.Deleted, worldspace, r.Rotation, r.Scale));

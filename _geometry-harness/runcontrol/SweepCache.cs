@@ -1,3 +1,5 @@
+using SkyWright.Engine;
+
 namespace RunControl;
 
 /// <summary>The sweep's cache: request key to the emit it produced, with the configuration identity's own hashes for
@@ -102,6 +104,10 @@ public sealed class SweepCache
                 }
                 if (changed != null) break;
             }
+            // swap files without Base Object Swapper beside them were not applied; that it is still missing cannot be re-hashed
+            if (changed == null && overlays.Any(o => BosDiscovery.Matches(PyPath.Name(PyPath.Str((string)o["path"]!))))
+                && !overlays.Any(o => string.Equals(PyPath.Name(PyPath.Str((string)o["path"]!)), BosRuntime.FileName, StringComparison.OrdinalIgnoreCase)))
+                changed = $"the run lists swap files and no {BosRuntime.FileName}, and it may have been installed since";
             if (changed != null) { Note($"INVALIDATED {label}: {changed}{where}"); continue; }
             Note($"REUSED {label}: request key {SweepFiles.First(key, 12)} matched; {plugins.Count} plugin and {overlays.Count} overlay hashes and the emit's "
                  + $"own hash re-verified on disk; emit {PyText.Str(e["emit"])}{where}");

@@ -29,10 +29,12 @@ internal static class RouteWords
     }
 
     /// <summary>What an object with no route past it reads (<see cref="RouteCutVerdict.NoThroughRoute"/>): the ground was read, and
-    /// nothing leads on past the object for it to block. Whether NPCs can still reach the spot itself is not checked.</summary>
-    internal static string NoThroughRoute(string? why) => why?.Contains("under a navcut box", StringComparison.Ordinal) == true
+    /// nothing leads on past the object for it to block. Whether NPCs can still reach the spot itself is not checked. <paramref name="swapNote"/> is the row's caveat that
+    /// only one of the game's random swaps was tested.</summary>
+    internal static string NoThroughRoute(string? why, string? swapNote = null) => (why?.Contains("under a navcut box", StringComparison.Ordinal) == true
         ? "It stands under a navcut box, where NPCs do not walk, so no walking path crosses it."
-        : "It stands in a dead end, so no walking path leads on past it. SkyWright does not check whether NPCs can still reach the end.";
+        : "It stands in a dead end, so no walking path leads on past it. SkyWright does not check whether NPCs can still reach the end.")
+        + (swapNote is { Length: > 0 } ? " " + swapNote : "");
 
     static string Room(int u, int? cap) => cap is { } c && u >= c ? $"at least {c} u" : $"{u} u";
 

@@ -320,6 +320,47 @@ public sealed class FindingReaderTests : IDisposable
         Role(rows[0], "finding");
     }
 
+    const string SwapSummaryJson = """
+        {"profile":"P","plugins":2,"inis":["x_SWAP.ini"],"rows":[],"swapSummary":{"warning":WARNING,"swapper":"SWAPPER","applied":APPLIED,"unreadFolders":[],
+         "lines":5,"objects":900,"swapped":40,"adjusted":3,"randomSwapped":7,"randomUnswapped":2,"randomAdjusted":0,
+         "files":[{"name":"x_SWAP.ini","mod":"Trees","lines":5,"failed":1,"swapped":40,"adjusted":3}],
+         "failedLines":[{"file":"x_SWAP.ini","line":4,"text":"Oak|Gone","reason":"none of its replacements is in this load order"}]}}
+        """;
+
+    [Fact]
+    public void Bos_summary_gives_files_random_swaps_and_refused_lines_not_one_row_per_object()
+    {
+        var rows = Read("geometry.bos-overlay", SwapSummaryJson.Replace("WARNING", "null").Replace("SWAPPER", "Present").Replace("APPLIED", "true"));
+        var said = rows.Select(r => (string?)Contract.Prop(r, "Summary")).ToList();
+        Assert.Equal(4, rows.Count);
+        Assert.Contains(said, s => s!.Contains("40 of 900 placed objects"));
+        Assert.Contains(said, s => s!.Contains("7 swapped, 2 left as placed"));
+        Assert.Contains(said, s => s!.Contains("x_SWAP.ini (Trees): 5 lines, 40 swapped"));
+        Assert.Contains(said, s => s!.Contains("line 4") && s.Contains("none of its replacements is in this load order"));
+    }
+
+    [Fact]
+    public void Bos_summary_without_the_swapper_warns_first_and_says_nothing_was_applied()
+    {
+        var rows = Read("geometry.bos-overlay", SwapSummaryJson.Replace("WARNING", "\"Base Object Swapper is not installed.\"").Replace("SWAPPER", "Absent").Replace("APPLIED", "false"));
+        Assert.Equal("Base Object Swapper is not installed.", (string?)Contract.Prop(rows[0], "Summary"));
+        Assert.Contains("none of their swaps was applied", (string?)Contract.Prop(rows[1], "Summary"));
+        Assert.DoesNotContain(rows, r => ((string?)Contract.Prop(r, "Summary"))!.Contains("40 swapped"));
+    }
+
+    [Theory]
+    [InlineData("Blocked")]
+    [InlineData("NoThroughRoute")]
+    [InlineData("LikelyBlocked")]
+    public void A_cut_route_keeps_the_random_swap_caveat(string verdict)
+    {
+        var rows = Read("geometry.route-cut", $$"""
+            {"Probe":"blockprobe","Schema":"1","Targets":["Syn.esp"],"Population":"p","Tally":{},
+             "Rows":[{"Verdict":"{{verdict}}","FormKey":"000801:Syn.esp","Cell":"000900:Syn.esp","Mesh":"m.nif","By":[],"Why":"w","SwapNote":"The swap is random."}]}
+            """);
+        Assert.Contains("The swap is random.", (string?)Contract.Prop(Assert.Single(rows), "Summary"));
+    }
+
     [Fact]
     public void Route_cut_rows_one_per_entry()
     {

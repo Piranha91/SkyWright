@@ -109,6 +109,7 @@ static class NudgeScopeFeedSelfTest
         Directory.CreateDirectory(dir);
         var data = Path.Combine(dir, "Data"); Directory.CreateDirectory(data);
         if (ini is not null) File.WriteAllText(Path.Combine(data, "NsBos_SWAP.ini"), ini);
+        if (ini is not null) { Directory.CreateDirectory(Path.Combine(data, "SKSE", "Plugins")); File.WriteAllText(Path.Combine(data, BosRuntime.RelativePath), "stub"); }   // the swapper itself: without it no swap applies
         var paths = new List<string>(); var written = new List<ISkyrimModGetter>();
         foreach (var p in plugs)
         {
@@ -270,7 +271,7 @@ static class NudgeScopeFeedSelfTest
 
         var feed = NudgeScopeFeed.Open(f.Paths, f.Cache);
         var fed = new OverlapIndex { Bos = new BosFormIndex() };
-        bool inis = BosDiscovery.Discover(f.Roots).Count > 0;
+        bool inis = BosHook.Active(f.Roots);
         light.Clear();
         for (int p = 0; p < n; p++)
         {

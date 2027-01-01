@@ -1536,7 +1536,7 @@ int edgeAdmittedCount = 0, edgePlanesAdmittedCount = 0;
 int largeAdmittedCount = 0, largePlanesAdmittedCount = 0, largeListedCount = 0;
 bool largeIsChild = false;
 BosLayer? bosLayer = null;
-IReadOnlyList<BosIniFile>? discoveredBosInis = null;
+BosSetup? bosSetup = null;   // the swap files, and whether Base Object Swapper is there to apply them
 var baseIsMarker = new HashSet<FormKey>();
 var dragonInteractions = new Dictionary<FormKey, string>();
 var baseEditorId = new Dictionary<FormKey, string>();
@@ -1990,10 +1990,12 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             yield return $"asset-root:{root.Name}|{Path.GetFullPath(root.Dir)}";
         if (bosMode != "off")
         {
-            var currentBosInis = BosDiscovery.Discover(assets.LooseRoots);
-            discoveredBosInis ??= currentBosInis;
-            foreach (var ini in currentBosInis)
+            var currentBos = BosSetup.Read(assets.LooseRoots);
+            bosSetup ??= currentBos;
+            foreach (var ini in currentBos.Found)
                 yield return "bos-rule:" + ViewProbe.PreparedProcessIdentity.FileToken(ini.Path);
+            // installing or removing Base Object Swapper changes what is drawn with the same swap files
+            yield return $"bos-runtime:{currentBos.Runtime.State}:" + (currentBos.Runtime.Path is { } dll ? ViewProbe.PreparedProcessIdentity.FileToken(dll) : "-");
         }
     }
     IEnumerable<string> SelectionIdentity()
@@ -2173,7 +2175,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     {
         // The BOS form index: with no *_SWAP.ini the layer is empty and swaps nothing whatever its index holds, so it is
         // not filled; with some, each plugin fills it from its prepared file after its records (WorldReadFeed.FillBos).
-        if (bosFill && (discoveredBosInis ??= BosDiscovery.Discover(assets.LooseRoots)).Count == 0) bosFill = false;
+        if (bosFill && (bosSetup ??= BosSetup.Read(assets.LooseRoots)).Applied.Count == 0) bosFill = false;
         worldFeed!.CaptureTopLevel = bosFill;
         worldFeed!.Plan(cellKey!.Value, interior, targetWorldspace, targetGrid, visibleSet, navSelection.Cells.Keys, doorWatchKeys);
         Console.WriteLine(worldFeed.Describe());
@@ -2500,8 +2502,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     if (bosIdx is not null && bosLayer is null)
     {
         if (bosFill) bosIdx.SetLoadOrder(bosLight);
-        var bosInis = discoveredBosInis ??= BosDiscovery.Discover(assets.LooseRoots);
-        bosLayer = BaseObjectSwaps.Load(bosInis, bosIdx);
+        var bosInis = (bosSetup ??= BosSetup.Read(assets.LooseRoots)).Applied;
+        bosLayer = BaseObjectSwaps.Load(bosSetup, bosIdx);
+        if (bosLayer.RuntimeWarning is { } bosWarning) Console.WriteLine("   WARNING: " + bosWarning);
         Console.WriteLine($"   BOS {bosMode}: {bosInis.Count} *_SWAP.ini read from the VFS ({bosLayer.LinesRead:N0} lines, {bosLayer.LinesFailed:N0} the game refuses, "
                         + $"{bosLayer.Anomalies.Count:N0} anomalies — bosprobe lists them); every drawn ref takes the base and transform the game loads");
     }

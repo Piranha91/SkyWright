@@ -30,7 +30,7 @@ namespace HarnessShared;
 // it (BosHook.PseudoPluginName).
 //
 // Two ways in (the second added 2026-09-04, for the route rule and driftprobe):
-//   - a probe on a shared index (overlap, contact, dependency) calls Apply(index, layer, bosPlugin)
+//   - a probe on the shared overlap index (overlap, contact) calls Apply(index, layer, bosPlugin)
 //     after ingest;
 //   - a probe that walks the order ITSELF feeds a BosFeed during that walk — one call per plugin,
 //     per record and per cell, the same three notes the indexes make — loads the layer once after,
@@ -129,7 +129,8 @@ public sealed class BosFeed
     /// <summary>One line for a probe's summary: the layer as read, or the off notice.</summary>
     public string LayerLine() => Layer is null
         ? "BOS: off — record bases (--bos on to apply the *_SWAP.ini layer)"
-        : $"BOS on: {Layer.Inis.Count} *_SWAP.ini read ({Layer.LinesRead:N0} lines, {Layer.LinesFailed:N0} the game would refuse, {Layer.Anomalies.Count:N0} anomalies — bosprobe lists them); "
+        : Layer is { Inis.Count: 0, RuntimeWarning: { } missing } ? "BOS: " + missing
+        : (Layer.RuntimeWarning is { } unsure ? "BOS: " + unsure + "\n   " : "") + $"BOS on: {Layer.Inis.Count} *_SWAP.ini read ({Layer.LinesRead:N0} lines, {Layer.LinesFailed:N0} the game would refuse, {Layer.Anomalies.Count:N0} anomalies — bosprobe lists them); "
         + "every ref is judged by the base and transform the game loads";
 
     /// <summary>The base and transform the game loads for one winning reference standing in <paramref name="cell"/>,
@@ -211,10 +212,28 @@ public static class BosHook
             ? Valid(idx.RefArmBase.GetValueOrDefault(key).Base)
             : Valid(idx.RefBase.GetValueOrDefault(key));
 
-    /// <summary>Read the discovered inis against the index the caller filled during ingest (OverlapIndex.Bos /
-    /// DependencyIndex.Bos), after <paramref name="index"/>.SetLoadOrder.</summary>
+    /// <summary>Read the discovered inis against the index the caller filled during ingest (OverlapIndex.Bos),
+    /// after <paramref name="index"/>.SetLoadOrder.</summary>
     public static BosLayer Load(IReadOnlyList<(string Name, string Dir)> looseRoots, BosFormIndex index)
-        => BaseObjectSwaps.Load(BosDiscovery.Discover(looseRoots), index);
+        => BaseObjectSwaps.Load(BosSetup.Read(looseRoots), index);
+
+    /// <summary>Whether this setup has swaps to apply: swap files, and Base Object Swapper not confirmed missing.</summary>
+    public static bool Active(IReadOnlyList<(string Name, string Dir)> looseRoots) => BosSetup.Read(looseRoots).Applied.Count > 0;
+
+    /// <summary>The reader's one line for a probe that holds a layer: what was read, or why nothing was applied.</summary>
+    public static string ReadLine(BosLayer layer) =>
+        layer is { Inis.Count: 0, RuntimeWarning: { } missing } ? "BOS: " + missing
+        : (layer.RuntimeWarning is { } unsure ? "BOS: " + unsure + "\n   " : "")
+          + $"BOS: {layer.Inis.Count} *_SWAP.ini read ({layer.LinesRead:N0} lines, {layer.LinesFailed:N0} the game would refuse, {layer.Anomalies.Count:N0} anomalies — bosprobe lists them)";
+
+    /// <summary>The caveat for a tested object whose swap the game picks at random, in a modder's words; null when the
+    /// game always does the same thing to it.</summary>
+    public static string? RandomNote(BaseObjectSwaps.BosResolution? res) => res switch
+    {
+        { Random: true } => $"Base Object Swapper picks this object at random from {res.Alternatives.Count} possibilities, and SkyWright tested only the first; another one may fit differently.",
+        { PropertiesRandom: true } => "Base Object Swapper moves, turns, resizes or hides this object at random, and SkyWright tested only the first possibility; another one may fit differently.",
+        _ => null,
+    };
 
     /// <summary>Whether a plugin is a light master the way the game decides it: the header flag, or the .esl extension.</summary>
     public static bool IsLight(ISkyrimModGetter mod) => mod.IsSmallMaster || mod.ModKey.Type == ModType.Light;
@@ -264,52 +283,6 @@ public static class BosHook
                 if (!idx.BaseChanges.TryGetValue(key, out var changes)) idx.BaseChanges[key] = changes = new List<(int, FormKey)>(1);
                 changes.Add((bosPlugin, res.EffectiveBase));
                 if (idx.BaseInfo.TryGetValue(res.EffectiveBase, out var bi)) rep.NewBaseTypes[bi.Type] = rep.NewBaseTypes.GetValueOrDefault(bi.Type) + 1;
-            }
-        }
-        return rep;
-    }
-
-    /// <summary>Apply the layer to the dependency index (the records pass): the same base substitution and history step,
-    /// plus — since Q32 (2026-09-06) — the layer's effect on a reference's own initially-disabled flag written into the
-    /// declared enable history under the same pseudo-plugin. That keeps the runtime re-flag in the WINNER view, where it
-    /// belongs, and out of every authoring view, where the pseudo-plugin is not in anyone's master closure. A property
-    /// override is a runtime effect on the reference's OWN flag and never sets an XESP parent, so where the reference
-    /// already has one the engine's own rule (the parent decides, the flag is bookkeeping) says the re-flag changes
-    /// nothing. Q33 measured exactly that in game (2026-09-06): three OFF/ON pairs, both flag directions and both XESP
-    /// parities, the override demonstrably applied to every parented reference (it moved them) and neither its reported
-    /// flag nor its presence departed from the chain. So the statement is written with its parent attached and the
-    /// chain rule does the rest; the population is still counted
-    /// (DeclaredEnableHistory.BosReflaggedUnderParent) but nothing is withheld.</summary>
-    public static BosApplyReport Apply(DependencyIndex idx, BosLayer layer, int bosPlugin)
-    {
-        var rep = new BosApplyReport();
-        if (idx.Bos is null) { rep.Notes.Add("the index carries no BOS form index — nothing applied"); return rep; }
-        idx.BosPlugin = bosPlugin;
-        var keys = idx.History.Refs.Select(kv => kv.Key).ToList();
-        foreach (var key in keys)
-        {
-            var win = idx.History.Winning(key);
-            // A runtime layer is not a record: it can neither delete a reference nor restore one, so a record-deleted
-            // reference is left exactly as the records leave it (Q34).
-            if (win is not { } w || w.Deleted || idx.Deletions.AtWinner(key)) continue;
-            rep.Considered++;
-            if (!idx.RefInfo.TryGetValue(key, out var info) || !BaseObjectSwaps.Swappable(info.Type)) { rep.NotSwappable++; continue; }
-            var arm = info.Type;
-            var bases = IsTrap(arm) ? idx.BosArmBase : idx.RefBase;
-            if (!bases.TryGetValue(key, out var recordBase) || recordBase.IsNull) { rep.NoBase++; continue; }
-            if (!idx.RefCell.TryGetValue(key, out _)) { rep.NoCell++; continue; }
-            var res = Step(idx.History, key, w, arm, recordBase, null, idx.Bos, layer, bosPlugin, rep);
-            if (res is null) continue;
-            if (res.Properties is { IsValid: true })
-            {
-                var (_, _, _, disabled) = res.Apply(w.Pos, w.Rot, w.Scale, w.Disabled);
-                idx.Enable.NoteBos(bosPlugin, key, disabled);
-            }
-            idx.BosSwaps[key] = res;
-            if (res.Swapped && arm == "PlacedObject")
-            {
-                idx.RecordBase[key] = recordBase;
-                idx.RefBase[key] = res.EffectiveBase;
             }
         }
         return rep;

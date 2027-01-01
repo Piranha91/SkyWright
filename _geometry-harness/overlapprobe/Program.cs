@@ -645,7 +645,7 @@ if (nudgeScopePath is not null)
         catch (WorldReadException ex) { Console.WriteLine("   world read: this neighbourhood is read from every plugin instead, because " + ex.Message); }
     }
 }
-bool scopeBos = scopeFeed is not null && bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0;
+bool scopeBos = scopeFeed is not null && bosOn && BosHook.Active(assets.LooseRoots);
 PopulationReadFeed? populationFeed = null;
 if (population is not null)
 {
@@ -654,7 +654,7 @@ if (population is not null)
         : reachOn || reachRules is not null ? "reach rules need the whole-order physical context"
         : sceneCapture || scenePreflight || geometryManifestPath is not null || meshReachPath is not null
             || nudgeRequestPath is not null || responsiblePairNames.Count > 0 ? "this output needs the whole-order discovery context"
-        : bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0 ? "active BOS rules need the whole-order form index"
+        : bosOn && BosHook.Active(assets.LooseRoots) ? "active BOS rules need the whole-order form index"
         : null;
     if (whole is not null) Console.WriteLine("   world read: population reads every plugin instead, because " + whole);
     else
@@ -749,7 +749,7 @@ if (scopeFeed is not null)
 if (bosOn)
 {
     var bosRep = BosHook.Apply(idx, activeBosLayer!, bosPlugin);
-    Console.WriteLine($"   BOS: {activeBosLayer!.Inis.Count} *_SWAP.ini read ({activeBosLayer.LinesRead:N0} lines, {activeBosLayer.LinesFailed:N0} the game would refuse, {activeBosLayer.Anomalies.Count:N0} anomalies — bosprobe lists them)");
+    Console.WriteLine("   " + BosHook.ReadLine(activeBosLayer!));
     foreach (var l in bosRep.Summary()) Console.WriteLine("   " + (scopeFeed is null ? l : l + " (the neighbourhood's references only)"));
 }
 else Console.WriteLine("   BOS: off — record bases (--bos on to apply the *_SWAP.ini layer)");

@@ -1404,6 +1404,7 @@ internal static class Shell
         }
         return c.State switch
         {
+            "ran" when c.Warning is { } warning => (string.Join(" ", new[] { warning }.Concat(c.Lines.Select(Callout.Sentence))), true),
             "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
             "rejected" when c.ExclusionReason is { } reason => (reason, true),
             "not-applicable" => ($"does not apply here: {c.Why}", false),

@@ -360,6 +360,8 @@ static class BosProof
         master.BeginWrite.ToPath(hPath).WithNoLoadOrder().Write();
 
         var hRoot = Path.Combine(root, "hooks"); Directory.CreateDirectory(hRoot);
+        // the swapper itself, or the feed rightly applies nothing
+        var hDll = Path.Combine(hRoot, BosRuntime.RelativePath); Directory.CreateDirectory(Path.GetDirectoryName(hDll)!); File.WriteAllText(hDll, "stub");
         File.WriteAllText(Path.Combine(hRoot, "Hooks_SWAP.ini"), string.Join("\n", new[]
         {
             "[Forms]",

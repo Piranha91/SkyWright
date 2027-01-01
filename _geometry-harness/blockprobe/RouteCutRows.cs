@@ -29,6 +29,10 @@ static class RouteCutRows
         /// (<see cref="RouteDrape.PartlyDrawn"/>), in a modder's words; null when it is drawn whole or there was no line (B16).</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? RouteNote { get; init; }
+        /// <summary>That Base Object Swapper picks this object at random and only the first possibility was tested, in a
+        /// modder's words (<see cref="BosHook.RandomNote"/>); null when the game always does the same thing to it.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? SwapNote { get; init; }
         /// <summary>On a cut row (Blocked, LikelyBlocked): how far the object's lowest surface floats above the floor at the
         /// cut, how far it rises above the floor there, and whether every contact at the cut is on stairs, whole units; the
         /// figures the rule's sentence states, as fields so the app can say them in its own words (item 46). Null when the

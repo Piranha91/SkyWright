@@ -723,7 +723,7 @@ if (population is not null && localQueryOrder)
 {
     string? whole = !WorldReadSwitch.On(out var why) ? why ?? "off"
         : stateSpec is not null || forceEnable.Count > 0 ? "explicit enable states need the whole-order index"
-        : bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0 ? "active BOS rules need the whole-order form index"
+        : bosOn && BosHook.Active(assets.LooseRoots) ? "active BOS rules need the whole-order form index"
         : null;
     if (whole is not null) Console.WriteLine("   world read: contact population reads every plugin instead, because " + whole);
     else
@@ -794,7 +794,7 @@ if (bosOn)
     idx.Bos!.SetLoadOrder(lightness);
     var bosLayer = BosHook.Load(assets.LooseRoots, idx.Bos);
     var bosRep = BosHook.Apply(idx, bosLayer, bosPlugin);
-    Console.WriteLine($"   BOS: {bosLayer.Inis.Count} *_SWAP.ini read ({bosLayer.LinesRead:N0} lines, {bosLayer.LinesFailed:N0} the game would refuse, {bosLayer.Anomalies.Count:N0} anomalies — bosprobe lists them)");
+    Console.WriteLine("   " + BosHook.ReadLine(bosLayer));
     foreach (var l in bosRep.Summary()) Console.WriteLine("   " + l);
 }
 else Console.WriteLine("   BOS: off — record bases (--bos on to apply the *_SWAP.ini layer)");

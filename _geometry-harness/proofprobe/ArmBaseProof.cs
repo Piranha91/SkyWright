@@ -49,7 +49,6 @@ static class ArmBaseProof
         feed.Plugin(new SkyrimMod(Mod, SkyrimRelease.SkyrimSE));
         var forms = feed.Index!;
         var index = new OverlapIndex { Bos = forms };
-        var deps = new DependencyIndex { Bos = forms };
         var cell = F(0x800);
         forms.NoteCell(cell, FormKey.Null);
         PlacedRef Add(uint id, uint? source, bool arrow, float x = 10, int plugin = 0)
@@ -60,7 +59,6 @@ static class ArmBaseProof
             forms.Note(r.FormKey, false, null, null);
             feed.Placed(r);
             index.Record(plugin, cell, FormKey.Null, r);
-            deps.Record(plugin, cell, FormKey.Null, r);
             return r;
         }
 
@@ -88,6 +86,7 @@ static class ArmBaseProof
                 [Transforms]
                 0x867~ArmBaseProof.esp|posR(32,0,0)
                 """);
+            Directory.CreateDirectory(Path.Combine(root.FullName, "SKSE", "Plugins")); File.WriteAllText(Path.Combine(root.FullName, BosRuntime.RelativePath), "stub");   // the swapper itself: without it no swap applies
             var layer = feed.Load([("test", root.FullName)]);
             var rep = new BosApplyReport();
             var h = feed.Effective(hazard, cell, rep);
@@ -101,11 +100,9 @@ static class ArmBaseProof
                   && !missing.Touched && rep.NoBase == 1 && rep.Swapped == 2,
                   $"hazard {h.Base}, arrow {a.Base} X {a.Position.X}, transform X {t.Position.X}, missing {rep.NoBase}");
             var ov = BosHook.Apply(index, layer, 2);
-            var dep = BosHook.Apply(deps, layer, 2);
-            foreach (var (source, report, swaps, history) in new[] {
-                ("overlap", ov, index.BosSwaps, index.History), ("records", dep, deps.BosSwaps, deps.History) })
             {
-                Check($"arm-base/BOS {source} keeps source attribution and a refusal for the missing link",
+                var (report, swaps, history) = (ov, index.BosSwaps, index.History);
+                Check("arm-base/BOS overlap keeps source attribution and a refusal for the missing link",
                       report.Swapped == 3 && report.NoBase == 1 && report.TransformSteps == 2
                       && swaps[hazard.FormKey].EffectiveBase == F(0x80C) && swaps[both.FormKey].EffectiveBase == F(0x80C)
                       && swaps[arrow.FormKey].EffectiveBase == F(0x8CF) && swaps[arrow.FormKey].SwapFrom?.Where.Line == 4
@@ -124,8 +121,8 @@ static class ArmBaseProof
                   && drift.Winning(arrow.FormKey)?.Pos.X == 42, $"swaps {driftReport.Swapped}");
             Check("arm-base/BOS preserves the trap links outside mesh maps",
                   index.RefArmBase[arrow.FormKey].Base == F(0x8CE) && index.RefArmBase[hazard.FormKey].Base == F(0x80B)
-                  && index.RefBase.Count == 0 && index.BaseChanges.Count == 0 && deps.RefBase.Count == 0,
-                  $"overlap {index.RefBase.Count}, records {deps.RefBase.Count}");
+                  && index.RefBase.Count == 0 && index.BaseChanges.Count == 0,
+                  $"overlap {index.RefBase.Count}");
         }
         finally { root.Delete(recursive: true); }
     }
