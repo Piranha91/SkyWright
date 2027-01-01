@@ -2669,7 +2669,7 @@ Inputs: Quest aliases/targets and winning placement relationships.
 
 Outputs: Target drift evidence and unresolved dependencies.
 
-Limit: Not covered: whether a scene still plays once its participants are moved apart. This probe reports quest aliases that a scene or package says belong together and that have drifted apart in the winning world; whether the scene then plays is a game question (world-edit-compatibility SKILL.md §7).
+Limit: Not covered: whether a scene still plays once its participants are moved apart. This probe reports quest aliases that a scene or package says belong together and that have drifted apart in the winning world, quest objects another mod deletes, and objective objects left behind when another of the quest's objects was moved (no record says those two belong together); whether the scene then plays is a game question (world-edit-compatibility SKILL.md §7).
 
 Source: [_geometry-harness/driftprobe/Program.cs](../_geometry-harness/driftprobe/Program.cs) — `// SCENARIO CONSISTENCY — does a quest still describe the world it is standing in?`
 
@@ -5478,7 +5478,7 @@ Start a geometry conflict survey where multiple mods place objects in a shared s
 
 Inputs: Winning placed geometry and selected order/cells.
 
-Outputs: Inter-mod overlap findings and coverage/refusal information.
+Outputs: Inter-mod overlap findings and coverage/refusal information.; With --mesh-reach: the placed objects the selected folders' meshes reach, and the meshes proven the same as the copies below them.
 
 Limit: Not settled: whether a measured overlap is visible or broken in game. This probe measures where placed geometry overlaps from the files; visual review is a separate state, and not visually reviewed is the default (world-edit-compatibility references/overlap-measurements.md).
 
@@ -6640,7 +6640,7 @@ Establish the target population before choosing checks for a mod evaluation.
 
 Inputs: Target plugin and configured load order.; houseCARL's rulebook (corpus.json): the one this build carries, or WB_CORPUS; missing or unreadable, the run exits 2 in one sentence and writes no scope.
 
-Outputs: Content counts and measured evaluation scope.
+Outputs: Content counts and measured evaluation scope, with the placed objects and quest switches the target changes without placing anything.
 
 Source: [_geometry-harness/scopeprobe/Program.cs](../_geometry-harness/scopeprobe/Program.cs) — `// SCOPEPROBE — what a target plugin actually CONTAINS, measured, so a checklist is never guessed (Q42, roadmap 4.23).`
 

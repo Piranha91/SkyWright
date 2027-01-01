@@ -129,7 +129,7 @@ HarnessOrderCli.Print(cfg);
 // distance between them is a meaningless number — the first run of this reported 125,000-unit
 // "moves" that were simply a relocation into another cell. The history itself — snaps, the
 // changed-only rule, the authoring view — lives in _shared/PlacementHistory.cs since 2026-09-01,
-// shared with depprobe's placement-dependency pass.
+// shared with the contact and overlap passes.
 var history = new PlacementHistory();
 var aliasTargets = new AliasTargets(history);      // CHECK 1's question and its part of the walk (AliasTargets.cs)
 var refBase = new Dictionary<FormKey, FormKey>();

@@ -707,7 +707,7 @@
       "evidence": {
         "strength": "calibrated-inference",
         "claim": "SPLIT",
-        "limits": "driftprobe has no --base, so there is no reverse arm and no physical differential credit for this class: a candidate's rows are compared as rows, and a repaired SPLIT cannot be credited the way conflictdiff credits a physical predicate. Aliases together at authoring means <= 600 u and the same cell; both actors' governing packages must be editor-anchored."
+        "limits": "driftprobe has no --base, so there is no reverse arm and no physical differential credit for this class: a candidate's rows are compared as rows, and a repaired SPLIT cannot be credited the way conflictdiff credits a physical predicate. Aliases together at authoring means <= 600 u in one interior or one outdoor world; both actors' governing packages must be editor-anchored. Two more rows: QUEST-TARGET-DELETED, an object a quest names that another mod deletes, and OBJECTIVE-LEFT, an object an objective points at that stayed when another of the quest's objects was moved away; nothing in the quest says those two belong together, so it is a prompt to look, not a broken link. Most pairs cannot be assessed (roles the game fills while it runs, characters whose routine may take them elsewhere), and the coverage line counts them with the reason."
       },
       "manualDecisionAllowed": false
     },

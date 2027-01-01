@@ -773,7 +773,7 @@
       ],
       "useWhen": "Check whether quest-related placements remain usable after load-order winners alter the surrounding scene.",
       "limits": [
-        "Not covered: whether a scene still plays once its participants are moved apart. This probe reports quest aliases that a scene or package says belong together and that have drifted apart in the winning world; whether the scene then plays is a game question (world-edit-compatibility SKILL.md §7)."
+        "Not covered: whether a scene still plays once its participants are moved apart. This probe reports quest aliases that a scene or package says belong together and that have drifted apart in the winning world, quest objects another mod deletes, and objective objects left behind when another of the quest's objects was moved (no record says those two belong together); whether the scene then plays is a game question (world-edit-compatibility SKILL.md §7)."
       ],
       "evidence": [
         {
@@ -1284,7 +1284,8 @@
         "Winning placed geometry and selected order/cells."
       ],
       "outputs": [
-        "Inter-mod overlap findings and coverage/refusal information."
+        "Inter-mod overlap findings and coverage/refusal information.",
+        "With --mesh-reach: the placed objects the selected folders' meshes reach, and the meshes proven the same as the copies below them."
       ],
       "flagCoverage": {
         "parser": "csharp-args",
@@ -1498,7 +1499,7 @@
         "houseCARL's rulebook (corpus.json): the one this build carries, or WB_CORPUS; missing or unreadable, the run exits 2 in one sentence and writes no scope."
       ],
       "outputs": [
-        "Content counts and measured evaluation scope."
+        "Content counts and measured evaluation scope, with the placed objects and quest switches the target changes without placing anything."
       ],
       "flagCoverage": {
         "parser": "csharp-args",
