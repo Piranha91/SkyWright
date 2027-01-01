@@ -109,7 +109,10 @@ public static class LookProbe
 
         // ---- dummies among the loaded plugins ----
         var dummies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var unreadablePlugins = new List<string>();
+        // what could not be read, each once, so an empty look never reads as a whole one
+        var unreadablePlugins = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unreadableFolders = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unreadableScripts = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var p in loadedPaths)
         {
             var e = EmptyPlugin.IsEmpty(p);
@@ -137,7 +140,7 @@ public static class LookProbe
                     foreach (var f in Directory.EnumerateFiles(sub).Where(IsPlugin)) { onDisk.Add(Path.GetFileName(f)); candidates.Add((f, folder, false)); }
                 }
             }
-            catch (Exception ex) { unreadablePlugins.Add($"{folder}: {ex.GetType().Name}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unreadableFolders.Add(folder); }
         }
         if (Directory.Exists(dataDir)) foreach (var f in Directory.EnumerateFiles(dataDir).Where(IsPlugin)) onDisk.Add(Path.GetFileName(f));
         var disk = new List<DiskPlugin>();
@@ -161,11 +164,12 @@ public static class LookProbe
         var masters = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase);
         var vmadWinner = new Dictionary<FormKey, string[]>();
         var masterUses = new List<DummyMasterUse>();
+        var unreadableLinks = new SortedSet<string>(StringComparer.Ordinal);
         for (int p = 0; p < loadedPaths.Count; p++)
         {
             ISkyrimModGetter mod;
             try { mod = SkyrimMod.CreateFromBinaryOverlay(loadedPaths[p], SkyrimRelease.SkyrimSE); }
-            catch { lightness.Add((ModKey.Null, false)); continue; }
+            catch { unreadablePlugins.Add(Path.GetFileName(loadedPaths[p])); lightness.Add((ModKey.Null, false)); continue; }
             using (mod as IDisposable)
             {
                 lightness.Add((mod.ModKey, BosHook.IsLight(mod)));
@@ -179,19 +183,23 @@ public static class LookProbe
                     foreach (var rec in mod.EnumerateMajorRecords())
                     {
                         if (rec.FormKey.ModKey.FileName.String.Equals(d, StringComparison.OrdinalIgnoreCase)) inSpace++;
-                        try { links += rec.EnumerateFormLinks().Count(l => l.FormKey.ModKey.FileName.String.Equals(d, StringComparison.OrdinalIgnoreCase)); } catch { }
+                        try { links += rec.EnumerateFormLinks().Count(l => l.FormKey.ModKey.FileName.String.Equals(d, StringComparison.OrdinalIgnoreCase)); }
+                        catch { unreadableLinks.Add($"{rec.FormKey} in {mod.ModKey.FileName}"); }
                     }
                     masterUses.Add(new DummyMasterUse(mod.ModKey.FileName.String, provider.GetValueOrDefault(mod.ModKey.FileName.String), d, inSpace, links));
                 }
                 foreach (var rec in mod.EnumerateMajorRecords())
                 {
                     if (rec is not IHaveVirtualMachineAdapterGetter have) continue;
-                    IAVirtualMachineAdapterGetter? vm;
-                    try { vm = have.VirtualMachineAdapter; } catch { continue; }
-                    if (vm is null) { vmadWinner.Remove(rec.FormKey); continue; }
-                    var names = vm.Scripts.Select(s => s.Name).ToList();
-                    if (vm is IQuestAdapterGetter qa) foreach (var a in qa.Aliases) names.AddRange(a.Scripts.Select(s => s.Name));
-                    vmadWinner[rec.FormKey] = names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!.Trim()).ToArray();
+                    vmadWinner.Remove(rec.FormKey);   // this plugin's version replaces any earlier one, readable or not
+                    try
+                    {
+                        if (have.VirtualMachineAdapter is not { } vm) continue;
+                        var names = vm.Scripts.Select(s => s.Name).ToList();
+                        if (vm is IQuestAdapterGetter qa) foreach (var a in qa.Aliases) names.AddRange(a.Scripts.Select(s => s.Name));
+                        vmadWinner[rec.FormKey] = names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!.Trim()).ToArray();
+                    }
+                    catch { unreadableScripts.Add($"{rec.FormKey} in {mod.ModKey.FileName}"); }
                 }
             }
         }
@@ -199,7 +207,10 @@ public static class LookProbe
         log.WriteLine($"   loaded plugins read: {loadedPaths.Count} ({t.Elapsed.TotalSeconds:0.0}s)");
 
         // ---- BOS ----
-        var inis = BosDiscovery.Discover(assets.LooseRoots);
+        // Without Base Object Swapper installed the game reads no swap file, so none of them is looked at.
+        var swaps = BosSetup.Read(assets.LooseRoots);
+        var inis = swaps.Applied;
+        unreadableFolders.UnionWith(swaps.UnreadFolders);
         var layer = BaseObjectSwaps.Load(inis, idx.Bos);
         bool? IsRef(FormKey k) => idx.History.Of(k) is not null || idx.RefBase.ContainsKey(k) ? true : idx.Bos.Exists(k) ? false : null;
         var pointers = SwapPointerLook.Evaluate(inis, idx.Bos, loadedName, onDisk, dummies, IsRef, provider);
@@ -211,6 +222,8 @@ public static class LookProbe
             p => masters.TryGetValue(p, out var l) ? l : Array.Empty<string>(),
             k => idx.RefBase.TryGetValue(k, out var b) ? b : null,
             k => idx.BaseInfo.TryGetValue(k, out var bi) ? bi.Edid : null);
+        if (swaps.Skipped) foreach (var ini in swaps.Found) pointers.Look.SetAside(swaps.Warning!, ini.Name);
+        if (swaps.Warning is { } swapWarning) log.WriteLine($"   WARNING: {swapWarning}");
         log.WriteLine($"   BOS: {inis.Count} inis ({t.Elapsed.TotalSeconds:0.0}s)");
 
         // ---- scripts: every winning scripts\*.pex ----
@@ -255,7 +268,8 @@ public static class LookProbe
             if (enabled.Contains(folder)) continue;
             var sd = Path.Combine(d, "scripts");
             if (!Directory.Exists(sd)) continue;
-            try { foreach (var f in Directory.EnumerateFiles(sd, "*.pex")) notLoadedClass.TryAdd(Path.GetFileNameWithoutExtension(f), folder); } catch { }
+            try { foreach (var f in Directory.EnumerateFiles(sd, "*.pex")) notLoadedClass.TryAdd(Path.GetFileNameWithoutExtension(f), folder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unreadableFolders.Add(folder); }
         }
         var attached = vmadWinner.Values.SelectMany(v => v).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var scripts = ScriptDependencyLook.Evaluate(supplied, attached, c => notLoadedClass.GetValueOrDefault(c));
@@ -268,7 +282,10 @@ public static class LookProbe
         foreach (var (name, dir) in assets.LooseRoots)
         {
             if (!Directory.Exists(dir)) continue;
-            foreach (var f in Directory.EnumerateFiles(dir, "*.ini"))
+            string[] found;
+            try { found = Directory.GetFiles(dir, "*.ini"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unreadableFolders.Add(name); continue; }
+            foreach (var f in found)
             {
                 var fn = Path.GetFileName(f);
                 string? fw = fn.EndsWith("_DISTR.ini", StringComparison.OrdinalIgnoreCase) ? "SPID" : fn.EndsWith("_KID.ini", StringComparison.OrdinalIgnoreCase) ? "KID" : null;
@@ -320,6 +337,9 @@ public static class LookProbe
             foreach (var row in r.Rows) text2.AppendLine($"  [{row.Id}] {row.Kind}: {row.Says}\n      -> {row.Consequence}\n      ({row.Established})");
             foreach (var a in r.SetAsides) text2.AppendLine($"  set aside {a.Count}: {a.Reason}");
         }
+        if (unreadablePlugins.Count + unreadableFolders.Count + unreadableScripts.Count + unreadableLinks.Count > 0)
+            text2.AppendLine($"Not read, so not looked at: {unreadablePlugins.Count} plugin(s), {unreadableFolders.Count} mod folder(s), the scripts of {unreadableScripts.Count} record(s) "
+                           + $"and the links of {unreadableLinks.Count} record(s); they are named under inputs.unreadable.");
         return new Dictionary<string, object?>
         {
             ["tool"] = "lookprobe", ["schema"] = 1,
@@ -336,9 +356,10 @@ public static class LookProbe
             ["conflictBlock"] = layer.ConflictLogLines().ToList(),
             ["inputs"] = new
             {
-                loadedPlugins = loadedPaths.Count, dummies = dummies.OrderBy(x => x).ToList(), inactivePluginsRead = disk.Count, bosInis = inis.Select(i => $"{i.Name} <- {i.Provider}").ToList(),
+                loadedPlugins = loadedPaths.Count, dummies = dummies.OrderBy(x => x).ToList(), inactivePluginsRead = disk.Count, bosInis = swaps.Found.Select(i => $"{i.Name} <- {i.Provider}").ToList(), bosWarning = swaps.Warning,
                 pexPaths = pexRel.Count, classes = supplied.Count, attachedScriptNames = attached.Count, configFiles = configFiles.Count, configFormRefs = refs.Count,
-                unreadable = new { plugins = unreadablePlugins, pex = pexUnreadable.Take(50).ToList(), pexCount = pexUnreadable.Count, configs = configUnreadable.Take(50).ToList(), configCount = configUnreadable.Count },
+                unreadable = new { plugins = unreadablePlugins, folders = unreadableFolders, scriptRecords = unreadableScripts.Take(50).ToList(), scriptRecordCount = unreadableScripts.Count,
+                                   linkRecords = unreadableLinks.Take(50).ToList(), linkRecordCount = unreadableLinks.Count, pex = pexUnreadable.Take(50).ToList(), pexCount = pexUnreadable.Count, configs = configUnreadable.Take(50).ToList(), configCount = configUnreadable.Count },
                 notFollowed = new[] { "script fragments (dialogue, quest stage, scene, perk) and scripts started by a DLL or an MCM", "scripts reached only through SPID or SkyPatcher distribution (a distributed spell or perk carries its own VMAD, which is read; a script attached by a distributor alone is not)", "filters on BOS sections naming absent forms", "property overrides from two mods on one id (counted, not assessed)" },
             },
             ["text"] = text2.ToString(),

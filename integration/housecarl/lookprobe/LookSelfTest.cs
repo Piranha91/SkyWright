@@ -52,6 +52,9 @@ public static class LookSelfTest
             var modB = Mod("Mod B");
             bmod.BeginWrite.ToPath(Path.Combine(modB, "ModB.esp")).WithLoadOrder(new[] { bm }).NoNextFormIDProcessing().Write();
             File.WriteAllText(Path.Combine(modB, "Vendor_SWAP.ini"), "[Forms]\nS1|B1\n");
+            var swapper = Path.Combine(modB, BosRuntime.RelativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(swapper)!);
+            File.WriteAllText(swapper, "stub");
             var oar = Path.Combine(modB, "meshes", "actors", "character", "animations", "OpenAnimationReplacer", "BMod", "cold");
             Directory.CreateDirectory(oar);
             File.WriteAllText(Path.Combine(oar, "config.json"), "{ \"conditions\": [ { \"condition\": \"HasSpell\", \"Spell\": { \"pluginName\": \"Dummy.esp\", \"formID\": \"801\" } } ] }");
@@ -91,6 +94,30 @@ public static class LookSelfTest
             Check(byFolder.TryGetProperty("Mod A", out var ma) && ma.GetArrayLength() >= 3, "the index joins Mod A to its rows");
             Check(doc.RootElement.GetProperty("source").GetProperty("profileSha256").GetString()!.Length == 64, "the source carries the profile's hash for the screen's join");
             Check(doc.RootElement.GetProperty("conflictBlock")[0].GetString() == "[Forms]", "the CONFLICTS block is written");
+            // without Base Object Swapper the game reads neither swap file: no swap row, and the output says why
+            File.Delete(swapper);
+            var bare = Path.Combine(root, "out", "bare.json");
+            Check(LookProbe.Run(inst, "P", game, null, bare, null, Console.Out) == 0, "the probe runs without Base Object Swapper");
+            using var without = JsonDocument.Parse(File.ReadAllText(bare));
+            int SwapRows(string s) => without.RootElement.GetProperty("shapes").GetProperty(s).GetProperty("rows").GetArrayLength();
+            Check(SwapRows(SwapPointerLook.Shape) + SwapRows(SwapContestLook.Shape) == 0, "no swap is looked at without Base Object Swapper");
+            Check(without.RootElement.GetProperty("inputs").GetProperty("bosWarning").GetString()!.Contains("Base Object Swapper is not installed"), "the output says Base Object Swapper is missing");
+
+            // a mod folder that may not be opened is named, not passed over
+            var shut = new DirectoryInfo(Path.Combine(inst, "mods", "Patch Hub"));
+            var acl = shut.GetAccessControl();
+            var deny = new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+                System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+            acl.AddAccessRule(deny); shut.SetAccessControl(acl);
+            try
+            {
+                var closed = Path.Combine(root, "out", "closed.json");
+                Check(LookProbe.Run(inst, "P", game, null, closed, null, Console.Out) == 0, "the probe runs with a folder it may not open");
+                using var doc3 = JsonDocument.Parse(File.ReadAllText(closed));
+                Check(doc3.RootElement.GetProperty("inputs").GetProperty("unreadable").GetProperty("folders").EnumerateArray().Any(f => f.GetString() == "Patch Hub"),
+                      "a mod folder that cannot be opened is counted by name");
+            }
+            finally { acl.RemoveAccessRule(deny); shut.SetAccessControl(acl); }
             int refused = 0;
             try { refused = LookProbe.Under(Path.Combine(inst, "x.json"), inst) ? 1 : 0; } catch { }
             Check(refused == 1, "an --out inside the instance is recognised as inside it (the CLI refuses it)");

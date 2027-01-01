@@ -234,6 +234,43 @@ public class SwapPointerLookTests
         finally { try { Directory.Delete(d, true); } catch { } }
     }
 
+    // A list of originals names a renamed plugin beside one that resolves: the note carries the version caveat too.
+    [Fact]
+    public void ARenamedMemberOfAListOfOriginalsIsNamedAndTheLineStillApplies()
+    {
+        var o = new LookFixture.BosOrder(); var d = LookFixture.TempDir("ptr");
+        try
+        {
+            var r = Run(o, LookFixture.Ini(d, "Mixed_SWAP.ini", "Mod A", "[Forms]\n0x800~Icicles.esl,S1|S2\n"));
+            var row = Assert.Single(r.Look.Rows);
+            Assert.Contains("name Icicles.esl, which this order does not load; it loads Icicles.esp", row.Says);
+            Assert.DoesNotContain("whole line", row.Consequence);
+            Assert.Contains("on line(s) 2 BOS drops only that id", row.Consequence);
+            var t = Assert.Single(r.Table);
+            Assert.Equal("member dropped", t.Fate);
+            Assert.Contains("3.5.0 reads the list", t.Note);
+        }
+        finally { try { Directory.Delete(d, true); } catch { } }
+    }
+
+    // A list of replacements with one renamed member keeps the other; a second line whose only replacement is renamed is
+    // dropped whole; a list left with fewer replacements than originals is dropped too.
+    [Fact]
+    public void ALineIsDroppedOnlyWhenNoReplacementIsLeft()
+    {
+        var o = new LookFixture.BosOrder(); var d = LookFixture.TempDir("ptr");
+        try
+        {
+            var r = Run(o, LookFixture.Ini(d, "Mixed_SWAP.ini", "Mod A",
+                "[Forms]\nS1|0x800~Icicles.esl,S2\nS3|0x800~Icicles.esl\nS1,S2,S3|0x800~Icicles.esl,S4,A1\n"));
+            var row = Assert.Single(r.Look.Rows);
+            Assert.Equal(new[] { (2, false), (3, true), (4, true) }, r.Table.Select(t => (t.Line, t.LineDropped)));
+            Assert.Contains("swaps on line(s) 3, 4 never apply", row.Consequence);
+            Assert.Contains("on line(s) 2 BOS drops only that id and still applies the rest", row.Consequence);
+        }
+        finally { try { Directory.Delete(d, true); } catch { } }
+    }
+
     [Fact]
     public void APluginNotInTheOrderIsSetAsideAndOneOnDiskHasItsOwnReason()
     {
@@ -423,6 +460,37 @@ public class SwapContestLookTests
             var row = Assert.Single(r.Rows);
             Assert.Equal("reference-over-base", row.Class);
             Assert.Equal("Mod A", row.Mods[0]);
+        }
+        finally { try { Directory.Delete(d, true); } catch { } }
+    }
+
+    [Theory]
+    [InlineData("chance(25)", "reference-chance")]   // the base line applies three times in four
+    [InlineData("chance(100)", "reference-over-base")]
+    [InlineData("chance(0)", null)]                  // never applies, so nothing is contested
+    public void AReferenceLineWinsOverABaseLineOnlyAsOftenAsItsChance(string chance, string? cls)
+    {
+        var o = new LookFixture.BosOrder(); var d = LookFixture.TempDir("con");
+        try
+        {
+            var r = Run(o, new[] { LookFixture.Ini(d, "A_SWAP.ini", "Mod A", $"[References]\n0x200~Base.esm|A1|NONE|{chance}\n"), LookFixture.Ini(d, "B_SWAP.ini", "Mod B", "[Forms]\nS1|B1\n") });
+            if (cls is null) { Assert.Empty(r.Rows); return; }
+            var row = Assert.Single(r.Rows);
+            Assert.Equal(cls, row.Class);
+            if (cls == "reference-chance") { Assert.Equal(LookKind.Look, row.Kind); Assert.DoesNotContain("wins", row.Consequence); }
+        }
+        finally { try { Directory.Delete(d, true); } catch { } }
+    }
+
+    // A line at chance 0 loaded last does not win over the line that does apply.
+    [Fact]
+    public void ALineAtChance0NeitherWinsNorLoses()
+    {
+        var o = new LookFixture.BosOrder(); var d = LookFixture.TempDir("con");
+        try
+        {
+            var r = Run(o, new[] { LookFixture.Ini(d, "A_SWAP.ini", "Mod A", "[Forms]\nS2|A1\n"), LookFixture.Ini(d, "B_SWAP.ini", "Mod B", "[Forms]\nS2|B1|NONE|chance(0)\n") });
+            Assert.Empty(r.Rows);
         }
         finally { try { Directory.Delete(d, true); } catch { } }
     }

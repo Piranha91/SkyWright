@@ -29,9 +29,15 @@ namespace SkyWright.Engine;
 //                 and 3.5.0 only.
 // ======================================================================
 
-/// <summary>One id token on one BOS line that fails or names nothing — the per-ini reconciliation table.</summary>
+/// <summary>One id token on one BOS line that fails or names nothing — the per-ini reconciliation table.
+/// <paramref name="Named"/> and <paramref name="Loads"/>: for a renamed plugin, the name the line gives and the one the
+/// order loads.</summary>
 public sealed record SwapTokenLine(string Ini, string? Provider, int Line, string Section, string Text, string Field, string Token,
-                                   string Cause, string Fate, string Landing, string? Note);
+                                   string Cause, string Fate, string Landing, string? Note, string? Named = null, string? Loads = null)
+{
+    /// <summary>The whole line is refused at load, not only this member of its list.</summary>
+    public bool LineDropped => Fate.StartsWith("line dropped", StringComparison.Ordinal);
+}
 
 public sealed class SwapPointerResult
 {
@@ -82,10 +88,10 @@ public static class SwapPointerLook
             {
                 foreach (var key in sec.Keys)
                 {
-                    void Add(string field, string token, string cause, string fate, string? note = null)
+                    void Add(string field, string token, string cause, string fate, string? note = null, string? named = null, string? loads = null)
                     {
                         string landing = cause == NamesDummy ? "shape 5" : RowCauses.Contains(cause) ? "row" : "set aside";
-                        mine.Add(new SwapTokenLine(ini.Name, ini.Provider, key.Line, sec.Name, key.Text, field, token, cause, fate, landing, note));
+                        mine.Add(new SwapTokenLine(ini.Name, ini.Provider, key.Line, sec.Name, key.Text, field, token, cause, fate, landing, note, named, loads));
                     }
                     var text = key.Text;
                     var bare = text.TrimStart('\uFEFF');
@@ -104,10 +110,21 @@ public static class SwapPointerLook
                         : null;
 
                     var baseTokens = fields[0].Contains(',') ? fields[0].Split(',') : new[] { fields[0] };
+                    var swapTokens = props ? Array.Empty<string>() : fields[1].Contains(',') ? fields[1].Split(',') : new[] { fields[1] };
+                    // What the whole line comes to at load: a list keeps the members it can resolve, so one bad member drops
+                    // the line only when no other member of its side is left, or when too few replacements are.
+                    int Kept(string[] tokens) => tokens.Select(index.Resolve).Where(id => id.Found).Select(id => id.RuntimeId).Distinct().Count();
+                    int basesKept = Kept(baseTokens), swapsKept = Kept(swapTokens);
+                    string? dropped = basesKept == 0 ? "line dropped (BASE formID not found)"
+                                    : props ? null
+                                    : swapsKept == 0 ? "line dropped (SWAP formID not found)"
+                                    : baseTokens.Length > 1 && swapsKept > 1 && swapsKept < basesKept ? "line dropped (fewer swaps than originals are left)"
+                                    : null;
+                    string? Note(string? detail) => (detail, versionNote) is ({ } d, { } v) ? d + "; " + v : detail ?? versionNote;
                     int baseFail = 0;
                     foreach (var t in baseTokens)
                     {
-                        var c = Classify(t, index, stems, onDisk, dummies, out var named);
+                        var c = Classify(t, index, stems, onDisk, dummies, out var named, out var loads);
                         if (c is null)
                         {
                             // A base id in a reference table: the line is stored but no reference carries that id.
@@ -119,28 +136,18 @@ public static class SwapPointerLook
                         }
                         baseFail++;
                         if (c == NamesDummy) res.DummyRefs.Add(DummyRef(ini, key, t, named));
-                        Add("original", t, c, baseTokens.Length > 1 ? "member dropped" : "line dropped (BASE formID not found)", versionNote ?? Detail(c, named));
+                        Add("original", t, c, dropped ?? (AcceptedAtLoad(c) ? "line read; no object carries this id" : "member dropped"), Note(Detail(c, named, loads)), named, loads);
                     }
                     if (props || baseFail == baseTokens.Length) continue;
-                    var swapTokens = fields[1].Contains(',') ? fields[1].Split(',') : new[] { fields[1] };
-                    int swapFail = 0;
-                    var pending = new List<(string T, string C, string? Named)>();
                     foreach (var t in swapTokens)
                     {
-                        var c = Classify(t, index, stems, onDisk, dummies, out var named);
+                        var c = Classify(t, index, stems, onDisk, dummies, out var named, out var loads);
                         if (c is null) continue;
-                        swapFail++;
-                        pending.Add((t, c, named));
-                    }
-                    foreach (var (t, c, named) in pending)
-                    {
                         if (c == NamesDummy) res.DummyRefs.Add(DummyRef(ini, key, t, named));
                         // A token BOS accepts at load but finds nothing for at runtime keeps the line; one it cannot
                         // resolve at all is dropped (the whole line when no member resolves).
-                        bool acceptedAtLoad = c is RecordAbsent or RuntimeIdNothing or NamesDummy;
-                        string fate = acceptedAtLoad ? "line read; picking this target swaps nothing at runtime"
-                                    : swapFail == swapTokens.Length ? "line dropped (SWAP formID not found)" : "member dropped";
-                        Add("swap", t, c, fate, versionNote ?? Detail(c, named));
+                        string fate = dropped ?? (AcceptedAtLoad(c) ? "line read; picking this target swaps nothing at runtime" : "member dropped");
+                        Add("swap", t, c, fate, Note(Detail(c, named, loads)), named, loads);
                     }
                 }
             }
@@ -163,9 +170,9 @@ public static class SwapPointerLook
 
     /// <summary>Why a token fails, or null when it names a record the order defines.</summary>
     static string? Classify(string token, BosFormIndex index, Dictionary<string, string> stems, IReadOnlySet<string> onDisk,
-                            IReadOnlySet<string> dummies, out string? named)
+                            IReadOnlySet<string> dummies, out string? named, out string? loads)
     {
-        named = null;
+        named = loads = null;
         var id = index.Resolve(token);
         var parts = token.Split('~');
         if (parts.Length == 2) named = parts[1];
@@ -179,13 +186,15 @@ public static class SwapPointerLook
         if (parts.Length == 2)
         {
             var stem = Path.GetFileNameWithoutExtension(parts[1]);
-            if (stems.TryGetValue(stem, out var other) && !other.Equals(parts[1], StringComparison.OrdinalIgnoreCase)) { named = parts[1] + " -> " + other; return Renamed; }
+            if (stems.TryGetValue(stem, out var other) && !other.Equals(parts[1], StringComparison.OrdinalIgnoreCase)) { loads = other; return Renamed; }
             return onDisk.Contains(parts[1]) ? PluginOnDisk : PluginAbsent;
         }
         return EditorIdUnresolved;
     }
 
-    static string? Detail(string cause, string? named) => cause == Renamed ? $"names {named}" : null;
+    static bool AcceptedAtLoad(string cause) => cause is RecordAbsent or RuntimeIdNothing or NamesDummy;
+
+    static string? Detail(string cause, string? named, string? loads) => cause == Renamed ? $"names {named} -> {loads}" : null;
 
     static string Aside(string cause) => cause switch
     {
@@ -210,15 +219,16 @@ public static class SwapPointerLook
             switch (g.Key)
             {
                 case Renamed:
-                    var pairs = g.Select(l => l.Note!.Replace("names ", "")).Distinct().ToList();
-                    foreach (var p in pairs)
+                    var pairs = g.Select(l => (Named: l.Named!, Loads: l.Loads!)).Distinct().ToList();
+                    foreach (var (_, loadedName) in pairs)
                     {
-                        var loadedName = p.Split(" -> ")[1];
                         plugins.Add(loadedName);
                         if (providerOfPlugin.TryGetValue(loadedName, out var pm) && pm is not null) mods.Add(pm);
                     }
-                    says.Add($"{n} id(s) name {string.Join("; ", pairs.Select(p => p.Split(" -> ")[0]))}, which this order does not load; it loads {string.Join(", ", pairs.Select(p => p.Split(" -> ")[1]))} (lines {where})");
-                    cons.Add("BOS drops each such line at load ('SWAP formID not found'), so those swaps never apply");
+                    says.Add($"{n} id(s) name {string.Join("; ", pairs.Select(p => p.Named))}, which this order does not load; it loads {string.Join(", ", pairs.Select(p => p.Loads))} (lines {where})");
+                    string Lines(bool whole) => string.Join(", ", g.Where(l => l.LineDropped == whole).Select(l => l.Line).Distinct());
+                    if (g.Any(l => l.LineDropped)) cons.Add($"BOS drops the whole line at load ({string.Join("; ", g.Where(l => l.LineDropped).Select(l => l.Fate["line dropped (".Length..^1]).Distinct())}), so the swaps on line(s) {Lines(true)} never apply");
+                    if (g.Any(l => !l.LineDropped)) cons.Add($"on line(s) {Lines(false)} BOS drops only that id and still applies the rest of the line");
                     est.Add("source: BOS v3.1.1 Util.cpp GetFormID -> TESDataHandler::LookupFormID -> LookupModByName matches the whole filename (CommonLib 7e55b89; CommonLibVR vr, ng)");
                     break;
                 case RecordAbsent:
@@ -292,39 +302,52 @@ public static class SwapContestLook
             }
         }
 
+        // The order the game tries an id's lines in: last loaded first. A line at chance 0 never applies, so it neither wins
+        // nor loses.
+        static List<BosSwapEntry> Tried(IEnumerable<BosSwapEntry> lines) => lines.Reverse().Where(e => e.Chance.Pass > 0).ToList();
+
         static string ClassOf(BosSwapEntry win) =>
             !win.Chance.Certain ? "partial-chance" : win.Targets.Any(t => !t.Id.Exists) ? "winner-names-nothing" : "certain";
 
         // (a) plain [Forms] lines on one base from two mods — the last loaded wins.
-        foreach (var (b, lines) in layer.SwapForms)
+        foreach (var (b, all) in layer.SwapForms)
         {
+            var lines = Tried(all);
             var provs = lines.Select(Prov).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (provs.Count < 2) { if (lines.Count > 1) r.SetAside("one mod's own lines on one base", Name(b)); continue; }
-            Contest(Name(b), lines[^1], lines.Take(lines.Count - 1), ClassOf(lines[^1]));
+            Contest(Name(b), lines[0], lines.Skip(1), ClassOf(lines[0]));
         }
         // (b) a filtered [Forms|…] section from one mod over another mod's lines on the same base.
         foreach (var (b, secs) in layer.SwapFormsConditional)
         {
-            var all = secs.Reverse().SelectMany(kv => ((IEnumerable<BosSwapEntry>)kv.Value.Lines).Reverse()).ToList();   // BOS's walk order
-            var plain = layer.SwapForms.TryGetValue(b, out var pl) ? pl : new List<BosSwapEntry>();
+            var all = Tried(secs.SelectMany(kv => kv.Value.Lines));   // BOS's walk order
+            var plain = layer.SwapForms.TryGetValue(b, out var pl) ? Tried(pl) : new List<BosSwapEntry>();
             if (all.Count == 0) continue;
-            Contest(Name(b), all[0], all.Skip(1).Concat(plain), "filtered");
+            Contest(Name(b), all[0], all.Skip(1).Concat(plain), all[0].Chance.Certain ? "filtered" : "filtered-chance");
         }
         // (d) two mods' lines on one REFERENCE — the last loaded wins, as for a base.
-        foreach (var (rf, lines) in layer.SwapRefs)
+        foreach (var (rf, all) in layer.SwapRefs)
         {
+            var lines = Tried(all);
             var provs = lines.Select(Prov).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (provs.Count < 2) { if (lines.Count > 1) r.SetAside("one mod's own lines on one reference", Name(rf)); continue; }
-            Contest($"reference {Name(rf)}", lines[^1], lines.Take(lines.Count - 1), ClassOf(lines[^1]));
+            Contest($"reference {Name(rf)}", lines[0], lines.Skip(1), ClassOf(lines[0]));
         }
         // (c) one mod's line by REFERENCE over another mod's line on that reference's base.
-        foreach (var (rf, lines) in layer.SwapRefs)
+        foreach (var (rf, all) in layer.SwapRefs)
         {
+            var lines = Tried(all);
+            if (lines.Count == 0) continue;
             if (baseOfRef(rf) is not { } b) { if (index.Exists(rf)) r.SetAside("a reference line whose base the order could not name (not assessed)", rf.ToString()); continue; }
-            var baseLines = (layer.SwapForms.TryGetValue(b, out var pl) ? pl : new List<BosSwapEntry>())
-                .Concat(layer.SwapFormsConditional.TryGetValue(b, out var cs) ? cs.Values.SelectMany(v => v.Lines) : Enumerable.Empty<BosSwapEntry>()).ToList();
+            var baseLines = Tried((layer.SwapForms.TryGetValue(b, out var pl) ? pl : new List<BosSwapEntry>())
+                .Concat(layer.SwapFormsConditional.TryGetValue(b, out var cs) ? cs.Values.SelectMany(v => v.Lines) : Enumerable.Empty<BosSwapEntry>()));
             if (baseLines.Count == 0) continue;
-            Contest($"reference {Name(rf)} on base {Name(b)}", lines[^1], baseLines, "reference-over-base");
+            // the base's lines are reached unless a line by reference is sure to swap; when the lines before it are one mod's,
+            // that mod wins for certain
+            int sure = lines.FindIndex(e => ClassOf(e) == "certain");
+            bool certain = sure >= 0 && lines.Take(sure + 1).Select(Prov).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
+            Contest($"reference {Name(rf)} on base {Name(b)}", lines[0], baseLines,
+                    certain ? "reference-over-base" : lines[0].Chance.Certain ? "winner-names-nothing" : "reference-chance");
         }
 
         foreach (var ((win, lose, cls), whats) in groups.OrderBy(g => g.Key.Win, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Key.Lose, StringComparer.OrdinalIgnoreCase))
@@ -336,6 +359,8 @@ public static class SwapContestLook
                 "partial-chance" => ($"{win}'s line is tried first at a chance under 100; {lose}'s applies only where it passes over the reference.", LookKind.Look),
                 "winner-names-nothing" => ($"{win}'s line is tried first but a target names no record, so where it picks that target BOS moves on to {lose}'s line.", LookKind.Look),
                 "filtered" => ($"{win}'s filtered section is tried first wherever its filters admit the reference; {lose}'s line applies elsewhere.", LookKind.Look),
+                "filtered-chance" => ($"{win}'s filtered section is tried first wherever its filters admit the reference, at a chance under 100; {lose}'s line applies where it passes over and everywhere else.", LookKind.Look),
+                "reference-chance" => ($"{win}'s line by reference is tried first for that reference at a chance under 100; {lose}'s base line applies there only when no line by reference does, and to the base's other references.", LookKind.Look),
                 _ => ($"{win}'s line by reference wins for that reference; {lose}'s base line still applies to the base's other references.", LookKind.Finding),
             };
             r.Rows.Add(new LookRow(Shape, cls, kind, new[] { win, lose }, pluginsOf(win).Concat(pluginsOf(lose)).ToList(),
