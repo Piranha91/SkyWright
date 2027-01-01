@@ -2712,8 +2712,14 @@ adds `visibility.Band` and the `measurementMode.visibleBand` identity. The C# ow
 `[262,938)`, including equal-depth samples and excluding samples behind the unculled scene.
 It retains the existing per-shape sum and native multiplier 10.24; every positive in-band count
 qualifies, with no new minimum threshold. A validated GPU zero proves a zero band without a readback.
-Missing counts, incompatible dimensions or incomplete blocker inputs remain unassessed. This option
-does not remove blockers, change shape isolation, skip masks or alter report selection. Its synthetic
+Missing counts or incompatible dimensions remain unassessed.
+
+It also adds `visibility.Blockers`, from one more depth draw per view that leaves out every object that
+can move or be switched off (doors, loose objects, objects with an enable parent, random swaps) or whose
+model has a `depthScene` issue. `InBandPastFixed` counts the shape's in-band pixels past the fixed objects
+alone. `Moving` names the object that hides the first of them. `Missing` names an object that was not fully
+drawn and whose bounds may cross a sight line to the shape. The scorer accepts no visible loss only when
+`InBandPastFixed` is zero, and a loss only when `Missing` is null. This option does not change shape isolation, skip masks or alter report selection. Its synthetic
 PNG parity control runs with `--depth-measurement-selftest`; real-render parity is a separate check.
 
 This mode also writes `measurementMode.depthInputs`: consumed source model hashes and winning
